@@ -43,9 +43,15 @@ class FolderTotal:
                 total += info.size
         return total
 
-def run_folder_worker(root: str, path: str, mode: str, member: str) -> None:
+def folder_stamp(path: str) -> str:
+    """Tie a continuation to the observed directory or archive metadata."""
+    info = host.lstat(path)
+    return str(info.kind) + ":" + str(info.inode) + ":" + str(info.size) + ":" + str(info.mtime_sec) + ":" + str(info.mtime_nsec)
+
+def run_folder_worker(root: str, path: str, mode: str, member: str, cursor: str) -> None:
     """Emit one ordered listing; hex names keep tabs and newlines unambiguous."""
     listing: BrowserListing = BrowserListing()
+    stamp: str = ""
     try:
         if mode == "shortcuts":
             visible: int = 0
@@ -66,17 +72,30 @@ def run_folder_worker(root: str, path: str, mode: str, member: str) -> None:
             directory: str = resolve(root, path)
             counter: FolderTotal = FolderTotal(directory)
             listing.entries.append(BrowserEntry("size", "folder", counter.walk(directory, 0), 0))
-        elif mode == "archive":
-            listing = archive_entries(resolve(root, path), member, DESKTOP_ROW_LIMIT)
         else:
-            listing = list_entries(resolve(root, path), DESKTOP_ROW_LIMIT)
+            absolute: str = resolve(root, path)
+            stamp = folder_stamp(absolute)
+            start: int = 0
+            if cursor != "":
+                fields: list[str] = cursor.split("/")
+                if len(fields) != 2 or fields[0] != stamp:
+                    print("changed")
+                    return
+                start = int(fields[1])
+                if start <= 0:
+                    raise ValueError("Invalid listing cursor")
+            listing = archive_entries(absolute, member, DESKTOP_ROW_LIMIT, start) if mode == "archive" else list_entries(absolute, DESKTOP_ROW_LIMIT, start)
+            if folder_stamp(absolute) != stamp:
+                print("changed")
+                return
     except Exception:
         print("error")
         return
     rows: list[str] = []
     # Records are ASCII. Reserve the header and count two bytes per line for CRLF.
-    used: int = 16
+    used: int = 160
     limited: bool = listing.truncated
+    next_index: int = 0
     for entry in listing.entries:
         line: str = entry.kind + "|" + str(entry.size) + "|" + str(entry.modified) + "|" + bytes_to_hex(utf8(entry.name)) + ("|1" if entry.hidden else "|0")
         used += len(line) + 2
@@ -84,7 +103,11 @@ def run_folder_worker(root: str, path: str, mode: str, member: str) -> None:
             limited = True
             break
         rows.append(line)
-    print("limited" if limited else "complete")
+        next_index = entry.next_index
+    if limited and stamp != "" and next_index > 0:
+        print("limited|" + stamp + "/" + str(next_index))
+    else:
+        print("limited" if limited else "complete")
     for row in rows:
         print(row)
 
@@ -93,10 +116,18 @@ def folder_reply(result: ProcResult) -> BrowserListing:
     if not result.success() or result.stdout_truncated:
         raise ValueError("Incomplete folder reply")
     lines: list[str] = result.out_text().replace("\r\n", "\n").split("\n")
-    if len(lines) < 2 or len(lines) > DESKTOP_ROW_LIMIT + 2 or lines[0] not in ["complete", "limited"] or lines[-1] != "":
+    if len(lines) < 2 or len(lines) > DESKTOP_ROW_LIMIT + 2 or lines[-1] != "":
         raise ValueError("Invalid folder reply")
     listing: BrowserListing = BrowserListing()
-    listing.truncated = lines[0] == "limited"
+    header: list[str] = lines[0].split("|")
+    if lines[0] == "changed" and len(lines) == 2:
+        listing.changed = True
+        return listing
+    if header[0] not in ["complete", "limited"] or len(header) > 2 or (len(header) == 2 and header[0] != "limited"):
+        raise ValueError("Invalid folder reply")
+    listing.truncated = header[0] == "limited"
+    if len(header) == 2:
+        listing.cursor = header[1]
     for index in range(1, len(lines) - 1):
         fields: list[str] = lines[index].split("|")
         if len(fields) != 5 or fields[0] not in ["folder", "file", "zip", "special", "zip-folder", "zip-file"] or fields[4] not in ["0", "1"]:
@@ -137,7 +168,7 @@ class FolderJob:
             self.child.wait()
             self.running = False
 
-    def poll(self, key: str, root: str, path: str, mode: str, member: str = "") -> bool:
+    def poll(self, key: str, root: str, path: str, mode: str, member: str = "", cursor: str = "") -> bool:
         """Start or advance the requested listing without waiting for I/O."""
         if self.running:
             if self.key != key:
@@ -158,6 +189,8 @@ class FolderJob:
         try:
             command: ProcCommand = ProcCommand(host.module_path())
             command.args = ["--folder-worker", root, path, mode, member]
+            if cursor != "":
+                command.args.append(cursor)
             command.timeout_ms = 30000
             command.max_output = 32768 if mode == "shortcuts" or mode == "size" else FOLDER_REPLY_LIMIT
             self.child = proc_spawn(command)

@@ -1432,11 +1432,12 @@ class DesktopView:
     def poll_folder(self, pane: DesktopPane, job: FolderJob) -> None:
         """Resolve only the current visible request and any pending reveal."""
         key: str = ""
-        if pane.mode != 3 and not pane.rows_loaded:
-            key = str(pane.tab_id) + "/" + str(pane.load_version)
-        if job.poll(key, self.root, pane.location, "listing"):
+        if pane.mode != 3 and (not pane.rows_loaded or pane.rows_next):
+            key = str(pane.tab_id) + "/" + str(pane.load_version) + "/" + pane.rows_cursor
+        if job.poll(key, self.root, pane.location, "listing", "", pane.rows_cursor):
+            first: bool = not pane.rows_loaded
             pane.load_rows(job.listing, job.failed)
-            if pane.location == "" and not self.shortcuts_ready:
+            if first and pane.location == "" and not self.shortcuts_ready:
                 self.set_shortcuts(job.listing)
         if pane.mode != 3 and pane.rows_loaded and pane.pending_reveal != "":
             item: str = pane.pending_reveal
@@ -1465,7 +1466,7 @@ class DesktopView:
         row: DesktopRow = pane.branch_queue[0]
         request: int = row.branch_request
         key: str = str(pane.tab_id) + "/branch/" + str(request)
-        if job.poll(key, self.root, row.path, "listing" if row.entry.kind == "folder" else "archive", row.member):
+        if job.poll(key, self.root, row.path, "listing" if row.entry.kind == "folder" else "archive", row.member, row.branch_cursor):
             pane.load_branch(request, job.listing, job.failed)
             pane.branch_queue = pane.branch_queue[1:]
 
@@ -1679,7 +1680,13 @@ class DesktopView:
             status += "    ·    " + self.files.notice
         elif self.shell.notice != "":
             status += "    ·    " + self.shell.notice
-        label(ui, x + 20, height - 24, width - 39, status, self.small, MUTED)
+        width_for_status: int = width - 39
+        if pane.mode != 3 and pane.rows_cursor != "":
+            width_for_status -= 123
+            caption: str = tr("Đang tải…") if pane.rows_next else tr("Tải thêm")
+            if action(ui, "more-folder-items", caption, x + width - 134, height - 31, 120, 27, self.small, False, not pane.rows_next):
+                pane.rows_next = True
+        label(ui, x + 20, height - 24, width_for_status, status, self.small, MUTED)
         ui.pop_clip()
         self.draw_file_menu(ui, pane, secondary, has_second)
         ui.pop_id()
@@ -1859,7 +1866,11 @@ class DesktopView:
                 if row.modified_label == "":
                     row.modified_label = modified_text(row.entry.modified)
                 label(ui, x + width - 204, y + meta_top, 96, row.modified_label, meta_font, MUTED)
-            if width > 275 and row.entry.kind not in ["zip-folder", "special"]:
+            if row.branch_cursor != "":
+                caption: str = tr("Đang tải…") if row.branch_request != 0 else tr("Tải thêm")
+                if action(ui, "###more-" + row.path + chr(0) + row.member, caption, x + width - 111, y + 1, 96, row_h - 2, meta_font, False, row.branch_request == 0, tr("Tải thêm trong ") + row.entry.name):
+                    pane.queue_branch(row)
+            elif width > 275 and row.entry.kind not in ["zip-folder", "special"]:
                 size_label: str = self.folder_size_text(row) if row.entry.kind == "folder" else size_text(row.entry.size)
                 if size_label != "":
                     label(ui, x + width - 95, y + meta_top, 75, size_label, meta_font, MUTED)
@@ -1996,6 +2007,7 @@ class DesktopView:
             return 0
         revision: int = pane.load_version
         request: ColumnRows = ColumnRows("")
+        request_level: int = 0
         col_w: int = max(150, min(236, (width - 24) // 3))
         cv: DvwColumns = pane.columns
         top: int = 231
@@ -2023,6 +2035,7 @@ class DesktopView:
             levels.append(column)
             if column.pending:
                 request = column
+                request_level = lv
             shown = len(column.rows) if kind != "leaf" else shown
             col_x: int = cv.x + lv * cv.col_w - cv.scroll_x
             clipped_x: int = max(col_x, cv.x)
@@ -2031,7 +2044,7 @@ class DesktopView:
             dvw_columns_count(ui, cv, len(column.rows))
             content_height: int = len(column.rows) * cv.row_h
             scrollbar_w: int = 10 if content_height > cv.h else 0
-            if column.pending or (column.message != "" and len(column.rows) == 0):
+            if len(column.rows) == 0 and (column.pending or column.message != ""):
                 message: str = tr("Đang đọc thư mục…") if column.pending else column.message
                 label(ui, col_x + 11, top + 10, cv.col_w - 22, message, self.small, MUTED)
             while dvw_columns_next(ui, cv):
@@ -2077,9 +2090,17 @@ class DesktopView:
             if levels[lv].name != "":
                 outlined(ui, cx, 195, cv.col_w - 3, 31, 8, BG, SOFT_LINE)
                 caption: str = levels[lv].name
-                if levels[lv].message != "" and len(levels[lv].rows) > 0:
+                title_w: int = cv.col_w - 21
+                if levels[lv].cursor != "":
+                    title_w -= 84
+                    button: str = tr("Đang tải…") if levels[lv].pending else tr("Tải thêm")
+                    if action(ui, "more-column-" + str(lv), button, cx + cv.col_w - 87, 197, 82, 27, self.small, False, not levels[lv].pending, tr("Tải thêm trong ") + caption):
+                        levels[lv].pending = True
+                        request = levels[lv]
+                        request_level = lv
+                elif levels[lv].message != "" and len(levels[lv].rows) > 0:
                     caption = levels[lv].message + " · " + caption
-                label(ui, cx + 10, 202, cv.col_w - 21, caption, self.small, MUTED)
+                label(ui, cx + 10, 202, title_w, caption, self.small, MUTED)
         ui.pop_clip()
         if right_click and cv.hover_level >= 0 and cv.hover_level < len(levels) and cv.hover_item >= 0 and cv.hover_item < len(levels[cv.hover_level].rows):
             item: DesktopRow = levels[cv.hover_level].rows[cv.hover_item]
@@ -2102,9 +2123,11 @@ class DesktopView:
                     self.preview_second = secondary
                     self.preview_scroll = 0
         if request.pending and revision == pane.load_version:
-            key: str = str(pane.tab_id) + "/column/" + str(revision) + "/" + request.path + chr(0) + request.member
-            if job.poll(key, self.root, request.path, "listing" if request.kind == "folder" else "archive", request.member):
+            key: str = str(pane.tab_id) + "/column/" + str(revision) + "/" + request.path + chr(0) + request.member + chr(0) + request.cursor
+            if job.poll(key, self.root, request.path, "listing" if request.kind == "folder" else "archive", request.member, request.cursor):
+                selected_identity: str = pane.column_identity(request, request_level)
                 pane.load_column(request, job.listing, job.failed)
+                pane.preserve_column_selection(request, request_level, selected_identity)
         else:
             job.poll("", self.root, "", "listing")
         return shown

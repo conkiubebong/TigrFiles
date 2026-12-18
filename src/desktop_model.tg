@@ -30,6 +30,7 @@ class DesktopRow:
     depth: int
     expanded: bool
     branch_request: int
+    branch_cursor: str
     modified_label: str
     workspace: str
 
@@ -40,6 +41,7 @@ class DesktopRow:
         self.depth = depth
         self.expanded = False
         self.branch_request = 0
+        self.branch_cursor = ""
         self.modified_label = ""
         self.workspace = ""
 
@@ -91,6 +93,7 @@ class ColumnRows:
     path: str
     member: str
     kind: str
+    cursor: str
 
     def __init__(self, name: str) -> None:
         self.rows = []
@@ -100,6 +103,7 @@ class ColumnRows:
         self.path = ""
         self.member = ""
         self.kind = ""
+        self.cursor = ""
 
 class DesktopPane:
     """Independent navigation history, cached branches and selection."""
@@ -118,6 +122,8 @@ class DesktopPane:
     rows: list[DesktopRow]
     rows_loaded: bool
     rows_truncated: bool
+    rows_cursor: str
+    rows_next: bool
     load_version: int
     pending_reveal: str
     branch_sequence: int
@@ -204,6 +210,8 @@ class DesktopPane:
         self.rows = []
         self.rows_loaded = False
         self.rows_truncated = False
+        self.rows_cursor = ""
+        self.rows_next = False
         self.load_version += 1
         self.pending_reveal = ""
         self.revealed_path = ""
@@ -221,14 +229,48 @@ class DesktopPane:
 
     def load_rows(self, listing: BrowserListing, failed: bool) -> None:
         """Publish a complete level using the pane's current sorting settings."""
+        merging: bool = self.rows_next
+        self.rows_next = False
         self.rows_loaded = True
+        if listing.changed:
+            self.rows_cursor = ""
+            self.error = tr("Thư mục đã thay đổi. Hãy làm mới.")
+            return
         if failed:
             self.error = tr("Không thể đọc thư mục.")
             return
+        selected: str = ""
+        if merging:
+            if len(self.columns.path) > 0:
+                old: ColumnRows = self.column_rows(self.location, "", "folder", self.name())
+                selected = self.column_identity(old, 0)
+            existing: dict[str, bool] = {}
+            for row in self.rows:
+                if row.depth == 0:
+                    existing[row.entry.name] = True
+            new_entries: list[BrowserEntry] = []
+            for entry in listing.entries:
+                if entry.name not in existing:
+                    new_entries.append(entry)
+            listing.entries = new_entries
         self.append_rows(listing, self.location, "", 0, False, self.rows)
+        if merging:
+            ordered: list[DesktopRow] = []
+            self.reorder_level(0, len(self.rows), ordered)
+            self.rows = ordered
+            self.detail_valid = False
+            self.grid_valid = False
+            key: str = self.location + chr(0) + chr(0) + "folder"
+            if key in self.column_cache:
+                del self.column_cache[key]
+        self.rows_cursor = listing.cursor
         self.rows_truncated = listing.truncated
+        self.error = ""
         if self.rows_truncated:
             self.error = tr("Đã tải một phần danh sách.")
+        if selected != "":
+            first: ColumnRows = self.column_rows(self.location, "", "folder", self.name())
+            self.preserve_column_selection(first, 0, selected)
 
     def grid_entries(self) -> list[DesktopRow]:
         """Reuse the filtered immediate children while scrolling and painting."""
@@ -272,7 +314,7 @@ class DesktopPane:
         index: int = first
         while index < end:
             row: DesktopRow = self.rows[index]
-            key: str = row.path + chr(0) + row.member
+            key: str = row.path + chr(0) + row.member + chr(0) + row.entry.kind
             siblings.append(row)
             starts[key] = index + 1
             index += 1
@@ -280,7 +322,7 @@ class DesktopPane:
                 index += 1
             ends[key] = index
         for ordered in ordered_siblings(siblings, self.sort_field, self.sort_reverse):
-            key = ordered.path + chr(0) + ordered.member
+            key = ordered.path + chr(0) + ordered.member + chr(0) + ordered.entry.kind
             result.append(ordered)
             if starts[key] < ends[key]:
                 self.reorder_level(starts[key], ends[key], result)
@@ -387,6 +429,7 @@ class DesktopPane:
         if target.expanded or target.branch_request != 0:
             target.expanded = False
             target.branch_request = 0
+            target.branch_cursor = ""
             end: int = index + 1
             while end < len(self.rows) and self.rows[end].depth > target.depth:
                 self.rows[end].branch_request = 0
@@ -394,9 +437,13 @@ class DesktopPane:
             self.rows = self.rows[0:index + 1] + self.rows[end:]
             self.detail_valid = False
             return
+        self.queue_branch(target)
+
+    def queue_branch(self, row: DesktopRow) -> None:
+        """Use the same worker path for an initial or additional group of children."""
         self.branch_sequence += 1
-        target.branch_request = self.branch_sequence
-        self.branch_queue.append(target)
+        row.branch_request = self.branch_sequence
+        self.branch_queue.append(row)
 
     def load_branch(self, request: int, listing: BrowserListing, failed: bool) -> None:
         """Insert children only if the request's row still belongs to this pane."""
@@ -405,14 +452,29 @@ class DesktopPane:
             if target.branch_request != request:
                 continue
             target.branch_request = 0
+            if listing.changed:
+                target.branch_cursor = ""
+                self.error = tr("Thư mục đã thay đổi. Hãy làm mới.")
+                return
             if failed:
                 self.error = tr("Không thể bung mục này.")
                 return
             children: list[DesktopRow] = []
             self.append_rows(listing, target.path, target.member, target.depth + 1, target.entry.kind != "folder", children)
+            merging: bool = target.branch_cursor != ""
+            end: int = index + 1
+            if merging:
+                while end < len(self.rows) and self.rows[end].depth > target.depth:
+                    end += 1
             target.expanded = True
-            self.rows = self.rows[0:index + 1] + children + self.rows[index + 1:]
+            target.branch_cursor = listing.cursor
+            self.rows = self.rows[0:end] + children + self.rows[end:]
+            if merging:
+                ordered: list[DesktopRow] = []
+                self.reorder_level(0, len(self.rows), ordered)
+                self.rows = ordered
             self.detail_valid = False
+            self.error = ""
             if listing.truncated:
                 self.error = tr("Đã tải một phần danh sách.")
             elif len(children) == 0:
@@ -597,13 +659,40 @@ class DesktopPane:
     def load_column(self, level: ColumnRows, listing: BrowserListing, failed: bool) -> None:
         """Populate a requested column after its listing finishes."""
         level.pending = False
+        if listing.changed:
+            level.cursor = ""
+            level.message = tr("Thư mục đã thay đổi. Hãy làm mới.")
+            return
         if failed:
             level.message = tr("Không thể đọc thư mục")
             return
         self.append_rows(listing, level.path, level.member, 0, level.kind != "folder", level.rows)
+        if level.cursor != "":
+            level.rows = ordered_siblings(level.rows, self.sort_field, self.sort_reverse)
+        level.cursor = listing.cursor
+        level.message = ""
         if listing.truncated:
             level.message = tr("Danh sách một phần")
         self.filter_column(level)
+
+    def column_identity(self, level: ColumnRows, depth: int) -> str:
+        """Capture the selected row before a page is merged into this column."""
+        if depth < len(self.columns.path):
+            index: int = self.columns.path[depth]
+            if index >= 0 and index < len(level.rows):
+                row: DesktopRow = level.rows[index]
+                return row.path + chr(0) + row.member + chr(0) + row.entry.kind
+        return ""
+
+    def preserve_column_selection(self, level: ColumnRows, depth: int, identity: str) -> None:
+        """Keep the selected item and its descendants after sorting new rows."""
+        if identity == "":
+            return
+        for index in range(len(level.rows)):
+            row: DesktopRow = level.rows[index]
+            if row.path + chr(0) + row.member + chr(0) + row.entry.kind == identity:
+                self.columns.path[depth] = index
+                return
 
     def filter_column(self, level: ColumnRows) -> None:
         """Keep expandable rows visible so filtered views can still descend."""

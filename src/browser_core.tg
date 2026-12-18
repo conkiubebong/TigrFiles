@@ -66,6 +66,7 @@ class BrowserEntry:
     size: int
     modified: int
     hidden: bool
+    next_index: int
 
     def __init__(self, name: str, kind: str, size: int, modified: int, hidden: bool = False) -> None:
         self.name = name
@@ -73,16 +74,21 @@ class BrowserEntry:
         self.size = size
         self.modified = modified
         self.hidden = hidden or name.startswith(".")
+        self.next_index = 0
 
 class BrowserListing:
     """One bounded folder level, shared by the desktop and Web interfaces."""
 
     entries: list[BrowserEntry]
     truncated: bool
+    cursor: str
+    changed: bool
 
     def __init__(self) -> None:
         self.entries = []
         self.truncated = False
+        self.cursor = ""
+        self.changed = False
 
     def json(self) -> str:
         """Serialize this listing to the local Web API."""
@@ -102,23 +108,27 @@ def describe_entry(path: str, name: str) -> BrowserEntry:
         return BrowserEntry(name, kind, info.size, info.mtime_sec, host.hidden_entry(path, name))
     raise ValueError("Links and special files cannot be opened")
 
-def list_entries(path: str, limit: int = ROW_LIMIT) -> BrowserListing:
+def list_entries(path: str, limit: int = ROW_LIMIT, start: int = 0) -> BrowserListing:
     """List one folder level without following directory links."""
     if not host.is_dir(path):
         raise ValueError("Select a folder")
     result: BrowserListing = BrowserListing()
     entries = host.read_dir(path)
-    for item in entries:
+    for index in range(start, len(entries)):
         if len(result.entries) >= limit:
             result.truncated = True
             break
+        item = entries[index]
+        entry_path: str = host.path_join(path, item.name)
         if item.kind in [host.FILE_DIR, host.FILE_REGULAR]:
             try:
-                result.entries.append(describe_entry(host.path_join(path, item.name), item.name))
+                entry: BrowserEntry = describe_entry(entry_path, item.name)
             except Exception:
-                pass
+                continue
         else:
-            result.entries.append(BrowserEntry(item.name, "special", 0, 0, host.hidden_entry(host.path_join(path, item.name), item.name)))
+            entry = BrowserEntry(item.name, "special", 0, 0, host.hidden_entry(entry_path, item.name))
+        entry.next_index = index + 1
+        result.entries.append(entry)
     return result
 
 
@@ -131,7 +141,7 @@ def safe_member(name: str) -> bool:
             return False
     return True
 
-def archive_entries(path: str, folder: str, limit: int = ROW_LIMIT) -> BrowserListing:
+def archive_entries(path: str, folder: str, limit: int = ROW_LIMIT, start: int = 0) -> BrowserListing:
     """List the immediate children of a virtual folder inside a ZIP."""
     if folder != "" and not safe_member(folder):
         raise ValueError("Invalid ZIP member path")
@@ -142,7 +152,8 @@ def archive_entries(path: str, folder: str, limit: int = ROW_LIMIT) -> BrowserLi
         result: BrowserListing = BrowserListing()
         names: dict[str, bool] = {}
         prefix: str = "" if folder == "" else folder + "/"
-        for entry in archive.entries:
+        for index in range(len(archive.entries)):
+            entry = archive.entries[index]
             entry_name: str = entry.name
             if entry.is_dir() and entry_name.endswith("/"):
                 entry_name = entry_name[0:len(entry_name) - 1]
@@ -157,14 +168,20 @@ def archive_entries(path: str, folder: str, limit: int = ROW_LIMIT) -> BrowserLi
             key: str = ("d/" if directory else "f/") + name
             if key in names:
                 continue
+            names[key] = True
+            if index < start:
+                continue
             if len(result.entries) >= limit:
                 result.truncated = True
                 break
-            names[key] = True
             if directory:
-                result.entries.append(BrowserEntry(name, "zip-folder", 0, 0))
+                item: BrowserEntry = BrowserEntry(name, "zip-folder", 0, 0)
             elif entry.is_regular():
-                result.entries.append(BrowserEntry(name, "zip-file", entry.size, entry.mtime))
+                item = BrowserEntry(name, "zip-file", entry.size, entry.mtime)
+            else:
+                continue
+            item.next_index = index + 1
+            result.entries.append(item)
         return result
     finally:
         archive.close()
