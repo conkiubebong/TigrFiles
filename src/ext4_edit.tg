@@ -1,0 +1,181 @@
+"""Edit small UTF-8 members in an offline ext4 partition image."""
+
+from daomaiui.core.context import Ui
+from desktop_text_editor import TextDraft
+from ext4_image import Ext4Job
+from proc_command import ProcResult
+from text_revision import EDIT_LIMIT, TextEncoding
+from tigr_json import JsonObject, parse_object
+
+EXT4_EDIT = "Sửa văn bản trong ext4"
+
+class Ext4Edit:
+    """Read a baseline, guard a save and let ext4 publish it in its journal."""
+    job: Ext4Job
+    draft: TextDraft
+    image: str
+    member: str
+    phase: str
+    stat_record: str
+    baseline: list[int]
+    payload: list[int]
+    encoding: TextEncoding | None
+    message: str
+    discard: bool
+    saved: bool
+
+    def __init__(self) -> None:
+        self.job = Ext4Job()
+        self.draft = TextDraft()
+        self.image = ""
+        self.member = ""
+        self.phase = ""
+        self.stat_record = ""
+        self.baseline = []
+        self.payload = []
+        self.encoding = None
+        self.message = ""
+        self.discard = False
+        self.saved = False
+
+    def open(self, ui: Ui, image: str, member: str) -> None:
+        """Read an image member asynchronously, or bring an existing draft back."""
+        if self.image == "":
+            self.image = image
+            self.member = member
+            self.message = "Đang đọc văn bản ext4…"
+            if self.job.start(image, "stat", [member], False, 8192):
+                self.phase = "open-stat"
+            else:
+                self.message = self.job.notice
+        ui.open_modal(EXT4_EDIT)
+
+    def begin_save(self, draft: str, encoding: TextEncoding) -> None:
+        """Freeze the requested bytes while the background guard and write run."""
+        try:
+            self.payload = encoding.encode(draft)
+            if self.job.start(self.image, "stat", [self.member], True, 8192):
+                self.phase = "save-stat"
+                self.message = "Đang kiểm tra phiên bản của tệp…"
+            else:
+                self.message = self.job.notice
+        except Exception as error:
+            self.message = str(error)
+
+    def next_step(self, reply: ProcResult) -> None:
+        """Keep the image lock across stat, bounded read and atomic publication."""
+        if not reply.success():
+            if self.phase in ["save-stat", "save-read"]:
+                raise ValueError("Tệp trong ảnh không còn đọc được. Bản sửa vẫn được giữ.")
+            report: JsonObject = parse_object(reply.err_text(), 8192, 6)
+            raise ValueError(report.text("error", reply.error if reply.error != "" else reply.status_text()))
+        if reply.stdout_truncated:
+            raise ValueError("Kết quả đọc vượt giới hạn. Bản sửa vẫn được giữ.")
+        if self.phase in ["open-stat", "save-stat"]:
+            stat: str = reply.out_text()
+            if self.phase == "save-stat" and stat != self.stat_record:
+                raise ValueError("Tệp trong ảnh đã thay đổi. Bản sửa vẫn được giữ.")
+            entry: JsonObject = parse_object(stat, 8192, 8)
+            size: int = entry.integer("size", -1)
+            if entry.text("type", "") != "file" or entry.integer("nlink", -1) != 1 or size < 0:
+                raise ValueError("Cần một tệp thường có một tên liên kết trong ảnh.")
+            if size > EDIT_LIMIT:
+                raise ValueError("Trình sửa ext4 hỗ trợ tệp tối đa 64 KiB.")
+            self.job.launch("read", [self.member], EDIT_LIMIT + 1)
+            if self.phase == "open-stat":
+                self.stat_record = stat
+                self.phase = "open-read"
+            else:
+                self.phase = "save-read"
+            return
+        if self.phase == "open-read":
+            self.job.check_identity()
+            self.encoding = TextEncoding(reply.stdout)
+            encoding: TextEncoding | None = self.encoding
+            if encoding is not None:
+                self.baseline = reply.stdout
+                self.draft.reset(encoding.text)
+                self.message = ""
+        elif self.phase == "save-read":
+            if reply.stdout != self.baseline:
+                raise ValueError("Tệp trong ảnh đã thay đổi. Bản sửa vẫn được giữ.")
+            self.job.launch("write", ["--atomic", self.member], 8192, self.payload)
+            self.phase = "write"
+            self.message = "Đang ghi văn bản vào ảnh ext4…"
+            return
+        elif self.phase == "write":
+            self.saved = True
+        self.phase = ""
+        self.job.release()
+
+    def poll(self) -> None:
+        """React to a worker result without blocking the native frame loop."""
+        if not self.job.poll(True):
+            return
+        try:
+            self.next_step(self.job.child.result())
+        except Exception as error:
+            self.job.release()
+            self.phase = ""
+            self.message = str(error)
+
+    def reset(self) -> None:
+        """Release a saved or discarded draft while retaining the worker slot."""
+        self.image = ""
+        self.member = ""
+        self.stat_record = ""
+        self.baseline = []
+        self.payload = []
+        self.encoding = None
+        self.draft.reset("")
+        self.discard = False
+        self.message = ""
+
+    def draw(self, ui: Ui, writing: bool) -> bool:
+        """Show an image-member draft, keeping its exact source visible."""
+        self.poll()
+        if self.saved:
+            self.saved = False
+            self.reset()
+            if ui.begin_modal(EXT4_EDIT, 720):
+                ui.close_modal()
+                ui.end_modal()
+            return True
+        if not ui.begin_modal(EXT4_EDIT, 720):
+            self.discard = False
+            return False
+        ui.label_fit(self.image, 0)
+        ui.label_fit(self.member, 0)
+        encoding: TextEncoding | None = self.encoding
+        if encoding is not None:
+            self.draft.draw(ui, self.job.running)
+        if self.message != "":
+            ui.label_wrap(self.message[:470], 0)
+        if self.discard:
+            ui.label("Bỏ bản sửa trong ảnh ext4?")
+        ui.begin_row()
+        ui.begin_disabled(self.job.running)
+        if self.discard:
+            if ui.button("Bỏ bản sửa ext4"):
+                self.reset()
+                ui.close_modal()
+            if ui.button("Tiếp tục sửa"):
+                self.discard = False
+        else:
+            if encoding is not None and writing and ui.button("Lưu văn bản ext4"):
+                contents: str = self.draft.doc.text()
+                if contents == encoding.text:
+                    self.reset()
+                    ui.close_modal()
+                else:
+                    self.begin_save(contents, encoding)
+            if ui.button("Đóng trình sửa ext4"):
+                if encoding is not None and self.draft.doc.text() != encoding.text:
+                    self.discard = True
+                else:
+                    self.reset()
+                    ui.close_modal()
+        ui.end_disabled()
+        ui.end_row()
+        ui.end_modal()
+        return False

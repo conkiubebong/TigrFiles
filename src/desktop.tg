@@ -360,6 +360,7 @@ def main() -> None:
     if app.clipboard_native:
         app.clipboard.close()
     app.ext4.job.stop()
+    app.ext4.editor.job.stop()
     app.ext4.media.release()
     if app.global_shortcut != 0:
         set_global_shortcut(window, 0)

@@ -2667,6 +2667,7 @@ class DesktopView:
             self.file_dirty = True
         self.ext4.draw(ui)
         self.draw_ext4_preview(ui)
+        self.ext4.draw_editor(ui)
         self.draw_settings(ui)
         self.draw_location_manager(ui, pane)
         self.draw_history(ui)

@@ -25,6 +25,33 @@ def keep_text_backup(path: str, backup: str) -> bool:
     except Exception:
         return True
 
+class TextEncoding:
+    """Decode a bounded UTF-8 file and retain its BOM and line endings."""
+    text: str
+    crlf: bool
+    bom: bool
+
+    def __init__(self, raw: list[int]) -> None:
+        if len(raw) > EDIT_LIMIT:
+            raise ValueError("Trình sửa văn bản hỗ trợ tệp tối đa 64 KiB.")
+        if not utf8_valid(raw, 0, len(raw)) or 0 in raw:
+            raise ValueError("Chỉ sửa văn bản UTF-8.")
+        self.bom = len(raw) >= 3 and raw[0:3] == [239, 187, 191]
+        text: str = decode_all(raw[3:] if self.bom else raw)
+        self.crlf = "\r\n" in text
+        remainder: str = text.replace("\r\n", "")
+        if "\r" in remainder or (self.crlf and "\n" in remainder):
+            raise ValueError("Tệp dùng nhiều kiểu xuống dòng. Hãy dùng trình sửa ngoài.")
+        self.text = text.replace("\r\n", "\n") if self.crlf else text
+
+    def encode(self, draft: str) -> list[int]:
+        """Encode edited text using the original file conventions."""
+        body: str = draft.replace("\n", "\r\n") if self.crlf else draft
+        data: list[int] = utf8(("\ufeff" if self.bom else "") + body)
+        if len(data) > EDIT_LIMIT or 0 in data:
+            raise ValueError("Nội dung phải là UTF-8 và tối đa 64 KiB.")
+        return data
+
 class TextRevision:
     """Keep the complete bounded document and the identity read from disk."""
     path: str
@@ -32,8 +59,7 @@ class TextRevision:
     raw: list[int]
     mode: int
     text: str
-    crlf: bool
-    bom: bool
+    encoding: TextEncoding
 
     def __init__(self, root: str, relative: str) -> None:
         self.path = resolve(root, relative)
@@ -47,22 +73,12 @@ class TextRevision:
         self.raw = host.read_range(self.path, 0, EDIT_LIMIT + 1)
         if len(self.raw) != info.size or identity(host.lstat(self.path)) != self.metadata:
             raise ValueError("Tệp thay đổi trong lúc đọc. Hãy mở lại.")
-        if not utf8_valid(self.raw, 0, len(self.raw)) or 0 in self.raw:
-            raise ValueError("Chỉ sửa văn bản UTF-8.")
-        self.bom = len(self.raw) >= 3 and self.raw[0:3] == [239, 187, 191]
-        text: str = decode_all(self.raw[3:] if self.bom else self.raw)
-        self.crlf = "\r\n" in text
-        remainder: str = text.replace("\r\n", "")
-        if "\r" in remainder or (self.crlf and "\n" in remainder):
-            raise ValueError("Tệp dùng nhiều kiểu xuống dòng. Hãy dùng trình sửa ngoài.")
-        self.text = text.replace("\r\n", "\n") if self.crlf else text
+        self.encoding = TextEncoding(self.raw)
+        self.text = self.encoding.text
 
     def save(self, root: str, relative: str, draft: str) -> str:
         """Stage the new bytes, check the original again and publish a whole file."""
-        body: str = draft.replace("\n", "\r\n") if self.crlf else draft
-        data: list[int] = utf8(("\ufeff" if self.bom else "") + body)
-        if len(data) > EDIT_LIMIT or 0 in data:
-            raise ValueError("Nội dung phải là UTF-8 và tối đa 64 KiB.")
+        data: list[int] = self.encoding.encode(draft)
         path: str = resolve(root, relative)
         if not same_path(path, self.path):
             raise ValueError("Vị trí của tệp đã thay đổi. Bản sửa vẫn được giữ.")

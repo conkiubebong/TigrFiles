@@ -150,7 +150,7 @@ Với di chuyển hoặc đổi tên, Tigr trả mục về tên và vị trí c
 
 ## Ảnh phân vùng ext4
 
-Mở **Ảnh phân vùng ext4** từ menu tab hoặc chọn **Duyệt ảnh ext4** ở khung xem trước của tệp `.img` hay `.ext4`. Dùng ảnh của một phân vùng ext4 bắt đầu tại byte 0 và đang ngoại tuyến. Trình duyệt ảnh chạy trên Windows và Debian. Một ảnh mới mở ở chế độ chỉ đọc. Chọn tệp và bấm **Xem trước tệp ext4** để xem ảnh, PDF hoặc văn bản, hoặc phát âm thanh và video với libmpv. Tigr đọc một bản sao tạm đã đối chiếu, tối đa 256 MiB, và dọn bản sao sau khi đóng cửa sổ xem trước. Bật **Cho phép ghi vào ảnh** để tạo thư mục, đổi tên và nhập tệp. Nhập và xuất kiểm dữ liệu sau khi sao chép và từ chối tên đích đã có.
+Mở **Ảnh phân vùng ext4** từ menu tab hoặc chọn **Duyệt ảnh ext4** ở khung xem trước của tệp `.img` hay `.ext4`. Dùng ảnh của một phân vùng ext4 bắt đầu tại byte 0 và đang ngoại tuyến. Trình duyệt ảnh chạy trên Windows và Debian. Một ảnh mới mở ở chế độ chỉ đọc. Chọn tệp và bấm **Xem trước tệp ext4** để xem ảnh, PDF hoặc văn bản, hoặc phát âm thanh và video với libmpv. Tigr đọc một bản sao tạm đã đối chiếu, tối đa 256 MiB, và dọn bản sao sau khi đóng cửa sổ xem trước. Bật **Cho phép ghi vào ảnh** để tạo thư mục, đổi tên, nhập tệp hoặc **Sửa văn bản ext4**. Trình sửa hỗ trợ UTF-8 tối đa 64 KiB, giữ BOM và kiểu xuống dòng. Tigr kiểm tra lại tệp trước khi ghi qua journal của ext4 và giữ bản nháp nếu phát hiện xung đột. Nhập và xuất kiểm dữ liệu sau khi sao chép và từ chối tên đích đã có.
 
 Tigr đóng gói trình trợ giúp [rust-fs-ext4 0.9.0](https://github.com/antimatter-studios/rust-fs-ext4/releases/tag/v0.9.0). Build trên Debian cần thêm Rust 1.95.0 và đích `x86_64-pc-windows-gnu`.
 
@@ -186,7 +186,7 @@ Bộ phát sử dụng libmpv nạp khi cần. Trên Debian 13, cài gói `libmp
 
 ```powershell
 pwsh -File ./build.ps1
-Get-Content out/dist/SHA256SUMS-0.44.0
+Get-Content out/dist/SHA256SUMS-0.45.0
 ```
 
 Nếu checkout module nằm ở vị trí khác, truyền `-ModuleRoot` và `-HttpRepo`. Script kiểm SHA-256 của nguồn libwebp trước khi biên dịch bộ giải mã CPU đi kèm. Hai gói portable chứa bộ giải mã, tài sản giao diện, font DejaVu và thông báo giấy phép. Mỗi gói ghi phiên bản compiler, commit, target và thời điểm build trong `build.json`.

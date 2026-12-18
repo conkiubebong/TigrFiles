@@ -1,16 +1,36 @@
 """DaoMaiUI editor for a single guarded text draft."""
 
-import browser_host as host
 from daomaiui.core.context import Ui
 from daomaiui.inputs.text_area import DinAreaOpts, DinTextDoc, din_text_area
 from text_revision import TextRevision
 
 EDIT_TEXT = "Sửa văn bản"
 
-class TextEditor:
-    """Keep the current draft separate from the file and its read-only preview."""
+class TextDraft:
+    """Shared DaoMaiUI document widget for host files and image members."""
     doc: DinTextDoc
     options: DinAreaOpts
+
+    def __init__(self) -> None:
+        self.doc = DinTextDoc()
+        self.options = DinAreaOpts()
+        self.options.wrap = False
+        self.options.line_numbers = True
+
+    def reset(self, text: str) -> None:
+        """Load new text and reset selection, scroll and undo."""
+        self.doc = DinTextDoc()
+        self.doc.lines = text.split("\n")
+
+    def draw(self, ui: Ui, read_only: bool = False) -> None:
+        """Size the document area for the current window."""
+        self.options.height_pt = max(115, min(360, ui.screen_h * 1000 // max(1, ui.scale_permille) - 177))
+        self.options.read_only = read_only
+        din_text_area(ui, "Nội dung văn bản", self.doc, self.options)
+
+class TextEditor:
+    """Keep the current draft separate from the file and its read-only preview."""
+    draft: TextDraft
     source: TextRevision | None
     root: str
     relative: str
@@ -18,10 +38,7 @@ class TextEditor:
     discard: bool
 
     def __init__(self) -> None:
-        self.doc = DinTextDoc()
-        self.options = DinAreaOpts()
-        self.options.wrap = False
-        self.options.line_numbers = True
+        self.draft = TextDraft()
         self.source = None
         self.root = ""
         self.relative = ""
@@ -38,15 +55,14 @@ class TextEditor:
                 self.source = TextRevision(root, relative)
                 source: TextRevision | None = self.source
                 if source is not None:
-                    self.doc = DinTextDoc()
-                    self.doc.lines = source.text.split("\n")
+                    self.draft.reset(source.text)
             except Exception as error:
                 self.message = str(error)
         ui.open_modal(EDIT_TEXT)
 
     def close(self, ui: Ui) -> None:
         """Release the document and its edit history."""
-        self.doc = DinTextDoc()
+        self.draft.reset("")
         self.source = None
         self.relative = ""
         self.discard = False
@@ -65,8 +81,7 @@ class TextEditor:
             if ui.button("Đóng trình sửa"):
                 self.close(ui)
         else:
-            self.options.height_pt = max(115, min(360, ui.screen_h * 1000 // max(1, ui.scale_permille) - 177))
-            din_text_area(ui, "Nội dung văn bản", self.doc, self.options)
+            self.draft.draw(ui)
             if self.message != "":
                 ui.label_wrap(self.message, 0)
             if self.discard:
@@ -80,7 +95,7 @@ class TextEditor:
             else:
                 if ui.button("Lưu văn bản") and not busy:
                     try:
-                        draft: str = self.doc.text()
+                        draft: str = self.draft.doc.text()
                         if draft != source.text:
                             self.message = source.save(self.root, self.relative, draft)
                             saved = True
@@ -88,7 +103,7 @@ class TextEditor:
                     except Exception as error:
                         self.message = str(error)
                 if ui.button("Đóng trình sửa"):
-                    if self.doc.text() != source.text:
+                    if self.draft.doc.text() != source.text:
                         self.discard = True
                     else:
                         self.close(ui)

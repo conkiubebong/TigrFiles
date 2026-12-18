@@ -3,6 +3,8 @@
 import browser_host as host
 from daomaiui.core.context import Ui
 from file_operations import same_path
+from ext4_edit import EXT4_EDIT, Ext4Edit
+from text_revision import editable_name
 from ext4_media import Ext4Media, image_previewable
 from ext4_image import Ext4Job, ImageRow, host_regular, image_child, parse_image_listing
 from proc_command import ProcResult
@@ -17,6 +19,7 @@ class Ext4Panel:
 
     job: Ext4Job
     media: Ext4Media
+    editor: Ext4Edit
     image: str
     image_draft: str
     folder: str
@@ -33,6 +36,7 @@ class Ext4Panel:
     def __init__(self) -> None:
         self.job = Ext4Job()
         self.media = Ext4Media()
+        self.editor = Ext4Edit()
         self.image = ""
         self.image_draft = ""
         self.folder = "/"
@@ -131,13 +135,17 @@ class Ext4Panel:
         ui.label("Ảnh của một phân vùng ext4")
         self.image_draft = ui.text_edit("Đường dẫn ảnh", self.image_draft)
         ui.begin_row()
-        ui.begin_disabled(self.job.running)
+        ui.begin_disabled(self.job.running or self.editor.job.running)
+        ui.begin_disabled(self.editor.image != "")
         if ui.button("Mở ảnh ext4"):
             self.open_image()
+        ui.end_disabled()
         if self.opened:
             self.writing = ui.checkbox("Cho phép ghi vào ảnh", self.writing)
         ui.end_disabled()
         ui.end_row()
+        if self.editor.image != "" and ui.button("Tiếp tục sửa văn bản ext4"):
+            ui.open_modal(EXT4_EDIT)
         if self.opened:
             self.draw_files(ui)
         if self.job.notice != "":
@@ -146,11 +154,16 @@ class Ext4Panel:
             ui.close_modal()
         ui.end_modal()
 
+    def draw_editor(self, ui: Ui) -> None:
+        """Refresh directory metadata when a guarded editor save completes."""
+        if self.editor.draw(ui, self.writing and not self.job.running):
+            self.list_folder(self.folder)
+
     def draw_files(self, ui: Ui) -> None:
         """Browse bounded pages and offer actions relevant to the selection."""
         ui.separator()
         ui.label_fit(self.folder, 0)
-        ui.begin_disabled(self.job.running)
+        ui.begin_disabled(self.job.running or self.editor.job.running)
         ui.begin_row()
         if self.folder != "/" and ui.button("Thư mục cha"):
             end: int = self.folder.rfind("/")
@@ -174,6 +187,8 @@ class Ext4Panel:
         if picked == "file" and image_previewable(self.rows[self.selected]) and ui.button("Xem trước tệp ext4"):
             if self.media.start(ui, self.job, self.image, self.folder, self.rows[self.selected]):
                 self.operation = "preview"
+        if picked == "file" and self.writing and self.editor.image == "" and editable_name(self.rows[self.selected].name) and ui.button("Sửa văn bản ext4"):
+            self.editor.open(ui, self.image, image_child(self.folder, self.rows[self.selected].name))
         if picked == "file" and ui.button("Xuất tệp ext4"):
             self.run("export")
         ui.end_row()
