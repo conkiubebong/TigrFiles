@@ -33,8 +33,14 @@ class HistoryEntry:
         self.guard = guard
 
     def reversible(self) -> bool:
-        """Only a verified same-volume move or rename within the root qualifies."""
-        return self.state == "done" and self.verb in ["move", "rename"] and self.source != "" and self.target != "" and guard_digest(self.guard)
+        """Offer undo for verified results, including old move/rename records."""
+        if self.state != "done" or self.target == "" or not guard_digest(self.guard):
+            return False
+        return self.removes_output() or (self.verb in ["move", "rename"] and self.source != "")
+
+    def removes_output(self) -> bool:
+        """Indicate reversals that remove a generated result rather than moving it."""
+        return self.verb in ["copy", "mkdir", "compress", "extract"]
 
 class WorkspaceHistory:
     """Keep recent changes across runs without overwriting another window's log."""
@@ -71,7 +77,7 @@ class WorkspaceHistory:
                 return []
             verb: str = lines[1]
             state: str = lines[5]
-            if verb not in ["copy", "move", "rename", "compress", "extract", "mkdir", "undo", "trash"] or state not in ["done", "partial", "undone"]:
+            if verb not in ["copy", "move", "rename", "compress", "extract", "mkdir", "undo", "undo-output", "trash"] or state not in ["done", "partial", "undone"]:
                 return []
             return [HistoryEntry(name, verb, decode_path(lines[2]), decode_path(lines[3]), decode_path(lines[4]), state, lines[6])]
         except Exception:

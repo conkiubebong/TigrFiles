@@ -40,9 +40,9 @@ def execute_file_operation(args: list[str]) -> None:
             sources: list[str] = []
             for row in encoded:
                 sources.append(decode_path(row, ZIP_PATH_BYTES))
-            result = create_archive(host.real_path(args[1]), sources, args[2], args[3], args[4] == "keep", True, control)
+            result = create_archive(host.real_path(args[1]), sources, args[2], args[3], args[4] == "keep", True, control, True)
         elif args[0] == "--zip-extract" and len(args) == 6:
-            result = extract_archive(host.real_path(args[1]), args[2], args[3], args[4] == "keep", True, archive_control(args[5]))
+            result = extract_archive(host.real_path(args[1]), args[2], args[3], args[4] == "keep", True, archive_control(args[5]), True)
         elif len(args) == 7 and not archive:
             root: str = host.real_path(args[1])
             if recycle:

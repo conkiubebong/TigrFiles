@@ -354,7 +354,7 @@ def pack_zip(sources: list[str], payload: str, task: ArchiveTask) -> None:
     finally:
         writer.abort()
 
-def stage_archive(sources: list[str], destination: str, name: str, keep_both: bool, task: ArchiveTask, extracting: bool) -> FileResult:
+def stage_archive(sources: list[str], destination: str, name: str, keep_both: bool, task: ArchiveTask, extracting: bool, capture_undo: bool) -> FileResult:
     """Publish one complete archive or a single fully checked extraction tree."""
     task.check(True)
     target: str = host.path_join(destination, name)
@@ -368,8 +368,11 @@ def stage_archive(sources: list[str], destination: str, name: str, keep_both: bo
             unpack_zip(sources[0], payload, task)
         else:
             pack_zip(sources, payload, task)
+        guard: str = undo_fingerprint(payload) if capture_undo else ""
         task.claim_publication()
         result = publish(payload, destination, name, extracting, keep_both)
+        if result.state == "done":
+            result.guard = guard
     except ArchiveCancelled as error:
         result = FileResult("cancelled", "", str(error))
     except FsError as error:
@@ -378,7 +381,7 @@ def stage_archive(sources: list[str], destination: str, name: str, keep_both: bo
         result = FileResult("error", "", str(error))
     return publish_result(stage, result)
 
-def create_archive(root: str, paths: list[str], to_folder: str, name: str, keep_both: bool, report: bool = False, control: str = "") -> FileResult:
+def create_archive(root: str, paths: list[str], to_folder: str, name: str, keep_both: bool, report: bool = False, control: str = "", capture_undo: bool = False) -> FileResult:
     """Validate the full selection before creating a single ZIP."""
     if len(paths) < 1 or len(paths) > ZIP_ENTRIES:
         raise ValueError("Hãy chọn từ 1 đến 10.000 mục để nén.")
@@ -390,9 +393,9 @@ def create_archive(root: str, paths: list[str], to_folder: str, name: str, keep_
     if not host.lstat(destination).is_dir():
         raise ValueError("Đích phải là một thư mục.")
     sources: list[str] = archive_sources(root, paths, destination, task)
-    return stage_archive(sources, destination, name, keep_both, task, False)
+    return stage_archive(sources, destination, name, keep_both, task, False, capture_undo and nested_path(root, destination))
 
-def extract_archive(root: str, relative: str, to_folder: str, keep_both: bool, report: bool = False, control: str = "") -> FileResult:
+def extract_archive(root: str, relative: str, to_folder: str, keep_both: bool, report: bool = False, control: str = "", capture_undo: bool = False) -> FileResult:
     """Extract a physical ZIP while keeping the destination private until verification."""
     task: ArchiveTask = ArchiveTask(control, report)
     task.check(True)
@@ -410,7 +413,7 @@ def extract_archive(root: str, relative: str, to_folder: str, keep_both: bool, r
         name = "ZIP"
     if not valid_name(name):
         raise ValueError("Tên giải nén không hợp lệ.")
-    return stage_archive([source], destination, name, keep_both, task, True)
+    return stage_archive([source], destination, name, keep_both, task, True, capture_undo and nested_path(root, destination))
 
 def same_info(before: FileInfo, after: FileInfo) -> bool:
     """Detect a changed source file before removing the original of a cross-volume move."""
@@ -464,7 +467,7 @@ def finish_cross(source: str, target: FileResult, original: list[str], before: F
             clean_stage(retire)
         return FileResult("partial", target.path, "Đã sao chép. Không thể dọn mục nguồn tại " + (retire if moved_to_stage else source))
 
-def staged(source: str, destination: str, name: str, info: FileInfo, keep_both: bool, cross_move: bool, report_transfer: bool) -> FileResult:
+def staged(source: str, destination: str, name: str, info: FileInfo, keep_both: bool, cross_move: bool, report_transfer: bool, capture_undo: bool = False) -> FileResult:
     """Prepare data in the destination volume and publish it only when complete."""
     transfer: TransferProgress = TransferProgress(report_transfer)
     original: list[str] = []
@@ -481,7 +484,10 @@ def staged(source: str, destination: str, name: str, info: FileInfo, keep_both: 
         if report_transfer:
             transfer.total = transfer.bytes
             transfer.sample(transfer.bytes, True)
+        guard: str = undo_fingerprint(payload) if capture_undo else ""
         result = publish(payload, destination, name, info.is_dir(), keep_both)
+        if result.state == "done":
+            result.guard = guard
         if result.state == "done" and cross_move:
             result = finish_cross(source, result, original, info)
     except FsError as error:
@@ -500,39 +506,49 @@ def destination_dir(root: str, location: str) -> str:
     return resolve(root, location)
 
 
-def perform_undo(root: str, relative: str, original: str, expected: str) -> FileResult:
-    """Return an unchanged item to its old name without replacing anything."""
-    if relative == "" or original == "" or relative == original or not guard_digest(expected):
+def perform_undo(root: str, relative: str, original: str, expected: str, discard: bool = False) -> FileResult:
+    """Isolate and verify a result before moving it back or discarding it."""
+    if relative == "" or (not discard and (original == "" or relative == original)) or not guard_digest(expected):
         raise ValueError("Mục này không có thông tin hoàn tác hợp lệ.")
     current: str = resolve(root, relative)
-    slash: int = original.rfind("/")
-    original_parent: str = original[0:slash] if slash >= 0 else ""
-    original_name: str = original[slash + 1:]
-    if not valid_name(original_name):
-        raise ValueError("Tên gốc không thể khôi phục an toàn.")
-    parent: str = resolve(root, original_parent)
-    target: str = host.path_join(parent, original_name)
-    if not host.lstat(parent).is_dir() or nested_path(current, parent):
-        raise ValueError("Thư mục gốc không còn hợp lệ.")
-    if held_name(target) and not same_path(current, target):
-        raise ValueError("Tên gốc đã được dùng. Hoàn tác đã dừng.")
+    name: str = host.path_base(current)
+    target: str = ""
+    if not discard:
+        slash: int = original.rfind("/")
+        original_parent: str = original[0:slash] if slash >= 0 else ""
+        name = original[slash + 1:]
+        if not valid_name(name):
+            raise ValueError("Tên gốc không thể khôi phục an toàn.")
+        parent: str = resolve(root, original_parent)
+        target = host.path_join(parent, name)
+        if not host.lstat(parent).is_dir() or nested_path(current, parent):
+            raise ValueError("Thư mục gốc không còn hợp lệ.")
+        if held_name(target) and not same_path(current, target):
+            raise ValueError("Tên gốc đã được dùng. Hoàn tác đã dừng.")
     if undo_fingerprint(current) != expected:
         raise ValueError("Mục đã thay đổi hoặc bị thay thế. Hoàn tác đã dừng.")
     stage: str = host.make_temp_dir(host.path_dir(current), ".tigr-files-undo-")
     held: str = host.path_join(stage, "item")
     moved: bool = False
+    removing: bool = False
     result: FileResult = FileResult("error")
     try:
         rename_unoccupied(current, held)
         moved = True
         if undo_fingerprint(held) != expected:
             raise ValueError("Mục thay đổi trong lúc hoàn tác.")
-        rename_unoccupied(held, target)
+        if discard:
+            removing = True
+            host.remove_all(held)
+        else:
+            rename_unoccupied(held, target)
         moved = False
-        result = FileResult("done", target, "Đã hoàn tác • " + original_name)
+        result = FileResult("done", target, "Đã hoàn tác • " + name)
     except Exception as error:
         result = FileResult("error", "", str(error))
-        if moved:
+        if removing:
+            result = FileResult("partial", held, "Chưa xóa hết kết quả. Phần còn lại được giữ tại " + held + " • " + str(error))
+        elif moved:
             try:
                 rename_unoccupied(held, current)
                 moved = False
@@ -549,17 +565,36 @@ def perform(root: str, verb: str, relative: str, to_folder: str, new_name: str, 
     """Apply one desktop operation within the chosen root without overwriting."""
     if verb == "undo" and capture_undo:
         return perform_undo(root, relative, to_folder, new_name)
+    if verb == "undo-output" and capture_undo and to_folder == "":
+        return perform_undo(root, relative, "", new_name, True)
     if verb == "mkdir":
         parent: str = resolve(root, to_folder)
         if not host.lstat(parent).is_dir():
             raise ValueError("Đích phải là một thư mục.")
-        return publish("", parent, new_name, True, keep_both)
+        if not capture_undo:
+            return publish("", parent, new_name, True, keep_both)
+        if not valid_name(new_name):
+            raise ValueError("Tên thư mục không hợp lệ.")
+        stage: str = host.make_temp_dir(parent, ".tigr-files-write-")
+        result: FileResult = FileResult("error")
+        try:
+            payload: str = host.path_join(stage, "payload")
+            host.create_dir(payload)
+            guard: str = undo_fingerprint(payload)
+            result = publish(payload, parent, new_name, True, keep_both)
+            if result.state == "done":
+                result.guard = guard
+        except FsError as error:
+            result = FileResult("error", "", filesystem_error(error))
+        finally:
+            result = publish_result(stage, result)
+        return result
     if verb not in ["copy", "move", "rename", "extract", "compress"] or relative == "":
         raise ValueError("Chọn một tệp hoặc thư mục.")
     if verb == "compress":
-        return create_archive(root, [relative], to_folder, host.path_base(resolve(root, relative)) + ".zip", keep_both)
+        return create_archive(root, [relative], to_folder, host.path_base(resolve(root, relative)) + ".zip", keep_both, capture_undo=capture_undo)
     if verb == "extract":
-        return extract_archive(root, relative, to_folder, keep_both)
+        return extract_archive(root, relative, to_folder, keep_both, capture_undo=capture_undo)
     source: str = resolve(root, relative)
     info: FileInfo = host.lstat(source)
     destination: str = host.path_dir(source) if verb == "rename" else destination_dir(root, to_folder)
@@ -589,4 +624,4 @@ def perform(root: str, verb: str, relative: str, to_folder: str, new_name: str, 
         return staged(source, destination, name, info, keep_both, True, report_transfer)
     if not keep_both and held_name(target):
         return FileResult("conflict", target)
-    return staged(source, destination, name, info, keep_both, False, report_transfer)
+    return staged(source, destination, name, info, keep_both, False, report_transfer, capture_undo and nested_path(root, destination))

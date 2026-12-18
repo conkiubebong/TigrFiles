@@ -1155,15 +1155,19 @@ class DesktopView:
         old: str = self.files.source
         new: str = self.files.relocated
         saved: bool = True
-        if self.files.verb == "undo" and self.files.result_state == "done":
+        if self.files.verb in ["undo", "undo-output"] and self.files.result_state == "done":
             saved = self.history.undone(self.files.undo_id)
         else:
             summary: str = str(len(self.files.archive_items)) + " mục đã chọn" if len(self.files.archive_items) > 1 else old
-            saved = self.history.record(self.files.verb, summary, new, self.files.result_path, self.files.result_state, self.files.result_guard)
+            target: str = new
+            if self.files.verb in ["copy", "mkdir", "compress", "extract"] and self.files.result_guard != "" and nested_path(self.root, self.files.result_path):
+                prefix: str = self.root if self.root.endswith(host.SEP) else self.root + host.SEP
+                target = self.files.result_path[len(prefix):].replace(host.SEP, "/")
+            saved = self.history.record(self.files.verb, summary, target, self.files.result_path, self.files.result_state, self.files.result_guard)
         if not saved:
             self.files.notice += " · Không thể lưu lịch sử"
         updated_clipboard: list[str] = []
-        recycled: bool = self.files.verb == "trash" and self.files.result_state == "done"
+        recycled: bool = self.files.verb in ["trash", "undo-output"] and self.files.result_state == "done"
         for path in self.clipboard_paths:
             if recycled and (same_path(path, old) or (path.lower().startswith(old.lower() + "/") if host.IS_WINDOWS else path.startswith(old + "/"))):
                 continue
@@ -1224,7 +1228,7 @@ class DesktopView:
     def start_undo(self, ui: Ui, entry: HistoryEntry) -> None:
         """Start a guarded reversal without placing anything on the clipboard."""
         self.clipboard_running = False
-        self.files.open_undo(ui, entry.id, entry.target, entry.source, entry.guard)
+        self.files.open_undo(ui, entry.id, entry.target, entry.source, entry.guard, entry.removes_output())
 
     def undo_latest(self, ui: Ui) -> None:
         """Find the most recent change with an available reversal."""

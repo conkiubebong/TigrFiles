@@ -22,7 +22,7 @@ def verb_label(verb: str) -> str:
         return "Sao chép"
     if verb == "move":
         return "Di chuyển"
-    if verb == "undo":
+    if verb in ["undo", "undo-output"]:
         return "Hoàn tác"
     if verb == "trash":
         return "Chuyển vào Thùng rác"
@@ -179,14 +179,15 @@ class FileDialog:
             self.choose(destination)
         ui.open_modal(MODAL_NAME)
 
-    def open_undo(self, ui: Ui, id: str, current: str, original: str, guard: str) -> None:
-        """Start a single exact reversal from a verified history record."""
+    def open_undo(self, ui: Ui, id: str, current: str, original: str, guard: str, discard: bool) -> None:
+        """Start a move reversal or ask before removing a created result."""
         if self.running or self.continuing:
             return
-        self.open(ui, "undo", current, original)
+        self.open(ui, "undo-output" if discard else "undo", current, "" if discard else original, False)
         self.undo_id = id
         self.name = guard
-        self.start(False)
+        if not discard:
+            self.start(False)
 
     def open_items(self, ui: Ui, verb: str, items: list[str], destination: str, browse: bool = True) -> None:
         """Capture the chosen sources before browsing to a destination."""
@@ -578,6 +579,8 @@ class FileDialog:
         else:
             if self.verb == "undo":
                 ui.label_fit("Vị trí gốc • " + self.destination, 0)
+            elif self.verb == "undo-output":
+                ui.label_wrap("Xóa vĩnh viễn kết quả này nếu nội dung vẫn khớp với lịch sử.", 0)
             elif self.verb == "trash":
                 ui.label_wrap("Bạn có thể khôi phục mục từ Thùng rác hệ thống.", 0)
             elif self.verb in ["rename", "mkdir"]:
@@ -602,7 +605,7 @@ class FileDialog:
             if self.error != "":
                 ui.label_wrap(self.error, 0)
             ui.begin_row()
-            if primary(ui, verb_label(self.verb)):
+            if primary(ui, "Xóa kết quả" if self.verb == "undo-output" else verb_label(self.verb)):
                 self.start(False)
             if ui.button("Hủy"):
                 ui.close_modal()

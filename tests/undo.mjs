@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import {execFile} from "node:child_process";
-import {mkdir, mkdtemp, readFile, rename, stat, utimes, writeFile} from "node:fs/promises";
+import {mkdir, mkdtemp, readFile, readdir, rename, stat, utimes, writeFile} from "node:fs/promises";
 import {join, resolve} from "node:path";
 import {promisify} from "node:util";
 
@@ -88,6 +88,50 @@ const competing = await Promise.all([
 assert.deepEqual(competing.map(result => result.status).sort(), ["done", "error"]);
 assert.equal(await get("song song.txt"), "song song");
 
+const discard = (target, proof) => operation("undo-output", target, "", proof);
+const missing = (path) => assert.rejects(stat(at(path)), {code: "ENOENT"});
+await dir("Kết quả");
+await put("Tệp nguồn.txt", "ban đầu");
+await put("Kết quả/Tệp nguồn.txt", "kết quả cũ");
+guard = await recorded("copy", "Tệp nguồn.txt", "Kết quả", "", "keep");
+const copied = "Kết quả/Tệp nguồn (2).txt";
+assert.equal(await get(copied), "ban đầu");
+assert.equal((await discard(copied, guard)).status, "done");
+await missing(copied);
+assert.equal(await get("Tệp nguồn.txt"), "ban đầu");
+assert.equal(await get("Kết quả/Tệp nguồn.txt"), "kết quả cũ");
+
+guard = await recorded("mkdir", "", "Kết quả", "Thư mục đã dùng");
+await put("Kết quả/Thư mục đã dùng/giữ.txt", "nội dung mới");
+failed = await discard("Kết quả/Thư mục đã dùng", guard);
+assert.equal(failed.status, "error");
+assert.match(failed.message, /đã thay đổi/);
+assert.equal(await get("Kết quả/Thư mục đã dùng/giữ.txt"), "nội dung mới");
+guard = await recorded("mkdir", "", "Kết quả", "Thư mục trống");
+const attempts = await Promise.all([
+  discard("Kết quả/Thư mục trống", guard),
+  discard("Kết quả/Thư mục trống", guard)
+]);
+assert.deepEqual(attempts.map(result => result.status).sort(), ["done", "error"]);
+await missing("Kết quả/Thư mục trống");
+
+guard = await recorded("compress", "Tệp nguồn.txt", "Kết quả");
+const archive = "Kết quả/Tệp nguồn.txt.zip";
+const extracted = "Kết quả/Tệp nguồn.txt";
+const extract = await operation("extract", archive, "Kết quả", "", "keep");
+assert.equal(extract.status, "done", extract.message);
+assert.match(extract.guard, /^[0-9a-f]{64}$/);
+const output = "Kết quả/Tệp nguồn.txt (2)";
+assert.equal(await get(output + "/Tệp nguồn.txt"), "ban đầu");
+assert.equal((await discard(output, extract.guard)).status, "done");
+await missing(output);
+assert.equal(await get(extracted), "kết quả cũ");
+assert((await stat(at(archive))).isFile());
+assert.equal((await discard(archive, guard)).status, "done");
+await missing(archive);
+assert.equal(await get("Tệp nguồn.txt"), "ban đầu");
+assert(!(await readdir(at("Kết quả"))).some(name => name.startsWith(".tigr-files-")));
+
 await put("a.md", "A");
 await put("b.md", "B");
 for (const phase of ["write", "read"]) {
@@ -96,5 +140,5 @@ for (const phase of ["write", "read"]) {
 }
 assert.equal(await get("a.md"), "A");
 assert.equal(await get("b.md"), "B");
-console.log((linux ? "Debian" : "Windows") + ": no-overwrite undo, modified/replaced items, verified directory reversal and native history across launches passed.");
+console.log((linux ? "Debian" : "Windows") + ": no-overwrite undo, guarded created outputs, verified directory reversal and native history across launches passed.");
 console.log("Framebuffer captures: " + root);
