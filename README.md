@@ -71,7 +71,7 @@ Mục **Phím tắt** chọn **Ctrl+Space**, **Ctrl+K** hoặc **Tắt** cho Tì
 
 ## Cách hiển thị theo thư mục
 
-Trong menu **Sắp xếp**, chọn mật độ hàng tiêu chuẩn, gọn hoặc thoáng khi xem Danh sách hay Cột. Trong chế độ Lưới, cùng menu có ba cỡ biểu tượng và ảnh thu nhỏ. Tigr Files lưu cả hai thiết lập theo thư mục, áp dụng khi mở thư mục đó ở tab hoặc khung khác và khôi phục sau khi khởi động lại.
+Trong menu **Sắp xếp**, chọn mật độ hàng tiêu chuẩn (32), gọn (28) hoặc thoáng (40) khi xem Danh sách hay Cột. Trong Danh sách, bấm vào biểu tượng, tên, thông tin hoặc khoảng trống của hàng để chọn mục. Nút mũi tên mở cây thư mục tại chỗ. Trong chế độ Lưới, cùng menu có ba cỡ biểu tượng và ảnh thu nhỏ. Tigr Files lưu các thiết lập theo thư mục, áp dụng khi mở thư mục đó ở tab hoặc khung khác và khôi phục sau khi khởi động lại.
 
 ## Sắp xếp và nhóm
 
@@ -190,7 +190,7 @@ Bộ phát sử dụng libmpv nạp khi cần. Trên Debian 13, cài gói `libmp
 
 ```powershell
 pwsh -File ./build.ps1
-Get-Content out/dist/SHA256SUMS-0.47.0
+Get-Content out/dist/SHA256SUMS-0.48.0
 ```
 
 Nếu checkout module nằm ở vị trí khác, truyền `-ModuleRoot` và `-HttpRepo`. Script kiểm SHA-256 của nguồn libwebp trước khi biên dịch bộ giải mã CPU đi kèm. Hai gói portable chứa bộ giải mã, tài sản giao diện, font DejaVu và thông báo giấy phép. Mỗi gói ghi phiên bản compiler, commit, target và thời điểm build trong `build.json`.

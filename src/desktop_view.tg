@@ -3,7 +3,7 @@
 from app_locale import change_language, current_language, tr, tr_options
 from daomaiui.core.context import Ui, DUI_DIR_VERTICAL, DUI_SENSE_CLICK, DUI_SENSE_CLICK_DRAG, DUI_SENSE_DRAG, DUI_SENSE_FOCUS, DUI_SENSE_HOVER
 from daomaiui.inputs.line_edit import DinLineOpts, din_line_edit
-from daomaiui.text.labels import dui_font_handle, dui_text_width
+from daomaiui.text.labels import dui_font_handle, dui_text_height, dui_text_width
 from daomaiui.text.layout import dui_text_ellipsis, dui_text_wrap
 from workspace_media import WorkspaceMedia
 from preview_packet import PAGE_EDGES, PAGE_ZOOM, PREVIEW_EDGE
@@ -11,7 +11,7 @@ from workspace_video import WorkspaceVideo, video_format, video_time
 from shell_actions import CHOOSE_APP, PROPERTIES, TRASH_VIEW, ShellActions
 from desktop_model import ColumnRows, DesktopPane, DesktopRow, parent_path, rebase_path
 from daomaiui.core.types import DUI_EV_KEY_DOWN, DUI_EV_WHEEL, DUI_EV_STRIDE, DUI_KEY_DELETE, DUI_KEY_ENTER, DUI_KEY_ESCAPE, DUI_KEY_UP, DUI_KEY_DOWN, DUI_KEY_SPACE, DUI_KEY_LEFT, DUI_KEY_RIGHT, DUI_KEY_TAB, DUI_CURSOR_RESIZE_H, DUI_CURSOR_GRAB, DUI_CURSOR_GRABBING, DUI_CURSOR_COPY, DUI_CURSOR_MOVE, DUI_CURSOR_NOT_ALLOWED, DUI_MOD_ALT, DUI_MOD_CTRL, DUI_MOD_SHIFT
-from daomaiui.views.columns import DvwColumns, dvw_columns_begin, dvw_columns_level, dvw_columns_count, dvw_columns_next, dvw_columns_item, dvw_columns_end
+from daomaiui.views.columns import DvwColumns, dvw_columns_begin, dvw_columns_level, dvw_columns_count, dvw_columns_next, dvw_columns_end
 from file_dialog import FileDialog, MODAL_NAME, verb_label
 from workspace_history import HistoryEntry, WorkspaceHistory
 from workspace_search import WorkspaceSearch
@@ -52,6 +52,7 @@ NIGHT = 0xFF202332
 LOCATIONS = "Vị trí trên máy"
 LAUNCHER = "Tìm nhanh"
 LAUNCHER_SEARCH = -2
+DETAIL_ROW_HEIGHTS = [32, 28, 40]
 
 def tone(ui: Ui, color: int) -> int:
     """Translate the workspace's drawing roles to the selected palette."""
@@ -1657,7 +1658,7 @@ class DesktopView:
         show_date: bool = width >= 630
         if show_date:
             label(ui, x + width - 204, 204, 96, tr("Ngày sửa"), self.small, MUTED)
-        row_h: int = [32, 28, 40][density]
+        row_h: int = DETAIL_ROW_HEIGHTS[density]
         offset: int = (row_h - 37) // 2
         day: int = self.today() if pane.group == 1 else -1
         visible: list[int] = pane.details(day)
@@ -1687,23 +1688,24 @@ class DesktopView:
             selected: bool = pane.highlighted(row)
             if selected:
                 outlined(ui, x + 12, y, width - 24, row_h - 2, 8, ACTIVE, 0xFFE1DBF9)
-                rect(ui, x + 12, y + 7, 3, row_h - 16, 1, ACCENT)
             for level in range(min(7, row.depth)):
                 rect(ui, x + 21 + level * 17, y, 1, row_h, 0, LINE)
             if row.depth > 0:
                 rect(ui, left - 8, y + 18 + offset, 9, 1, 0, LINE)
-            if row.expandable() and branch_button(ui, row, "branch-" + str(number), left, y + (row_h - 24) // 2):
-                pane.toggle(number)
-                break
             side: int = 18 if density == 1 else 20
-            file_icon(ui, left + 26, y + (row_h - side) // 2, row.entry.kind, side)
             text_x: int = left + 48
             name_w: int = x + width - text_x - (193 if show_date else 84 if width > 275 else 16)
-            if name_w > 15:
-                key: str = "entry-" + row.path + chr(0) + row.member
-                clicked: bool = action(ui, key, row.entry.name, text_x, y + 2, x + width - text_x - 13, row_h - 5, self.font, draggable=True, text_width=name_w)
+            key: int = ui.make_id("entry-" + row.path + chr(0) + row.member)
+            ui.interact(key, x + 12, y, width - 24, row_h, DUI_SENSE_CLICK_DRAG | DUI_SENSE_HOVER | DUI_SENSE_FOCUS, "button")
+            ui.inspect_label(key, row.entry.name)
+            ui.inspect_bool(key, "selected", selected)
+            if ui.last.focused or (ui.last.hovered and not selected):
+                outlined(ui, x + 12, y + 1, width - 24, row_h - 3, 8, ACTIVE if selected or ui.last.focused else BG, 0xFFE1DBF9 if ui.last.focused else SOFT_LINE)
+            if selected:
+                rect(ui, x + 13, y + 7, 2, row_h - 14, 1, ACCENT)
+            if ui.last.press_began or ui.last.double_clicked or ui.last.secondary_clicked or ui.last.clicked:
                 if ui.last.press_began:
-                    self.capture_drag(ui, pane, row, ui.make_id(key))
+                    self.capture_drag(ui, pane, row, key)
                 if ui.last.double_clicked and row.entry.kind == "folder" and not ui.mod_ctrl() and not ui.mod_shift():
                     pane.enter(row.path)
                     break
@@ -1713,7 +1715,7 @@ class DesktopView:
                     pane.pick(row, [], False, False, True)
                     self.preview_second = secondary
                     ui.open_popup_at("file-actions", ui.pointer_x, ui.pointer_y)
-                if clicked:
+                if ui.last.clicked:
                     rows: list[DesktopRow] = []
                     if ui.mod_shift():
                         for index in visible:
@@ -1722,6 +1724,11 @@ class DesktopView:
                     pane.pick(row, rows, ui.mod_ctrl(), ui.mod_shift(), False)
                     self.preview_second = secondary
                     self.preview_scroll = 0
+            if row.expandable() and branch_button(ui, row, "branch-" + str(number), left, y + (row_h - 24) // 2):
+                pane.toggle(number)
+                break
+            file_icon(ui, left + 26, y + (row_h - side) // 2, row.entry.kind, side)
+            label(ui, text_x + 8, y + (row_h - dui_text_height(self.font)) // 2, name_w - 13, row.entry.name, self.font, INK)
             if show_date:
                 if row.modified_label == "":
                     row.modified_label = modified_text(row.entry.modified)
@@ -1852,12 +1859,12 @@ class DesktopView:
         area_h: int = height - top - 36
         ui.push_clip(x + 12, top, width - 24, area_h)
         ui.begin_at(x + 12, top, width - 24)
-        row_h: int = [32, 28, 40][density]
+        row_h: int = DETAIL_ROW_HEIGHTS[density]
         dvw_columns_begin(ui, cv, "duyệt-cột", 0, max(1, area_h * 1000 // max(1, ui.scale_permille)), col_w * 1000 // max(1, ui.scale_permille), row_h, "")
         cv.n_levels = self.visible_columns(pane, cv)
         cv.scroll_x = max(0, cv.n_levels * cv.col_w - cv.w)
-        cv.pad = 33
         ui.inspect_label(cv.vid, tr("Duyệt theo cột"))
+        ui.inspect_int(cv.vid, "row_height", cv.row_h)
         right_click: bool = ui.last.secondary_clicked
         left_press: bool = ui.last.press_began
         levels: list[ColumnRows] = []
@@ -1881,11 +1888,24 @@ class DesktopView:
                 hit_x: int = max(cv.cell_x, cv.x)
                 hit_y: int = max(cv.cell_y, top)
                 self.file_row_target(row, hit_x, hit_y, min(cv.cell_x + cv.cell_w, cv.x + cv.w) - hit_x, min(cv.cell_y + cv.cell_h, top + area_h) - hit_y)
-                if row.member == "" and row.path in pane.checked and (len(pane.checked) > 1 or pane.selection != row.path + chr(0)):
-                    rect(ui, cv.cell_x, cv.cell_y, cv.cell_w, cv.cell_h, 4, ACTIVE)
-                    rect(ui, cv.cell_x + 1, cv.cell_y + 5, 2, cv.cell_h - 10, 1, ACCENT)
-                dvw_columns_item(ui, cv, row.entry.name, row.expandable())
-                file_icon(ui, cv.cell_x + 7, cv.cell_y + (cv.cell_h - 22) // 2, row.entry.kind)
+                active_path: bool = lv < len(cv.path) and cv.path[lv] == cv.item
+                selected: bool = pane.highlighted(row)
+                hovered: bool = lv == cv.hover_level and cv.item == cv.hover_item
+                if active_path or selected or hovered:
+                    outlined(ui, cv.cell_x + 3, cv.cell_y + 1, cv.cell_w - 6, cv.cell_h - 2, 7, ACTIVE if active_path or selected else BG, 0xFFE1DBF9 if active_path or selected else SOFT_LINE)
+                if selected or (active_path and cv.focused and lv == cv.focus_level):
+                    rect(ui, cv.cell_x + 4, cv.cell_y + 7, 2, cv.cell_h - 14, 1, ACCENT)
+                side: int = 18 if density == 1 else 20
+                file_icon(ui, cv.cell_x + 10, cv.cell_y + (cv.cell_h - side) // 2, row.entry.kind, side)
+                tail: int = 12
+                if row.expandable():
+                    tail = 26
+                    chevron_x: int = (cv.cell_x + cv.cell_w - 15) * 256
+                    chevron_y: int = (cv.cell_y + cv.cell_h // 2) * 256
+                    color: int = tone(ui, ACCENT if active_path else MUTED)
+                    ui.paint_line(chevron_x - 512, chevron_y - 896, chevron_x + 384, chevron_y, 336, 1, color)
+                    ui.paint_line(chevron_x + 384, chevron_y, chevron_x - 512, chevron_y + 896, 336, 1, color)
+                label(ui, cv.cell_x + 37, cv.cell_y + (cv.cell_h - dui_text_height(self.font)) // 2, cv.cell_w - 37 - tail, row.entry.name, self.font, INK)
             if lv < len(cv.path) and cv.path[lv] < len(column.rows):
                 entry: DesktopRow = column.rows[cv.path[lv]]
                 path = entry.path
