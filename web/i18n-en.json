@@ -656,5 +656,21 @@
   "Miền (tùy chọn)": "Domain (optional)",
   "Mật khẩu": "Password",
   "Đang đọc ổ đĩa…": "Reading drives…",
-  "Không đọc được danh sách ổ đĩa.": "Could not read drives."
+  "Không đọc được danh sách ổ đĩa.": "Could not read drives.",
+  "Thiết bị di động": "Portable devices",
+  "Không đọc được thiết bị. Hãy mở khóa và chọn chế độ truyền tệp.": "Could not read the device. Unlock it and select File transfer.",
+  "Không đọc được danh sách thiết bị.": "Could not read the device list.",
+  "Không mở được thiết bị MTP qua GVfs. Hãy mở khóa và chọn chế độ truyền tệp.": "Could not open the MTP device through GVfs. Unlock it and select File transfer.",
+  "Chọn thư mục đích tuyệt đối và tên tệp hợp lệ.": "Choose an absolute destination and a valid filename.",
+  "Tên đích đã có. Hãy đổi tên hoặc chọn giữ cả hai.": "The destination name is taken. Change the name or select Keep both.",
+  "Không thể sao chép tệp từ thiết bị.": "Could not copy the file from the device.",
+  "Dung lượng bản sao không khớp với tệp trên thiết bị.": "The copy size differs from the file size on the device.",
+  "Thiết bị không phản hồi.": "The device did not respond.",
+  "Không có thiết bị đang kết nối.": "No connected devices.",
+  "Đang sao chép từ thiết bị…": "Copying from device…",
+  "Đang đọc thiết bị…": "Reading device…",
+  "Làm mới thiết bị": "Refresh devices",
+  "Lên thư mục": "Up a folder",
+  "Lưu bản sao từ thiết bị": "Save a copy from device",
+  "Đã lưu bản sao từ thiết bị.": "Saved a copy from the device."
 }

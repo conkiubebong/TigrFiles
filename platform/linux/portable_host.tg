@@ -1,0 +1,10 @@
+"""Debian portable storage enumeration and GVfs opening."""
+
+@extern("C", dll="libtigr_shell.so")
+def tigr_portable_linux(device: list[u8], output: int, capacity: i32) -> i32:
+    pass
+
+def portable_request(device: str, object_id: str, file: str, skip: int,
+                     output: int, capacity: int, next: int) -> int:
+    """List MTP volumes or return the selected volume's FUSE path."""
+    return int(tigr_portable_linux(device.encode_utf8z(), output, i32(capacity)))

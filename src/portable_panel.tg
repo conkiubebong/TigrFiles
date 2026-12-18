@@ -1,0 +1,180 @@
+"""Browse transferable files on Windows and open GVfs devices on Debian."""
+
+import browser_host as host
+from app_locale import tr
+from daomaiui.core.context import Ui
+from daomaiui.inputs.line_edit import DinLineOpts, din_line_edit
+from portable_worker import PortableJob, PortableRow
+
+PORTABLE_DEVICES = "Thiết bị di động"
+PORTABLE_ROWS = 7
+
+class PortablePanel:
+    """Keep navigation separate from ordinary filesystem paths until mounting or export."""
+
+    job: PortableJob
+    devices: list[PortableRow]
+    rows: list[PortableRow]
+    device: PortableRow
+    trail: list[PortableRow]
+    requested: list[PortableRow]
+    operation: str
+    page: int
+    next: int
+    selected: int
+    folder: str
+    filename: str
+    keep: bool
+    notice: str
+    saved: bool
+
+    def __init__(self) -> None:
+        self.job = PortableJob()
+        self.devices = []
+        self.rows = []
+        self.device = PortableRow("device", "", "", -1)
+        self.trail = []
+        self.requested = []
+        self.operation = ""
+        self.page = 0
+        self.next = 0
+        self.selected = -1
+        self.folder = ""
+        self.filename = ""
+        self.keep = True
+        self.notice = ""
+        self.saved = False
+
+    def scan(self) -> None:
+        if self.job.start("devices", []):
+            self.operation = "devices"
+            self.notice = ""
+
+    def open(self, ui: Ui, root: str) -> None:
+        self.folder = root
+        if not self.job.running:
+            self.scan()
+        ui.open_modal(tr(PORTABLE_DEVICES))
+
+    def read_folder(self, route: list[PortableRow], more: bool = False) -> None:
+        parent: str = route[-1].id if len(route) > 0 else ""
+        if self.job.start("folder", [self.device.id, parent, str(self.next if more else 0)]):
+            self.requested = route
+            self.operation = "more" if more else "folder"
+            self.notice = ""
+
+    def select_device(self, row: PortableRow) -> None:
+        self.device = row
+        if host.IS_WINDOWS:
+            self.read_folder([])
+        elif self.job.start("mount", [row.id]):
+            self.operation = "mount"
+            self.notice = ""
+
+    def poll(self) -> str:
+        if not self.job.poll():
+            return ""
+        if self.job.error != "":
+            self.notice = self.job.error
+        elif self.operation == "devices":
+            self.devices = self.job.rows
+            self.rows = []
+            self.device = PortableRow("device", "", "", -1)
+            self.page = 0
+            self.selected = -1
+        elif self.operation == "folder" or self.operation == "more":
+            if self.operation == "more":
+                self.page = len(self.rows) // PORTABLE_ROWS
+                self.rows += self.job.rows
+            else:
+                self.rows = self.job.rows
+                self.trail = self.requested
+                self.page = 0
+            self.selected = -1
+            self.next = self.job.next
+        elif self.operation == "save":
+            self.notice = tr("Đã lưu bản sao từ thiết bị.") + " " + self.job.path
+            self.saved = True
+        elif self.operation == "mount":
+            return self.job.path
+        return ""
+
+    def draw(self, ui: Ui) -> str:
+        path: str = self.poll()
+        if not ui.begin_modal(tr(PORTABLE_DEVICES), 620):
+            return ""
+        if self.job.running:
+            ui.label(tr("Đang sao chép từ thiết bị…") if self.operation == "save" else tr("Đang đọc thiết bị…"))
+        elif self.notice != "":
+            ui.label_wrap(self.notice, 0)
+        browsing: bool = host.IS_WINDOWS and self.device.id != ""
+        shown: list[PortableRow] = self.rows if browsing else self.devices
+        ui.begin_disabled(self.job.running)
+        ui.begin_row()
+        if ui.button(tr("Làm mới thiết bị")):
+            self.scan()
+        if browsing and ui.button(tr("Lên thư mục")):
+            if len(self.trail) > 0:
+                self.read_folder(self.trail[:-1])
+            else:
+                self.scan()
+        ui.end_row()
+        if browsing:
+            title: str = self.device.name
+            for part in self.trail:
+                title += " / " + part.name
+            ui.label_fit(title, 0)
+        if len(shown) == 0 and not self.job.running and self.notice == "":
+            ui.label_wrap(tr("Thư mục trống.") if browsing else tr("Không có thiết bị đang kết nối."), 0)
+        start: int = self.page * PORTABLE_ROWS
+        for index in range(start, min(start + PORTABLE_ROWS, len(shown))):
+            row: PortableRow = shown[index]
+            ui.push_id_int(index)
+            if ui.button(row.name + ("  ›" if row.kind == "folder" else "")):
+                if not browsing:
+                    self.select_device(row)
+                elif row.kind == "folder":
+                    self.read_folder(self.trail + [row])
+                else:
+                    self.selected = index
+                    self.filename = row.name
+            ui.inspect_label(ui.last.id, row.name)
+            ui.pop_id()
+        ui.begin_row()
+        ui.begin_disabled(self.page == 0)
+        if ui.button(tr("Trước")):
+            self.page -= 1
+        ui.end_disabled()
+        ui.begin_disabled(start + PORTABLE_ROWS >= len(shown) and (not browsing or self.next == 0))
+        if ui.button(tr("Sau")):
+            if start + PORTABLE_ROWS < len(shown):
+                self.page += 1
+            else:
+                self.read_folder(self.trail, True)
+        ui.end_disabled()
+        ui.end_row()
+        if browsing and self.selected >= 0 and self.selected < len(self.rows):
+            item: PortableRow = self.rows[self.selected]
+            ui.separator()
+            options: DinLineOpts = DinLineOpts()
+            options.placeholder = tr("Thư mục đích")
+            options.width_pt = max(135, min(584, ui.screen_w * 1000 // max(1, ui.scale_permille) - 48))
+            self.folder = din_line_edit(ui, "##portable-destination", self.folder, options)
+            ui.inspect_label(ui.last.id, tr("Thư mục đích"))
+            options.placeholder = tr("Tên tệp")
+            self.filename = din_line_edit(ui, "##portable-file", self.filename, options)
+            ui.inspect_label(ui.last.id, tr("Tên tệp"))
+            self.keep = ui.checkbox(tr("Giữ cả hai"), self.keep)
+            if ui.button(tr("Lưu bản sao từ thiết bị")) and self.job.start("save", [
+                self.device.id, item.id, self.folder, self.filename, str(item.size), "keep" if self.keep else "stop"
+            ]):
+                self.operation = "save"
+                self.notice = ""
+        ui.end_disabled()
+        if ui.button(tr("Đóng")) or path != "":
+            ui.close_modal()
+        ui.end_modal()
+        return path
+
+    def close(self) -> None:
+        self.job.close(self.operation == "save")

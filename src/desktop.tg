@@ -20,6 +20,8 @@ from preview_worker import run_preview
 from video_stage import run_video_stage
 from preview_packet import PREVIEW_EDGE
 from shell_worker import run_shell
+from browser_shell import finish_shell_worker
+from portable_worker import run_portable
 from machine_places import run_machine_inventory
 from tigr_http.loopback import Loopback
 from hexcodec import bytes_to_hex
@@ -83,6 +85,10 @@ def main() -> None:
         return
     if len(args) == 2 and args[0] == "--machine-inventory" and args[1] in ["all", "volumes"]:
         run_machine_inventory(args[1] == "all")
+        return
+    if len(args) >= 2 and args[0] == "--portable-worker":
+        run_portable(args[1], args[2:])
+        finish_shell_worker()
         return
     if len(args) == 5 and args[0] == "--video-stage":
         run_video_stage(args[1], args[2], args[3], args[4])
@@ -318,6 +324,7 @@ def main() -> None:
                 next_app.ext4 = app.ext4
                 next_app.machine_places = app.machine_places
                 next_app.network = app.network
+                next_app.portable = app.portable
                 next_app.previous_root = app.root
                 next_app.global_shortcut = app.global_shortcut
                 next_app.clipboard_native = app.clipboard_native
@@ -383,6 +390,7 @@ def main() -> None:
     app.machine_places.tree.job.close()
     app.machine_places.inventory.close()
     app.network.job.close()
+    app.portable.close()
     app.launcher_apps.close()
     app.shell.stop()
     app.media.close()

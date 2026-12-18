@@ -19,6 +19,7 @@ from launcher_apps import LauncherApps
 from launcher_preferences import LauncherEntry, LauncherPreferences
 from machine_places import MachinePlace, MachinePlaces, MachineTreeRow
 from network_panel import NETWORK, NetworkPanel
+from portable_panel import PORTABLE_DEVICES, PortablePanel
 from file_drag import FileDrag
 from native_clipboard import NativeClipboard
 from native_drop import NativeDrop
@@ -267,6 +268,7 @@ class DesktopView:
     location_page: int
     machine_places: MachinePlaces
     network: NetworkPanel
+    portable: PortablePanel
     previous_root: str
     requested_root: str
     requested_item: str
@@ -364,6 +366,7 @@ class DesktopView:
         self.location_page = 0
         self.machine_places = MachinePlaces()
         self.network = NetworkPanel()
+        self.portable = PortablePanel()
         self.previous_root = ""
         self.requested_root = ""
         self.requested_item = ""
@@ -980,6 +983,8 @@ class DesktopView:
                 ui.open_modal(EDIT_TEXT)
             if ui.menu_item(tr(EXT4)):
                 self.ext4.open(ui)
+            if ui.menu_item(tr(PORTABLE_DEVICES)):
+                self.portable.open(ui, self.root)
             if ui.menu_item(tr(SETTINGS)):
                 ui.open_modal(SETTINGS)
             ui.end_popup()
@@ -1459,6 +1464,9 @@ class DesktopView:
             if kind == "network-header":
                 if action(ui, "machine-network", tr("Mạng"), x, y, width - x - 14, 26, self.small):
                     self.network.open(ui)
+            elif kind == "portable":
+                if action(ui, "machine-portable", tr(PORTABLE_DEVICES), x, y, width - x - 14, 26, self.small):
+                    self.portable.open(ui, self.root)
             elif kind == "ext4":
                 if action(ui, "machine-ext4", tr("Linux · Ảnh ext4"), x, y, width - x - 14, 26, self.small):
                     self.ext4.open(ui)
@@ -3203,6 +3211,12 @@ class DesktopView:
                 ui.close_modal()
             elif self.request_workspace(network_path):
                 ui.close_modal()
+        portable_path: str = self.portable.draw(ui)
+        if portable_path != "" and not same_path(portable_path, self.root):
+            self.request_workspace(portable_path)
+        if self.portable.saved:
+            self.portable.saved = False
+            self.file_dirty = True
         self.draw_history(ui)
         self.shell.draw_properties(ui)
         self.shell.draw_chooser(ui, self.root)

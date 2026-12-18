@@ -281,6 +281,7 @@ class MachineTree:
         self.rows.append(MachineTreeRow(MachinePlace("", "Mạng", "network-header"), "", "", "network", 0))
         for share in shares:
             self.append_place(MachineTreeRow(share, share.path, "", share.kind + chr(0) + share.path, 0))
+        self.rows.append(MachineTreeRow(MachinePlace("", "Thiết bị di động", "portable"), "", "", "portable", 0))
         self.rows.append(MachineTreeRow(MachinePlace("", "Linux · Ảnh ext4", "ext4"), "", "", "ext4", 0))
         self.dirty = False
 

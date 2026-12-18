@@ -139,6 +139,10 @@ Bấm mũi tên cạnh từng vị trí để bung thư mục con ngay trong tha
 
 Mở **Network** để tìm máy chủ SMB từ phiên desktop hoặc nhập tên máy chủ hay địa chỉ IPv4. Chọn máy chủ để xem tài nguyên chia sẻ dạng thư mục, rồi chọn thư mục để duyệt trong Tigr Files. Nếu đã biết địa chỉ, bạn có thể mở trực tiếp bằng đường dẫn UNC trên Windows hoặc URL `smb://` trên Debian. Windows dùng Windows Shell để phát hiện máy và phiên SMB hiện có để mở thư mục. Debian dùng GIO, cùng các gói `gvfs-backends` và `gvfs-fuse` để hiện điểm gắn cho Tigr Files. Bật **Sign in to SMB** trên Debian khi máy chủ yêu cầu tài khoản. Tigr Files chỉ dùng thông tin đăng nhập cho máy chủ đang chọn trong hộp thoại, rồi xóa các trường khi đóng hộp thoại hoặc chuyển máy chủ.
 
+### Thiết bị di động
+
+Chọn **Portable devices** trong **This PC** hoặc trong menu tab. Mở khóa điện thoại và bật **File transfer** trước khi chọn thiết bị. Trên Windows, Tigr Files dùng Windows Portable Devices để duyệt bộ nhớ và lưu bản sao từng tệp vào một thư mục trên máy tính. **Keep both** giữ tệp đích hiện có. Trên Debian, Tigr Files mở bộ nhớ MTP qua phiên GVfs và chuyển tới điểm gắn FUSE để duyệt bằng giao diện tệp thông thường. Luồng Debian cần các gói `gvfs-backends` và `gvfs-fuse`.
+
 ### Xem PDF
 
 Chọn một PDF trong danh sách, lưới, kết quả tìm kiếm hoặc bên trong ZIP để xem ở khung bên phải. Dùng hai mũi tên cạnh số trang để chuyển trang. Nhấn **+**, **−** hoặc dùng **Ctrl+cuộn** để đổi mức phóng đến 300%. Kéo trang để xem phần ngoài khung. Chọn **Vừa trang** để trở về mức vừa khung. Lưới và kết quả tìm kiếm dùng trang đầu làm ảnh thu nhỏ. Tệp có mật khẩu hiện thông báo khóa và có thể mở qua ứng dụng đọc PDF của hệ điều hành.
@@ -206,7 +210,7 @@ Bộ phát sử dụng libmpv nạp khi cần. Trên Debian 13, cài gói `libmp
 
 ```powershell
 pwsh -File ./build.ps1
-Get-Content out/dist/SHA256SUMS-0.62.0
+Get-Content out/dist/SHA256SUMS-0.63.0
 ```
 
 Nếu checkout module nằm ở vị trí khác, truyền `-ModuleRoot` và `-HttpRepo`. Script kiểm SHA-256 của nguồn libwebp trước khi biên dịch bộ giải mã CPU đi kèm. Hai gói portable chứa bộ giải mã, tài sản giao diện, font DejaVu và thông báo giấy phép. Mỗi gói ghi phiên bản compiler, commit, target và thời điểm build trong `build.json`.

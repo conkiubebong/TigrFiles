@@ -1,0 +1,197 @@
+"""Keep WPD and GVfs requests in one-shot workers with bounded replies."""
+
+import browser_host as host
+import mem
+from app_locale import tr
+from browser_core import decode_path
+from browser_process import ProcChild, proc_spawn
+from clipboard_data import read_packet
+from file_operations import clean_stage, held_name, publish, valid_name
+from hexcodec import bytes_to_hex
+from portable_host import portable_request
+from proc_command import ProcCommand
+from tigr_http._bytes import utf8
+from tigrfs.path import is_abs
+
+PORTABLE_BYTES = 262144
+
+def portable_folder(output: int, size: int, cursor: int) -> None:
+    """Read complete native records before writing an ASCII worker reply."""
+    if size < 0 or size > PORTABLE_BYTES or cursor < 0:
+        raise ValueError(tr("Không đọc được thiết bị. Hãy mở khóa và chọn chế độ truyền tệp."))
+    rows: list[str] = []
+    record: list[str] = []
+    start: int = 0
+    for index in range(size):
+        if mem.read_u8(output + index) == 0:
+            record.append(read_packet(output + start, index - start))
+            start = index + 1
+            if len(record) == 4:
+                if record[0] not in ["device", "folder", "file"] or record[1] == "" or record[2] == "":
+                    raise ValueError(tr("Không đọc được danh sách thiết bị."))
+                rows.append(record[0] + "|" + bytes_to_hex(utf8(record[1])) + "|" + bytes_to_hex(utf8(record[2])) + "|" + record[3])
+                record = []
+    if start != size or len(record) != 0:
+        raise ValueError(tr("Không đọc được danh sách thiết bị."))
+    print("rows|" + str(cursor))
+    for row in rows:
+        print(row)
+
+def save_portable(args: list[str], buffer: int, next: int) -> str:
+    """Stage a complete copy in the selected destination and publish without replacing."""
+    device: str = args[0]
+    item: str = args[1]
+    directory: str = args[2]
+    name: str = args[3]
+    expected: int = int(args[4])
+    keep: bool = args[5] == "keep"
+    if not is_abs(directory, host.IS_WINDOWS) or not valid_name(name) or chr(0) in directory:
+        raise ValueError(tr("Chọn thư mục đích tuyệt đối và tên tệp hợp lệ."))
+    destination: str = host.real_path(directory)
+    if not host.is_dir(destination):
+        raise ValueError(tr("Chọn thư mục đích tuyệt đối và tên tệp hợp lệ."))
+    if not keep and held_name(host.path_join(destination, name)):
+        raise ValueError(tr("Tên đích đã có. Hãy đổi tên hoặc chọn giữ cả hai."))
+    stage: str = host.make_temp_dir(destination, ".tigr-portable-")
+    payload: str = host.path_join(stage, "payload")
+    path: str = ""
+    issue: str = ""
+    try:
+        if portable_request(device, item, payload, 0, buffer, PORTABLE_BYTES, next) < 0:
+            raise ValueError(tr("Không thể sao chép tệp từ thiết bị."))
+        if expected >= 0 and host.lstat(payload).size != expected:
+            raise ValueError(tr("Dung lượng bản sao không khớp với tệp trên thiết bị."))
+        result = publish(payload, destination, name, False, keep)
+        if result.state != "done":
+            raise ValueError(tr("Tên đích đã có. Hãy đổi tên hoặc chọn giữ cả hai."))
+        path = result.path
+    except Exception as error:
+        issue = str(error)
+    warning: str = clean_stage(stage)
+    if issue != "" or warning != "":
+        raise ValueError(issue + (" " if issue != "" and warning != "" else "") + warning)
+    return path
+
+def run_portable(command: str, args: list[str]) -> None:
+    """Resolve one device operation and print an encoded result from the worker."""
+    block: int = mem.alloc(PORTABLE_BYTES + 4)
+    try:
+        if block == 0:
+            raise ValueError(tr("Không đọc được danh sách thiết bị."))
+        for arg in args:
+            if chr(0) in arg:
+                raise ValueError(tr("Không đọc được danh sách thiết bị."))
+        next: int = block + PORTABLE_BYTES
+        mem.write_u32(next, 0)
+        if command == "save" and len(args) == 6 and host.IS_WINDOWS and args[0] != "" and args[1] != "":
+            path: str = save_portable(args, block, next)
+            print("saved")
+            print(bytes_to_hex(utf8(path)))
+        elif command == "mount" and len(args) == 1 and not host.IS_WINDOWS and args[0].startswith("mtp://"):
+            size: int = portable_request(args[0], "", "", 0, block, PORTABLE_BYTES, next)
+            path: str = read_packet(block, size) if 0 < size and size < PORTABLE_BYTES else ""
+            if path == "" or not host.is_dir(path):
+                raise ValueError(tr("Không mở được thiết bị MTP qua GVfs. Hãy mở khóa và chọn chế độ truyền tệp."))
+            print("mount")
+            print(bytes_to_hex(utf8(host.real_path(path))))
+        elif command == "devices" and len(args) == 0:
+            size: int = portable_request("", "", "", 0, block, PORTABLE_BYTES, next)
+            portable_folder(block, size, 0)
+        elif command == "folder" and len(args) == 3 and host.IS_WINDOWS and args[0] != "":
+            skip: int = int(args[2])
+            size: int = portable_request(args[0], args[1], "", skip, block, PORTABLE_BYTES, next)
+            portable_folder(block, size, int(mem.read_u32(next)))
+        else:
+            raise ValueError(tr("Không đọc được danh sách thiết bị."))
+    except Exception as error:
+        print("error")
+        print(bytes_to_hex(utf8(str(error))))
+    finally:
+        if block != 0:
+            mem.free(block)
+
+class PortableRow:
+    kind: str
+    id: str
+    name: str
+    size: int
+
+    def __init__(self, kind: str, id: str, name: str, size: int) -> None:
+        self.kind = kind
+        self.id = id
+        self.name = name
+        self.size = size
+
+class PortableJob:
+    """Poll one worker at a time and retain its full output until it finishes."""
+
+    child: ProcChild
+    running: bool
+    error: str
+    rows: list[PortableRow]
+    outcome: str
+    path: str
+    next: int
+
+    def __init__(self) -> None:
+        self.child = ProcChild()
+        self.running = False
+        self.error = ""
+        self.rows = []
+        self.outcome = ""
+        self.path = ""
+        self.next = 0
+
+    def start(self, operation: str, args: list[str]) -> bool:
+        if self.running:
+            return False
+        self.error = ""
+        self.outcome = ""
+        try:
+            command: ProcCommand = ProcCommand(host.module_path())
+            command.args = ["--portable-worker", operation] + args
+            command.timeout_ms = -1 if operation == "save" else 18000
+            command.max_output = PORTABLE_BYTES * 2 + 1024
+            self.child = proc_spawn(command)
+            self.running = True
+            return True
+        except Exception:
+            self.error = tr("Không đọc được danh sách thiết bị.")
+            return False
+
+    def poll(self) -> bool:
+        if not self.running or self.child.pump(0):
+            return False
+        self.running = False
+        reply = self.child.result()
+        self.child = ProcChild()
+        try:
+            lines: list[str] = reply.out_text().replace("\r\n", "\n").split("\n")
+            if not reply.success() or reply.stdout_truncated or len(lines) < 2:
+                raise ValueError(tr("Thiết bị không phản hồi."))
+            header: list[str] = lines[0].split("|")
+            if header[0] == "error":
+                raise ValueError(decode_path(lines[1], 32768))
+            if header[0] in ["saved", "mount"]:
+                self.path = decode_path(lines[1], 32768)
+            elif header[0] == "rows" and len(header) == 2:
+                rows: list[PortableRow] = []
+                for line in lines[1:-1]:
+                    fields: list[str] = line.split("|")
+                    if len(fields) != 4:
+                        raise ValueError(tr("Không đọc được danh sách thiết bị."))
+                    rows.append(PortableRow(fields[0], decode_path(fields[1]), decode_path(fields[2]), int(fields[3]) if fields[3] != "" else -1))
+                self.rows = rows
+                self.next = int(header[1])
+            else:
+                raise ValueError(tr("Không đọc được danh sách thiết bị."))
+            self.outcome = header[0]
+        except Exception as error:
+            self.error = str(error)
+        return True
+
+    def close(self, saving: bool) -> None:
+        if self.running:
+            if not saving:
+                self.child.kill()
+            self.child.wait()
