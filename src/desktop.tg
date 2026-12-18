@@ -3,7 +3,7 @@
 import sys
 from build_info import BUILD_INFO
 import browser_host as host
-from native_window import UiWindow, clipboard_window, present
+from native_window import UiWindow, clipboard_window, poll_global_shortcut, present, set_global_shortcut
 from native_clipboard import clipboard_worker
 from daomaiui.core.context import Ui
 from daomaiui.core.types import UiInput
@@ -32,6 +32,17 @@ from clipboard_smoke import ClipboardSmoke
 from history_smoke import HistorySmoke
 from desktop_view import DesktopView, ACCENT, ACTIVE, BG, INK, LINE, MUTED, SURFACE
 
+def update_global_shortcut(window: UiWindow, app: DesktopView, enabled: bool) -> None:
+    """Report registration failures while keeping the workspace usable."""
+    state: int = set_global_shortcut(window, enabled)
+    if state == 1:
+        app.global_shortcut = enabled
+        app.files.notice = "Đã bật Ctrl+Space toàn hệ thống." if enabled else "Đã tắt Ctrl+Space toàn hệ thống."
+    elif state < 0:
+        app.files.notice = "Ctrl+Space toàn hệ thống cần phiên X11."
+    else:
+        app.files.notice = "Không đăng ký được Ctrl+Space toàn hệ thống. Có thể phím đang được ứng dụng khác sử dụng."
+
 def main() -> None:
     """Open the platform window and render the shared DaoMaiUI workspace."""
     args: list[str] = sys.argv[1:] if host.IS_WINDOWS else sys.argv
@@ -55,14 +66,15 @@ def main() -> None:
         return
     select_target: bool = len(args) > 0 and args[0] == "--select"
     launch_search: bool = len(args) > 0 and args[0] == "--launcher"
-    if select_target or launch_search:
+    global_shortcut: bool = len(args) > 0 and args[0] == "--global-shortcut"
+    if select_target or launch_search or global_shortcut:
         args = args[1:]
     literal_path: bool = len(args) > 0 and args[0] == "--"
     if literal_path:
         args = args[1:]
     if len(args) < 1 or (not literal_path and args[0] in ["--help", "--version"]):
         print("Tigr Files " + BUILD_INFO)
-        print("Usage: tigr-files [--select | --launcher] [--] PATH [--inspect PORT | --smoke OUTPUT_PREFIX | --smoke-ops OUTPUT_PREFIX | --smoke-layout OUTPUT_PREFIX | --smoke-media OUTPUT_PREFIX | --smoke-batch OUTPUT_PREFIX]")
+        print("Usage: tigr-files [--select | --launcher | --global-shortcut] [--] PATH [--inspect PORT | --smoke OUTPUT_PREFIX | --smoke-ops OUTPUT_PREFIX | --smoke-layout OUTPUT_PREFIX | --smoke-media OUTPUT_PREFIX | --smoke-batch OUTPUT_PREFIX]")
         return
     root: str = ""
     launch_item: str = ""
@@ -162,6 +174,9 @@ def main() -> None:
     if launch_search:
         app.open_launcher(ui)
     inspect: bool = len(args) == 3 and args[1] == "--inspect"
+    if global_shortcut:
+        update_global_shortcut(window, app, True)
+        print("Global Ctrl+Space registered" if app.global_shortcut else app.files.notice)
     server: Loopback = Loopback(int(args[2]) if inspect else -1)
     token: str = ""
     if inspect and server.fd < 0:
@@ -223,9 +238,14 @@ def main() -> None:
             history_smoke.feed(frame, ui)
         app.poll_files()
         ui.begin_frame(frame)
+        if app.global_shortcut and poll_global_shortcut(window) and len(ui.modals) == 0:
+            app.open_launcher(ui)
         app.draw(ui)
         ui.end_frame()
         frame.frame_done()
+        if app.shortcut_change:
+            app.shortcut_change = False
+            update_global_shortcut(window, app, not app.global_shortcut)
         present(window, pixels, ui.draw, app.media.images)
         count += 1
         if server.fd >= 0:
@@ -250,6 +270,7 @@ def main() -> None:
                 next_app.restore_session(next_session.load())
                 next_app.history.load(next_session)
                 next_app.previous_root = app.root
+                next_app.global_shortcut = app.global_shortcut
                 next_app.clipboard_native = app.clipboard_native
                 next_app.clipboard = app.clipboard
                 next_app.clipboard_offer = app.clipboard_offer
@@ -322,6 +343,8 @@ def main() -> None:
     server.close()
     if app.clipboard_native:
         app.clipboard.close()
+    if app.global_shortcut:
+        set_global_shortcut(window, False)
     window.close()
 
 main()

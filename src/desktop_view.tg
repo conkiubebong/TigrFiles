@@ -213,6 +213,8 @@ class DesktopView:
     launcher_apps: LauncherApps
     launcher_query: str
     launcher_focus: bool
+    global_shortcut: bool
+    shortcut_change: bool
     launcher_result: int
     launcher_selected: str
     launcher_error: str
@@ -282,6 +284,8 @@ class DesktopView:
         self.search = WorkspaceSearch()
         self.search_id = 0
         self.launcher_apps = LauncherApps()
+        self.global_shortcut = False
+        self.shortcut_change = False
         self.launcher_query = ""
         self.launcher_focus = False
         self.launcher_result = 0
@@ -767,6 +771,8 @@ class DesktopView:
             ui.menu_separator()
             if ui.menu_item("Tìm nhanh    Ctrl+Space"):
                 self.open_launcher(ui)
+            if ui.menu_item(("Tắt" if self.global_shortcut else "Bật") + " Ctrl+Space toàn hệ thống"):
+                self.shortcut_change = True
             if ui.menu_item("Lịch sử thao tác"):
                 self.open_history(ui)
             if ui.menu_item_enabled("Mở Thùng rác", not self.shell.running and not self.files.running):

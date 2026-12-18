@@ -19,7 +19,7 @@ try {
     $toolchain = (& $compiler --version | Select-Object -First 1).Trim()
     if ($toolchain -ne $requested.toolchain) { throw "Cần $($requested.toolchain). Đang dùng $toolchain" }
 
-    $version = "0.26.0"
+    $version = "0.27.0"
     $output = (New-Item -ItemType Directory -Path out/dist -Force).FullName
     $stageRoot = (New-Item -ItemType Directory -Path "out/stage/$version" -Force).FullName
     $cache = (New-Item -ItemType Directory -Path out/sources -Force).FullName
@@ -133,7 +133,7 @@ try {
         if ($windows) {
             Copy-Item -LiteralPath (Join-Path $pdfSource "bin/pdfium.dll") -Destination $stage -Force
             x86_64-w64-mingw32-gcc -std=c11 -O2 -s -shared -I "$pdfSource/include" native/pdf/pdf_bridge.c "$pdfSource/lib/pdfium.dll.lib" -o "$stage/tigr_pdf.dll"
-            x86_64-w64-mingw32-gcc -std=c11 -O2 -s -shared native/shell/recycle_windows.c native/shell/clipboard_windows.c native/shell/apps_windows.c -luser32 -lole32 -lshell32 -luuid -o "$stage/tigr_shell.dll"
+            x86_64-w64-mingw32-gcc -std=c11 -O2 -s -shared native/shell/recycle_windows.c native/shell/clipboard_windows.c native/shell/apps_windows.c native/shell/hotkey_windows.c -lcomctl32 -luser32 -lole32 -lshell32 -luuid -o "$stage/tigr_shell.dll"
             x86_64-w64-mingw32-gcc -std=c11 -O2 -s -shared -I $mpvInclude native/video/mpv_bridge.c -o "$stage/tigr_video.dll"
             Copy-Item -LiteralPath platform/windows/register-launcher.ps1 -Destination $stage
             $asset = Join-Path $output "tigr-files-$version-windows-x64.zip"
@@ -143,7 +143,7 @@ try {
             cc -std=c11 -O2 -fPIC -shared -I "$pdfSource/include" native/pdf/pdf_bridge.c -L "$pdfSource/lib" -lpdfium -o "$stage/libtigr_pdf.so"
             $shimDirectory = Join-Path $sources["tigr_daomaiui"] "native/linux-x11"
             cc -std=c11 -O2 -fPIC -shared native/shell/gio_bridge.c native/shell/clipboard_x11.c -ldl -lX11 -o "$stage/libtigr_shell.so"
-            cc -std=c11 -O2 -fPIC -shared -I $shimDirectory "$shimDirectory/daomaiui_x11.c" -lX11 -o "$stage/libdaomaiui_x11.so"
+            cc -std=c11 -O2 -fPIC -shared -I $shimDirectory native/shell/hotkey_x11.c -lX11 -o "$stage/libdaomaiui_x11.so"
             cc -std=c11 -O2 -fPIC -shared -I $mpvInclude native/video/mpv_bridge.c -ldl -o "$stage/libtigr_video.so"
             Copy-Item -LiteralPath platform/linux/tigr-files, platform/linux/register-launcher.sh -Destination $stage
             chmod +x "$stage/tigr-files" "$stage/tigr-files-bin" "$stage/tigr-files-web"

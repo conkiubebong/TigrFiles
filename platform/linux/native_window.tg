@@ -16,3 +16,19 @@ def present(window: UiWindow, buffer: UiFramebuffer, draw: UiDrawList, images: U
 def clipboard_window(window: UiWindow) -> int:
     """Return the clipboard owner handle when the platform requires one."""
     return 0
+
+@extern("C", dll="libdaomaiui_x11.so")
+def tigr_hotkey_set(handle: u64, enable: i32) -> i32:
+    pass
+
+@extern("C", dll="libdaomaiui_x11.so")
+def tigr_hotkey_poll(handle: u64) -> i32:
+    pass
+
+def set_global_shortcut(window: UiWindow, enabled: bool) -> int:
+    """Register or release Ctrl+Space for this native window."""
+    return int(tigr_hotkey_set(u64(window.handle), i32(int(enabled))))
+
+def poll_global_shortcut(window: UiWindow) -> bool:
+    """Read one pending system shortcut activation."""
+    return tigr_hotkey_poll(u64(window.handle)) != i32(0)
