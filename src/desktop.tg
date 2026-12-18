@@ -21,12 +21,13 @@ from workspace_smoke import WorkspaceSmoke
 from workspace_session import SessionStore, workspace_state_directory
 from session_smoke import prepare_session_smoke
 from media_smoke import MediaSmoke
+from batch_smoke import BatchSmoke
 from desktop_view import DesktopView, ACCENT, ACTIVE, BG, INK, LINE, MUTED, SURFACE
 
 def main() -> None:
     """Open the platform window and render the shared DaoMaiUI workspace."""
     args: list[str] = sys.argv[1:] if host.IS_WINDOWS else sys.argv
-    if len(args) > 0 and args[0] == "--file-op":
+    if len(args) > 0 and args[0] in ["--file-op", "--file-op-framed"]:
         execute_file_operation(args)
         return
     if len(args) == 3 and args[0] == "--search-worker":
@@ -37,7 +38,7 @@ def main() -> None:
         return
     if len(args) < 1 or args[0] in ["--help", "--version"]:
         print("Tigr Files " + BUILD_INFO)
-        print("Usage: tigr-files ROOT [--inspect PORT | --smoke OUTPUT_PREFIX | --smoke-ops OUTPUT_PREFIX | --smoke-layout OUTPUT_PREFIX | --smoke-media OUTPUT_PREFIX]")
+        print("Usage: tigr-files ROOT [--inspect PORT | --smoke OUTPUT_PREFIX | --smoke-ops OUTPUT_PREFIX | --smoke-layout OUTPUT_PREFIX | --smoke-media OUTPUT_PREFIX | --smoke-batch OUTPUT_PREFIX]")
         return
     if not host.is_dir(args[0]):
         print("Choose an existing folder")
@@ -54,7 +55,8 @@ def main() -> None:
     smoke_ops: bool = len(args) == 3 and args[1] == "--smoke-ops"
     smoke_layout: bool = len(args) == 3 and args[1] == "--smoke-layout"
     smoke_media: bool = len(args) == 3 and args[1] == "--smoke-media"
-    persistent: bool = not (smoke or smoke_ops or smoke_layout or smoke_media)
+    smoke_batch: bool = len(args) == 3 and args[1] == "--smoke-batch"
+    persistent: bool = not (smoke or smoke_ops or smoke_layout or smoke_media or smoke_batch)
     smoke_session: bool = len(args) == 3 and args[1] in ["--smoke-session-write", "--smoke-session-read"]
     directory: str = args[2] if smoke_session else workspace_state_directory() if persistent else ""
     session: SessionStore = SessionStore(root, directory)
@@ -65,6 +67,7 @@ def main() -> None:
     layout: WorkspaceSmoke = WorkspaceSmoke(args[2] if smoke_layout else "")
     ops: OperationSmoke = OperationSmoke(args[2] if smoke_ops else "")
     media_smoke: MediaSmoke = MediaSmoke(args[2] if smoke_media else "")
+    batch_smoke: BatchSmoke = BatchSmoke(args[2] if smoke_batch else "")
     if smoke:
         pane: DesktopPane = app.tabs[app.active]
         for i in range(len(pane.rows)):
@@ -86,7 +89,7 @@ def main() -> None:
         random: list[int] = host.os_random_bytes(24)
         token = bytes_to_hex(random)
         print("Inspector port " + str(server.port) + " token " + token)
-    ui.inspect = smoke or smoke_ops or smoke_layout or smoke_media or server.fd >= 0
+    ui.inspect = smoke or smoke_ops or smoke_layout or smoke_media or smoke_batch or server.fd >= 0
     if font_id >= 0:
         ui.style.font_id = font_id
     ui.style.col_field = BG
@@ -127,6 +130,8 @@ def main() -> None:
             layout.feed(frame, ui, app)
         if smoke_media:
             media_smoke.feed(frame, ui)
+        if smoke_batch:
+            batch_smoke.feed(frame, ui)
         app.poll_files()
         ui.begin_frame(frame)
         app.draw(ui)
@@ -142,6 +147,8 @@ def main() -> None:
             break
         if smoke_media and media_smoke.verify(app, ui, pixels):
             break
+        if smoke_batch and batch_smoke.verify(app, ui, pixels):
+            break
         if smoke_ops and ops.verify(app, ui, pixels):
             break
         if smoke and count > 180:
@@ -155,6 +162,7 @@ def main() -> None:
     app.search.cancel()
     app.media.preview.stop()
     app.media.thumb.stop()
+    app.files.stopping = True
     while app.files.running:
         app.poll_files(50)
     saved: bool = not persistent or session.save(app.session_state())

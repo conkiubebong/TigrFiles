@@ -53,6 +53,12 @@ Chọn một hàng rồi mở **Thao tác** hoặc bấm chuột phải. Chọn 
 
 Chọn thư mục đích trong hộp thoại hoặc nhập đường dẫn tuyệt đối để chọn một ổ đĩa khác. Khi trùng tên, chọn **Giữ cả hai** để thêm `(2)`, `(3)` trước phần mở rộng, hoặc **Bỏ qua** để giữ nguyên cả hai vị trí. Nén tạo một tệp ZIP từ tệp hoặc thư mục đang chọn. Giải nén tạo một thư mục cùng tên với ZIP. Các thao tác chạy trong một tiến trình riêng để cửa sổ vẫn phản hồi.
 
+## Chọn nhiều mục và chạy theo lô
+
+Giữ **Ctrl** khi bấm để thêm hoặc bỏ từng mục. Giữ **Shift** khi bấm để chọn một dải theo thứ tự hiển thị. Chế độ Cột chọn dải trong cùng cột. Dùng **Sao chép đến…**, **Di chuyển đến…** hoặc Ctrl+C/X/V để đưa những mục đã chọn vào cùng một tác vụ. Nếu chọn một thư mục và cả tệp bên trong, thao tác xử lý cả thư mục một lần.
+
+Hộp thoại hiển thị số thứ tự mục đang xử lý. Tên bị trùng có thể giữ cả hai, bỏ qua hoặc dừng lô. Nút **Dừng sau mục này** để mục đang chạy kết thúc trước khi dừng. Những mục được xử lý thành công vẫn nằm tại đích. Đổi tên, tạo ZIP và giải nén hiện xử lý một mục mỗi lần.
+
 ## Ảnh thu nhỏ và xem trước
 
 Chế độ Lưới và kết quả tìm kiếm hiện ảnh thu nhỏ của PNG, GIF và TIFF ở các mục đang hiển thị. Khung **Xem trước** dùng khung đầu của GIF và trang đầu của TIFF. Việc đọc văn bản, ảnh và thành viên ZIP chạy ở một tiến trình riêng. Đổi mục hoặc đóng khung xem trước sẽ hủy lượt tải đang chờ, và giao diện chỉ nhận kết quả khớp với mục đang chọn.
@@ -71,7 +77,7 @@ Chế độ Lưới và kết quả tìm kiếm hiện ảnh thu nhỏ của PNG
 
 ```powershell
 ./build.ps1
-Get-Content out/dist/SHA256SUMS-0.7.0
+Get-Content out/dist/SHA256SUMS-0.8.0
 ```
 
 Nếu checkout module nằm ở vị trí khác, truyền `-ModuleRoot` và `-HttpRepo`. Script tạo hai gói portable, kèm tài sản giao diện, font DejaVu và thông báo giấy phép. Mỗi gói ghi phiên bản compiler, commit, target và thời điểm build trong `build.json`.

@@ -1,0 +1,136 @@
+"""Native replay for choosing a range and copying or moving it as a batch."""
+
+import browser_host as host
+from daomaiui.core.context import Ui
+from daomaiui.debug.snapshot import dui_debug_snapshot
+from daomaiui.core.types import DUI_MOD_CTRL, DUI_MOD_SHIFT, UiInput
+from daomaiui.render.raster import UiFramebuffer, dui_fb_to_ppm
+from desktop_ops_smoke import locate
+from desktop_view import DesktopView
+
+class BatchSmoke:
+    """Use real pointer events, collision prompts and clipboard shortcuts."""
+
+    steps: list[str]
+    prefix: str
+    stage: int
+    pressed: bool
+    frames: int
+    mods: int
+    anchor_x: int
+    anchor_y: int
+    stable: int
+
+    def __init__(self, prefix: str) -> None:
+        self.prefix = prefix
+        self.steps = [
+            "a.md", "shift:c.md", "@range", "ctrl:b.md", "@removed", "ctrl:b.md", "@range",
+            "Thao tác ›", "Sao chép đến…", "›  Đích", "Sao chép", "Giữ cả hai", "Bỏ qua", "@copied",
+            "Lưới", "d.md", "ctrl:e.md", "@cut", "Đích", "@destination", "@paste", "@moved",
+            "Danh sách", "a.md", "ctrl:b.md", "Thao tác ›", "Sao chép đến…", "Lên một cấp", "Sao chép", "Dừng lô", "@stopped"
+        ]
+        self.stage = 0
+        self.pressed = False
+        self.frames = 0
+        self.mods = 0
+        self.anchor_x = -1
+        self.anchor_y = -1
+        self.stable = 0
+
+    def feed(self, frame: UiInput, ui: Ui) -> None:
+        """Advance through the click and key events of the replay."""
+        if self.stage >= len(self.steps):
+            return
+        action: str = self.steps[self.stage]
+        if self.pressed:
+            frame.modifiers = self.mods
+            frame.pointer_button(0, False)
+            self.pressed = False
+            self.stable = 0
+            self.stage += 1
+            return
+        frame.modifiers = 0
+        if action in ["@cut", "@paste"]:
+            frame.modifiers = DUI_MOD_CTRL
+            key: int = ord("X") if action == "@cut" else ord("V")
+            frame.key(key, True)
+            frame.key(key, False)
+            self.stage += 1
+        elif not action.startswith("@"):
+            name: str = action
+            self.mods = 0
+            if action.startswith("ctrl:"):
+                name = action[5:]
+                self.mods = DUI_MOD_CTRL
+            elif action.startswith("shift:"):
+                name = action[6:]
+                self.mods = DUI_MOD_SHIFT
+            point: list[int] = locate(ui, name)
+            if len(point) != 2:
+                self.stable = 0
+                return
+            if point[0] != self.anchor_x or point[1] != self.anchor_y:
+                self.anchor_x = point[0]
+                self.anchor_y = point[1]
+                self.stable = 0
+                return
+            self.stable += 1
+            if self.stable >= 2:
+                frame.modifiers = self.mods
+                frame.pointer_move(point[0], point[1])
+                frame.pointer_button(0, True)
+                self.pressed = True
+
+    def verify(self, app: DesktopView, ui: Ui, framebuffer: UiFramebuffer) -> bool:
+        """Assert selection and worker outcomes at their native entry points."""
+        self.frames += 1
+        if self.frames > 490:
+            host.write_text(self.prefix + ".failed.json", dui_debug_snapshot(ui))
+            print("Batch replay stopped at " + str(self.stage) + " • " + app.files.source + " • " + app.files.notice + " • " + app.files.error)
+            assert False
+        action: str = self.steps[self.stage] if self.stage < len(self.steps) else ""
+        pane = app.tabs[app.active]
+        ready: bool = False
+        if action == "@range":
+            ready = len(pane.checked) == 3 and "a.md" in pane.checked and "b.md" in pane.checked and "c.md" in pane.checked
+            if ready and self.stage == 2:
+                host.write_text(self.prefix + ".selection.ppm", dui_fb_to_ppm(framebuffer))
+        elif action == "@removed":
+            ready = len(pane.checked) == 2 and "b.md" not in pane.checked
+        elif action == "@copied":
+            ready = app.files.progress == 3 and app.files.succeeded == 2 and app.files.skipped == 1
+            if ready:
+                assert host.read_text(host.path_join(app.root, "Đích/a.md")) == "đích a"
+                assert host.read_text(host.path_join(app.root, "Đích/b.md")) == "đích b"
+                a_copy: str = host.path_join(app.root, "Đích/a (2).md")
+                b_copy: str = host.path_join(app.root, "Đích/b (2).md")
+                assert host.is_file(a_copy) != host.is_file(b_copy)
+                if host.is_file(a_copy):
+                    assert host.read_text(a_copy) == "nguồn a"
+                else:
+                    assert host.read_text(b_copy) == "nguồn b"
+                assert host.read_text(host.path_join(app.root, "Đích/c.md")) == "nguồn c"
+        elif action == "@destination":
+            ready = pane.location == "Đích" and len(app.clipboard_paths) == 2
+            if ready:
+                host.write_text(self.prefix + ".ppm", dui_fb_to_ppm(framebuffer))
+        elif action == "@moved":
+            ready = app.files.progress == 2 and app.files.succeeded == 2 and len(app.clipboard_paths) == 0
+            if ready:
+                assert not host.is_file(host.path_join(app.root, "d.md"))
+                assert not host.is_file(host.path_join(app.root, "e.md"))
+                assert host.read_text(host.path_join(app.root, "Đích/d.md")) == "nguồn d"
+                assert host.read_text(host.path_join(app.root, "Đích/e.md")) == "nguồn e"
+        elif action == "@stopped":
+            ready = "Đã dừng" in app.files.notice and app.files.progress == 1 and not app.files.running and not app.files.continuing
+            if ready:
+                assert host.read_text(host.path_join(app.root, "a.md")) == "nguồn a"
+                assert host.read_text(host.path_join(app.root, "b.md")) == "nguồn b"
+                assert not host.is_file(host.path_join(app.root, "a (2).md"))
+                assert not host.is_file(host.path_join(app.root, "b (2).md"))
+        if ready:
+            self.stage += 1
+        if self.stage < len(self.steps):
+            return False
+        print("DaoMaiUI multi-select batch copy, collision choices, cut/paste and stop passed")
+        return True

@@ -2,6 +2,8 @@
 
 import browser_host as host
 from browser_core import resolve
+from hexcodec import hex_to_bytes
+from tigr_http._bytes import decode_all, utf8_valid
 from browser_process import ProcChild, proc_spawn
 from daomaiui.core.context import Ui
 from daomaiui.inputs.line_edit import DinLineOpts, din_line_edit
@@ -26,6 +28,13 @@ def verb_label(verb: str) -> str:
     if verb == "compress":
         return "Nén ZIP"
     return "Giải nén ZIP"
+
+def result_value(line: str) -> str:
+    """Decode one private worker field without confusing path newlines with framing."""
+    raw: list[int] = hex_to_bytes(line)
+    if not utf8_valid(raw, 0, len(raw)):
+        raise ValueError("Kết quả tác vụ có mã hóa không hợp lệ.")
+    return decode_all(raw)
 
 def primary(ui: Ui, text: str) -> bool:
     """Paint the modal's main action in the workspace accent palette."""
@@ -64,6 +73,16 @@ class FileDialog:
     notice: str
     changed: bool
     relocated: str
+    moved: bool
+    sources: list[str]
+    progress: int
+    succeeded: int
+    skipped: int
+    failed: int
+    continuing: bool
+    stopping: bool
+    partial: bool
+    batch_started: bool
 
     def __init__(self, root: str) -> None:
         self.root = root
@@ -83,11 +102,30 @@ class FileDialog:
         self.notice = ""
         self.changed = False
         self.relocated = ""
+        self.moved = False
+        self.sources = []
+        self.progress = 0
+        self.succeeded = 0
+        self.skipped = 0
+        self.failed = 0
+        self.continuing = False
+        self.stopping = False
+        self.partial = False
+        self.batch_started = False
 
     def open(self, ui: Ui, verb: str, source: str, destination: str) -> None:
         """Capture the selected item and read the default destination."""
         if self.running or (source == "" and verb != "mkdir"):
             return
+        self.sources = [source]
+        self.progress = 0
+        self.succeeded = 0
+        self.skipped = 0
+        self.failed = 0
+        self.continuing = False
+        self.stopping = False
+        self.partial = False
+        self.batch_started = False
         self.verb = verb
         self.source = source
         self.name = "" if verb == "mkdir" else source.split("/")[-1]
@@ -101,6 +139,41 @@ class FileDialog:
         if verb not in ["rename", "mkdir"]:
             self.choose(destination)
         ui.open_modal(MODAL_NAME)
+
+    def open_items(self, ui: Ui, verb: str, items: list[str], destination: str) -> None:
+        """Capture the chosen sources before browsing to a destination."""
+        if len(items) == 0 or self.running:
+            return
+        self.open(ui, verb, items[0], destination)
+        self.sources = items.copy()
+
+    def advance(self) -> None:
+        """Advance only after this result is available to the workspace."""
+        self.progress += 1
+        if len(self.sources) <= 1:
+            return
+        self.notice = str(self.succeeded) + " xong · " + str(self.skipped) + " bỏ qua · " + str(self.failed) + " lỗi"
+        if self.progress >= len(self.sources) or self.stopping:
+            if self.progress < len(self.sources):
+                self.notice += " · Đã dừng"
+            self.pending_close = True
+        else:
+            self.continuing = True
+
+    def request_stop(self) -> None:
+        """Stop the queue without interrupting a filesystem worker."""
+        self.stopping = True
+        if self.continuing:
+            self.continuing = False
+            self.notice += " · Đã dừng"
+            self.pending_close = True
+
+    def operation_error(self, message: str) -> None:
+        """Pause a batch on an error so the current item can be skipped or retried."""
+        self.error = message
+        if self.stopping:
+            self.failed += 1
+            self.advance()
 
     def choose(self, folder: str) -> None:
         """Browse one destination folder without exposing links."""
@@ -126,14 +199,15 @@ class FileDialog:
             return
         try:
             cmd: ProcCommand = ProcCommand(host.module_path())
-            cmd.max_output = 16384
+            cmd.max_output = 65536
             to: str = "absolute:" + self.external_path if self.external and self.verb != "rename" else self.destination
             if self.external and not is_abs(self.external_path, host.IS_WINDOWS):
                 self.error = "Hãy nhập đường dẫn tuyệt đối đến thư mục đích."
                 return
-            cmd.args = ["--file-op", self.root, self.verb, self.source, to, self.name, "keep" if keep_both else "ask"]
+            cmd.args = ["--file-op-framed", self.root, self.verb, self.source, to, self.name, "keep" if keep_both else "ask"]
             self.child = proc_spawn(cmd)
             self.running = True
+            self.batch_started = True
             self.error = ""
             self.conflict = ""
         except Exception as error:
@@ -141,35 +215,61 @@ class FileDialog:
 
     def poll(self, wait_ms: int = 0) -> None:
         """Collect a finished worker result on the UI thread."""
+        if self.continuing:
+            self.continuing = False
+            self.source = self.sources[self.progress]
+            self.start(False)
+            return
         if not self.running or self.child.pump(wait_ms):
             return
         self.running = False
         result: ProcResult = self.child.result()
-        if not result.started or result.code != 0:
-            self.error = "Tác vụ dừng trước khi trả kết quả."
+        if not result.started or result.code != 0 or result.stdout_truncated:
+            self.operation_error("Tác vụ dừng trước khi trả kết quả.")
             return
         text: str = result.out_text().replace("\r\n", "\n")
         lines: list[str] = text.split("\n")
         if len(lines) < 3:
-            self.error = "Không đọc được kết quả tác vụ."
+            self.operation_error("Không đọc được kết quả tác vụ.")
             return
         self.error = ""
         status: str = lines[0]
-        where: str = lines[1]
-        message: str = lines[2]
+        where: str = ""
+        message: str = ""
+        try:
+            where = result_value(lines[1])
+            message = result_value(lines[2])
+        except Exception:
+            self.operation_error("Không đọc được kết quả tác vụ.")
+            return
         if status == "conflict":
-            self.conflict = host.path_base(where)
+            if self.stopping:
+                self.skipped += 1
+                self.advance()
+            else:
+                self.conflict = host.path_base(where)
         elif status in ["done", "partial", "unchanged"]:
             self.notice = message if message != "" else "Đã " + verb_label(self.verb).lower() + " • " + host.path_base(where)
             if status == "unchanged":
                 self.notice = "Vị trí và tên giữ nguyên."
             self.changed = status != "unchanged"
+            self.moved = status == "done" and self.verb == "move"
             if status == "done" and self.verb in ["move", "rename"] and nested_path(self.root, where):
                 prefix: str = self.root if self.root.endswith(host.SEP) else self.root + host.SEP
                 self.relocated = where[len(prefix):].replace(host.SEP, "/")
-            self.pending_close = True
+            if len(self.sources) == 1:
+                self.pending_close = True
+            elif status == "partial" and not self.stopping:
+                self.error = self.notice
+                self.partial = True
+            else:
+                if status == "partial":
+                    self.failed += 1
+                else:
+                    self.succeeded += 1
+                self.advance()
         else:
-            self.error = message if message != "" else "Không thể hoàn tất tác vụ."
+            self.operation_error(message if message != "" else "Không thể hoàn tất tác vụ.")
 
     def draw_destination(self, ui: Ui) -> None:
         """Show a paged folder picker inside the existing dialog."""
@@ -242,8 +342,15 @@ class FileDialog:
         else:
             ui.label_fit(self.source, 0)
         ui.separator()
-        if self.running:
+        batch: bool = len(self.sources) > 1
+        if batch:
+            ui.label("Mục " + str(min(self.progress + 1, len(self.sources))) + "/" + str(len(self.sources)))
+        if self.running or self.continuing:
             ui.label("Đang thực hiện. Hãy chờ tác vụ hoàn tất…")
+            if batch and not self.stopping and ui.button("Dừng sau mục này"):
+                self.request_stop()
+            elif self.stopping:
+                ui.label("Đang chờ mục hiện tại kết thúc.")
         elif self.conflict != "":
             ui.label_fit("Đích đã có mục: " + self.conflict, 0)
             ui.label("Giữ cả hai sẽ thêm số vào tên mới.")
@@ -251,8 +358,32 @@ class FileDialog:
             if primary(ui, "Giữ cả hai"):
                 self.start(True)
             if ui.button("Bỏ qua"):
-                self.notice = "Đã bỏ qua mục trùng tên."
-                ui.close_modal()
+                if batch:
+                    self.skipped += 1
+                    self.conflict = ""
+                    self.advance()
+                else:
+                    self.notice = "Đã bỏ qua mục trùng tên."
+                    ui.close_modal()
+            if batch and ui.button("Dừng lô"):
+                self.stopping = True
+                self.skipped += 1
+                self.advance()
+            ui.end_row()
+        elif batch and self.error != "" and self.batch_started:
+            ui.label_wrap(self.error, 0)
+            ui.begin_row()
+            if not self.partial and primary(ui, "Thử lại"):
+                self.start(False)
+            if ui.button("Tiếp tục"):
+                self.partial = False
+                self.failed += 1
+                self.advance()
+            if ui.button("Dừng lô"):
+                self.stopping = True
+                self.partial = False
+                self.failed += 1
+                self.advance()
             ui.end_row()
         else:
             if self.verb in ["rename", "mkdir"]:

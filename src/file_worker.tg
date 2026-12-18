@@ -2,6 +2,8 @@
 
 import browser_host as host
 from file_operations import FileResult, perform
+from hexcodec import bytes_to_hex
+from tigr_http._bytes import utf8
 
 def execute_file_operation(args: list[str]) -> None:
     """Run a file operation in the same executable, without starting the UI."""
@@ -15,5 +17,6 @@ def execute_file_operation(args: list[str]) -> None:
     except Exception as error:
         result = FileResult("error", "", str(error))
     print(result.state)
-    print(result.path)
-    print(result.message)
+    framed: bool = args[0] == "--file-op-framed"
+    print(bytes_to_hex(utf8(result.path)) if framed else result.path)
+    print(bytes_to_hex(utf8(result.message)) if framed else result.message)

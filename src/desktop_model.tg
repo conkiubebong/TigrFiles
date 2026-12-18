@@ -105,7 +105,8 @@ class DesktopPane:
     rows: list[DesktopRow]
     scroll: int
     selection: str
-    disk_selection: str
+    checked: dict[str, bool]
+    anchor: str
     preview_name: str
     preview_path: str
     preview_text: str
@@ -142,7 +143,8 @@ class DesktopPane:
         self.column_cache = {}
         self.column_filter = self.filter
         self.selection = ""
-        self.disk_selection = ""
+        self.checked = {}
+        self.anchor = ""
         self.preview_name = ""
         self.preview_path = ""
         self.preview_text = ""
@@ -176,13 +178,7 @@ class DesktopPane:
         self.columns = DvwColumns()
         self.column_cache = {}
         self.column_filter = self.filter
-        self.selection = ""
-        self.disk_selection = ""
-        self.preview_name = ""
-        self.preview_path = ""
-        self.preview_text = ""
-        self.preview_file = ""
-        self.preview_member = ""
+        self.clear_selection()
         self.error = ""
         try:
             listing: BrowserListing = list_entries(resolve(self.root, self.location))
@@ -332,10 +328,29 @@ class DesktopPane:
         except Exception:
             self.error = "Không thể bung mục này."
 
+    def clear_selection(self) -> None:
+        """Discard selections and their previews after a view goes stale."""
+        self.selection = ""
+        self.checked = {}
+        self.anchor = ""
+        self.preview_name = ""
+        self.preview_path = ""
+        self.preview_text = ""
+        self.preview_file = ""
+        self.preview_member = ""
+
     def select(self, row: DesktopRow) -> None:
-        """Capture a selection without opening or decoding its data."""
+        """Replace the selection with one row and set its range anchor."""
+        self.checked = {}
+        self.anchor = ""
+        if row.member == "" and row.entry.kind != "special":
+            self.checked[row.path] = True
+            self.anchor = row.path
+        self.focus_row(row)
+
+    def focus_row(self, row: DesktopRow) -> None:
+        """Update the preview without changing the checked paths."""
         self.selection = row.path + chr(0) + row.member
-        self.disk_selection = row.path if row.member == "" and row.entry.kind != "special" else ""
         self.preview_name = row.entry.name
         self.preview_path = row.path if row.member == "" else row.path + "  ›  " + row.member
         self.preview_revision += 1
@@ -354,9 +369,69 @@ class DesktopPane:
         """Identify this exact selection when publishing worker results."""
         return str(self.tab_id) + "/" + str(self.preview_revision) + "/" + self.selection
 
+    def highlighted(self, row: DesktopRow) -> bool:
+        """Highlight physical selections and the focused virtual row."""
+        if row.member != "" or row.entry.kind == "special":
+            return len(self.checked) == 0 and self.selection == row.path + chr(0) + row.member
+        return row.path in self.checked
+
+    def pick(self, row: DesktopRow, visible: list[DesktopRow], toggle: bool, extend: bool, context: bool) -> None:
+        """Apply a normal click, Ctrl toggle, Shift range or context click."""
+        if row.member != "" or row.entry.kind == "special":
+            self.select(row)
+            return
+        if context and row.path in self.checked:
+            self.focus_row(row)
+            return
+        if extend and self.anchor != "":
+            first: int = -1
+            last: int = -1
+            for i in range(len(visible)):
+                if visible[i].member == "":
+                    if visible[i].path == self.anchor:
+                        first = i
+                    if visible[i].path == row.path:
+                        last = i
+            if first >= 0 and last >= 0:
+                if not toggle:
+                    self.checked = {}
+                for i in range(min(first, last), max(first, last) + 1):
+                    candidate: DesktopRow = visible[i]
+                    if candidate.member == "" and candidate.entry.kind != "special" and candidate.path not in self.checked:
+                        self.checked[candidate.path] = True
+                self.focus_row(row)
+                return
+        if toggle and not context:
+            self.anchor = row.path
+            if row.path in self.checked:
+                del self.checked[row.path]
+            else:
+                self.checked[row.path] = True
+            self.focus_row(row)
+            return
+        self.select(row)
+
+    def chosen(self) -> list[str]:
+        """Drop descendants already covered by another selected source."""
+        paths: list[str] = []
+        for path in self.checked:
+            ancestor: str = parent_path(path)
+            redundant: bool = False
+            while ancestor != "":
+                if ancestor in self.checked:
+                    redundant = True
+                    break
+                ancestor = parent_path(ancestor)
+            if not redundant:
+                paths.append(path)
+        return paths
+
     def selected_item(self) -> str:
-        """Return a selected on-disk item, excluding ZIP members and special files."""
-        return self.disk_selection
+        """Return a single on-disk item for actions that require exactly one."""
+        if len(self.checked) == 1:
+            for path in self.checked:
+                return path
+        return ""
 
     def rebase(self, source: str, target: str) -> None:
         """Update this pane and its history after an operation moved the source."""

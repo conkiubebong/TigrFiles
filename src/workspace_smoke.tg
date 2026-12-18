@@ -159,7 +159,7 @@ class WorkspaceSmoke:
                 self.shortcut(frame, ord("C"), DUI_MOD_CTRL)
                 ready = True
             elif action == "@clear-query":
-                ready = app.clipboard_path.endswith("/thiết kế.md")
+                ready = len(app.clipboard_paths) == 1 and app.clipboard_paths[0].endswith("/thiết kế.md")
                 if ready:
                     pane.home_query = ""
             elif action == "@paste" and pane.mode == 0:
