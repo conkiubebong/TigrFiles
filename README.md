@@ -57,13 +57,13 @@ Chọn một mục rồi dùng Ctrl+C để sao chép hoặc Ctrl+X để cắt.
 
 Chọn một hàng rồi mở **Thao tác** hoặc bấm chuột phải. Chọn **Sao chép đến…**, **Di chuyển đến…**, **Đổi tên…**, **Nén ZIP…** hoặc **Giải nén ZIP…**. Với hai khung đang mở, thao tác sao chép hoặc di chuyển đề xuất thư mục ở khung còn lại. Chọn **Tạo thư mục…** hoặc nhấn Ctrl+Shift+N để tạo bên trong vị trí đang duyệt.
 
-Chọn thư mục đích trong hộp thoại hoặc nhập đường dẫn tuyệt đối để chọn một ổ đĩa khác. Khi trùng tên, chọn **Giữ cả hai** để thêm `(2)`, `(3)` trước phần mở rộng, hoặc **Bỏ qua** để giữ nguyên cả hai vị trí. Nén tạo một tệp ZIP từ tệp hoặc thư mục đang chọn. Giải nén tạo một thư mục cùng tên với ZIP. Các thao tác chạy trong một tiến trình riêng để cửa sổ vẫn phản hồi.
+Chọn thư mục đích trong hộp thoại hoặc nhập đường dẫn tuyệt đối để chọn một ổ đĩa khác. Khi trùng tên, chọn **Giữ cả hai** để thêm `(2)`, `(3)` trước phần mở rộng, hoặc **Bỏ qua** để giữ nguyên cả hai vị trí. Nén tạo một ZIP từ cả vùng chọn. Đặt tên tệp ZIP trong hộp thoại và theo dõi số mục cùng số byte nguồn đã nén. Nếu hai mục ở các thư mục khác nhau có chung tên, các mục trong ZIP được thêm hậu tố để giữ đủ nội dung. Giải nén tạo một thư mục cùng tên với mỗi ZIP. Các thao tác chạy trong một tiến trình riêng để cửa sổ vẫn phản hồi.
 
 ## Chọn nhiều mục và chạy theo lô
 
 Giữ **Ctrl** khi bấm để thêm hoặc bỏ từng mục. Giữ **Shift** khi bấm để chọn một dải theo thứ tự hiển thị. Chế độ Cột chọn dải trong cùng cột. Dùng **Sao chép đến…**, **Di chuyển đến…** hoặc Ctrl+C/X/V để đưa những mục đã chọn vào cùng một tác vụ. Nếu chọn một thư mục và cả tệp bên trong, thao tác xử lý cả thư mục một lần.
 
-Hộp thoại hiển thị số thứ tự mục đang xử lý. Tên bị trùng có thể giữ cả hai, bỏ qua hoặc dừng lô. Nút **Dừng sau mục này** để mục đang chạy kết thúc trước khi dừng. Những mục được xử lý thành công vẫn nằm tại đích. Đổi tên, tạo ZIP và giải nén hiện xử lý một mục mỗi lần.
+Hộp thoại hiển thị số thứ tự mục đang xử lý. Tên bị trùng có thể giữ cả hai, bỏ qua hoặc dừng lô. Nút **Dừng sau mục này** để mục đang chạy kết thúc trước khi dừng. Những mục được xử lý thành công vẫn nằm tại đích. Khi chọn nhiều ZIP, lệnh **Giải nén ZIP…** đưa từng tệp vào cùng hàng đợi, nên có thể tiếp tục sau một ZIP lỗi. Lệnh đổi tên xử lý từng mục.
 
 ## Mở bằng ứng dụng hệ thống và xem thuộc tính
 
@@ -122,7 +122,7 @@ Chế độ Lưới và kết quả tìm kiếm hiện ảnh thu nhỏ PNG, JPEG
 
 ```powershell
 ./build.ps1
-Get-Content out/dist/SHA256SUMS-0.17.0
+Get-Content out/dist/SHA256SUMS-0.18.0
 ```
 
 Nếu checkout module nằm ở vị trí khác, truyền `-ModuleRoot` và `-HttpRepo`. Script kiểm SHA-256 của nguồn libwebp trước khi biên dịch bộ giải mã CPU đi kèm. Hai gói portable chứa bộ giải mã, tài sản giao diện, font DejaVu và thông báo giấy phép. Mỗi gói ghi phiên bản compiler, commit, target và thời điểm build trong `build.json`.

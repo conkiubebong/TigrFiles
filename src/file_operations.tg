@@ -2,15 +2,16 @@
 
 import browser_host as host
 from browser_core import resolve
+from archive_pipe import report_zip
+from archive_request import ZIP_BYTES, ZIP_ENTRIES
 from undo_guard import guard_digest, undo_fingerprint
 from browser_fs import mount_key, rename_unoccupied
 from tigrfs.types import FileInfo, FsError, KIND_CROSS_DEVICE, KIND_EXISTS, KIND_NOT_FOUND, KIND_NOT_EMPTY
 from zip_file import Extractor, ZipFile, ZipFileWriter
 from zip_writer import METHOD_DEFLATE
+from zip_sys import sys_close, sys_open_read, sys_read_at, sys_size
 from tigrfs.path import is_abs
 
-ZIP_ENTRIES = 10000
-ZIP_BYTES = 536870912
 MAX_DEPTH = 64
 
 class FileResult:
@@ -115,6 +116,15 @@ def clean_stage(stage: str) -> str:
     except Exception:
         return "Còn dữ liệu tạm tại " + stage
 
+def publish_result(stage: str, result: FileResult) -> FileResult:
+    """Report leftover staging data alongside the outcome of publication."""
+    warning: str = clean_stage(stage)
+    if warning != "":
+        if result.state == "done":
+            result.state = "partial"
+        result.message += (" " if result.message != "" else "") + warning
+    return result
+
 def zip_preflight(zip: ZipFile) -> None:
     """Reject unsafe, colliding, oversized and unsupported ZIP entries."""
     if len(zip.entries) > ZIP_ENTRIES:
@@ -169,56 +179,169 @@ def unpack_zip(source: str, destination: str) -> None:
         zip.close()
 
 class ZipCreate:
-    """Write one bounded file or directory tree as a portable ZIP archive."""
+    """Stream physical files into one bounded archive with progress records."""
 
     writer: ZipFileWriter
     mount: int
     total: int
     count: int
     names: dict[str, bool]
+    report: bool
+    last_pulse: int
+    pulses: int
 
-    def __init__(self, writer: ZipFileWriter, mount: int) -> None:
+    def __init__(self, writer: ZipFileWriter, report: bool) -> None:
         self.writer = writer
-        self.mount = mount
+        self.mount = 0
         self.total = 0
         self.count = 0
         self.names = {}
+        self.report = report
+        self.last_pulse = -1000
+        self.pulses = 0
+
+    def pulse(self, final: bool = False) -> None:
+        """Report real byte counts without filling the worker's captured stream."""
+        if not self.report:
+            return
+        now: int = host.monotonic_millis()
+        if final or (self.pulses < 1024 and now - self.last_pulse >= 150):
+            report_zip(self.count, self.total)
+            self.last_pulse = now
+            self.pulses += 1
+
+    def write_file(self, source: str, member: str, info: FileInfo) -> None:
+        """Write at most the measured size, in bounded slices."""
+        if info.size < 0 or info.size > ZIP_BYTES - self.total:
+            raise ValueError("Tổng dữ liệu vượt giới hạn 512 MiB.")
+        handle: int = sys_open_read(source)
+        if handle < 0:
+            raise ValueError("Không mở được tệp để nén: " + member)
+        try:
+            if sys_size(handle) != info.size or not same_info(info, host.lstat(source)):
+                raise ValueError("Tệp đã thay đổi trong khi nén: " + member)
+            self.writer.begin_file(member, METHOD_DEFLATE, info.mtime_sec, info.mode, False)
+            offset: int = 0
+            while offset < info.size:
+                size: int = min(65536, info.size - offset)
+                chunk: list[int] = sys_read_at(handle, offset, size)
+                if len(chunk) != size:
+                    raise ValueError("Không đọc đủ dữ liệu để nén: " + member)
+                self.writer.write(chunk)
+                offset += size
+                self.total += size
+                self.pulse()
+            self.writer.end_file()
+            if sys_size(handle) != info.size:
+                raise ValueError("Tệp đã thay đổi trong khi nén: " + member)
+        finally:
+            sys_close(handle)
 
     def write_item(self, source: str, name: str, member: str, depth: int) -> None:
         """Stream a regular entry after validating its proposed archive path."""
-        if depth > MAX_DEPTH or mount_key(source) != self.mount:
+        if depth >= MAX_DEPTH or mount_key(source) != self.mount:
             raise ValueError("Cây nguồn quá sâu hoặc chứa điểm gắn ổ đĩa.")
-        if self.count >= ZIP_ENTRIES:
+        if len(self.names) >= ZIP_ENTRIES:
             raise ValueError("ZIP vượt giới hạn 10.000 mục.")
         if not valid_name(name) or member.lower() in self.names:
             raise ValueError("ZIP có tên mục không hợp lệ hoặc trùng: " + member)
         info: FileInfo = host.lstat(source)
         self.names[member.lower()] = True
-        self.count += 1
         if info.is_dir():
             self.writer.add_dir(member, info.mtime_sec, info.mode)
+            self.count += 1
+            self.pulse()
             for item in host.read_dir(source):
                 self.write_item(host.path_join(source, item.name), item.name, member + "/" + item.name, depth + 1)
         elif info.is_file():
-            if info.size < 0 or info.size > ZIP_BYTES - self.total:
-                raise ValueError("Tổng dữ liệu vượt giới hạn 512 MiB.")
-            self.total += info.size
-            self.writer.add_path(member, source, METHOD_DEFLATE, info.mtime_sec, info.mode)
-            if not same_info(info, host.lstat(source)):
-                raise ValueError("Tệp đã thay đổi trong khi nén: " + member)
+            self.write_file(source, member, info)
+            self.count += 1
+            self.pulse()
         else:
             raise ValueError("Thư mục chứa liên kết hoặc tệp đặc biệt.")
+        if not same_info(info, host.lstat(source)):
+            raise ValueError("Mục đã thay đổi trong khi nén: " + member)
 
-def pack_zip(source: str, payload: str) -> None:
-    """Write and close a staged archive of one selected item."""
+def archive_sources(root: str, paths: list[str], destination: str) -> list[str]:
+    """Resolve each requested path and remove duplicate or covered entries."""
+    selected: dict[str, bool] = {}
+    ordered: list[str] = []
+    for relative in paths:
+        if relative == "":
+            raise ValueError("Hãy chọn mục bên trong thư mục gốc.")
+        source: str = resolve(root, relative)
+        key: str = source.lower() if host.IS_WINDOWS else source
+        if key not in selected:
+            selected[key] = True
+            ordered.append(source)
+    sources: list[str] = []
+    for source in ordered:
+        folder: str = host.path_dir(source)
+        covered: bool = False
+        while nested_path(root, folder) and not same_path(root, folder):
+            key = folder.lower() if host.IS_WINDOWS else folder
+            if key in selected:
+                covered = True
+                break
+            folder = host.path_dir(folder)
+        if covered:
+            continue
+        if host.lstat(source).is_dir() and nested_path(source, destination):
+            raise ValueError("Hãy chọn đích nằm ngoài các thư mục đang nén.")
+        sources.append(source)
+    return sources
+
+def pack_zip(sources: list[str], payload: str, report: bool) -> None:
+    """Keep original top-level names where possible, reserving natural suffixes."""
     writer: ZipFileWriter = ZipFileWriter(payload, False, -1)
     try:
-        walk: ZipCreate = ZipCreate(writer, mount_key(source))
-        name: str = host.path_base(source)
-        walk.write_item(source, name, name, 0)
+        walk: ZipCreate = ZipCreate(writer, report)
+        reserved: dict[str, bool] = {}
+        next_suffix: dict[str, int] = {}
+        for source in sources:
+            reserved[host.path_base(source).lower()] = True
+        walk.pulse()
+        for source in sources:
+            info: FileInfo = host.lstat(source)
+            original: str = host.path_base(source)
+            name: str = original
+            if name.lower() in walk.names:
+                key: str = original.lower() + ("/" if info.is_dir() else "")
+                number: int = next_suffix[key] if key in next_suffix else 2
+                name = alternate_name(original, info.is_dir(), number)
+                while name.lower() in reserved or name.lower() in walk.names:
+                    number += 1
+                    name = alternate_name(original, info.is_dir(), number)
+                next_suffix[key] = number + 1
+            walk.mount = mount_key(source)
+            walk.write_item(source, name, name, 0)
         writer.close("")
+        walk.pulse(True)
     finally:
         writer.abort()
+
+def create_archive(root: str, paths: list[str], to_folder: str, name: str, keep_both: bool, report: bool = False) -> FileResult:
+    """Publish one complete ZIP for all the requested sources."""
+    if len(paths) < 1 or len(paths) > ZIP_ENTRIES:
+        raise ValueError("Hãy chọn từ 1 đến 10.000 mục để nén.")
+    if not valid_name(name) or not name.lower().endswith(".zip"):
+        raise ValueError("Tên tệp ZIP không hợp lệ.")
+    destination: str = destination_dir(root, to_folder)
+    if not host.lstat(destination).is_dir():
+        raise ValueError("Đích phải là một thư mục.")
+    sources: list[str] = archive_sources(root, paths, destination)
+    target: str = host.path_join(destination, name)
+    if not keep_both and held_name(target):
+        return FileResult("conflict", target)
+    stage: str = host.make_temp_dir(destination, ".tigr-files-write-")
+    result: FileResult = FileResult("error")
+    try:
+        payload: str = host.path_join(stage, "payload")
+        pack_zip(sources, payload, report)
+        result = publish(payload, destination, name, False, keep_both)
+    except Exception as error:
+        result = FileResult("error", "", str(error))
+    return publish_result(stage, result)
 
 def same_info(before: FileInfo, after: FileInfo) -> bool:
     """Detect a changed source file before removing the original of a cross-volume move."""
@@ -277,21 +400,14 @@ def staged(source: str, destination: str, name: str, info: FileInfo, keep_both: 
     try:
         if verb == "extract":
             unpack_zip(source, payload)
-        elif verb == "compress":
-            pack_zip(source, payload)
         else:
             copy_tree(source, payload, 0, mount_key(source))
-        result = publish(payload, destination, name, verb == "extract" or (verb != "compress" and info.is_dir()), keep_both)
+        result = publish(payload, destination, name, verb == "extract" or info.is_dir(), keep_both)
         if result.state == "done" and cross_move:
             result = finish_cross(source, result, original, info)
     except Exception as error:
         result = FileResult("error", "", str(error))
-    warning: str = clean_stage(stage)
-    if warning != "":
-        if result.state == "done":
-            result.state = "partial"
-        result.message += (" " if result.message != "" else "") + warning
-    return result
+    return publish_result(stage, result)
 
 def destination_dir(root: str, location: str) -> str:
     """Resolve a root-relative choice or a path explicitly entered by the user."""
@@ -359,6 +475,8 @@ def perform(root: str, verb: str, relative: str, to_folder: str, new_name: str, 
         return publish("", parent, new_name, True, keep_both)
     if verb not in ["copy", "move", "rename", "extract", "compress"] or relative == "":
         raise ValueError("Chọn một tệp hoặc thư mục.")
+    if verb == "compress":
+        return create_archive(root, [relative], to_folder, host.path_base(resolve(root, relative)) + ".zip", keep_both)
     source: str = resolve(root, relative)
     info: FileInfo = host.lstat(source)
     destination: str = host.path_dir(source) if verb == "rename" else destination_dir(root, to_folder)
@@ -369,8 +487,6 @@ def perform(root: str, verb: str, relative: str, to_folder: str, new_name: str, 
     name: str = host.path_base(source)
     if verb == "rename":
         name = new_name
-    elif verb == "compress":
-        name += ".zip"
     elif verb == "extract":
         if not info.is_file() or not name.lower().endswith(".zip"):
             raise ValueError("Chọn một tệp ZIP để giải nén.")

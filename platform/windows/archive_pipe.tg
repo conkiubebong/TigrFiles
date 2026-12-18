@@ -1,0 +1,30 @@
+"""Input and live progress for the native ZIP worker pipe on Windows."""
+
+from win32.console import GetStdHandle, STD_INPUT, write_stderr
+from win32.errors import last_error
+from win32.file import ReadFile
+
+def read_selection(limit: int) -> list[int]:
+    """Read a bounded selection from the child's standard input."""
+    handle: int = GetStdHandle(u32(STD_INPUT))
+    if handle == 0 or handle == -1:
+        raise ValueError("Không đọc được vùng chọn ZIP.")
+    data: list[int] = []
+    block: list[u8] = [u8(0)] * 8192
+    actual: list[u32] = [u32(0)]
+    while True:
+        if ReadFile(handle, block, u32(len(block)), actual, 0) == u32(0):
+            if last_error() in [38, 109]:
+                return data
+            raise ValueError("Không đọc được vùng chọn ZIP.")
+        count: int = int(actual[0])
+        if count == 0:
+            return data
+        if len(data) + count > limit:
+            raise ValueError("Danh sách đường dẫn ZIP quá dài.")
+        for i in range(count):
+            data.append(int(block[i]))
+
+def report_zip(count: int, processed: int) -> None:
+    """Write one progress record independently of the final reply."""
+    write_stderr("zip|" + str(count) + "|" + str(processed) + "\n")

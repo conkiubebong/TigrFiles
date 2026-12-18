@@ -1047,7 +1047,8 @@ class DesktopView:
         if self.files.verb == "undo" and self.files.result_state == "done":
             saved = self.history.undone(self.files.undo_id)
         else:
-            saved = self.history.record(self.files.verb, old, new, self.files.result_path, self.files.result_state, self.files.result_guard)
+            summary: str = str(len(self.files.archive_items)) + " mục đã chọn" if len(self.files.archive_items) > 1 else old
+            saved = self.history.record(self.files.verb, summary, new, self.files.result_path, self.files.result_state, self.files.result_guard)
         if not saved:
             self.files.notice += " · Không thể lưu lịch sử"
         updated_clipboard: list[str] = []
@@ -1221,9 +1222,14 @@ class DesktopView:
                 verb = "move"
             if ui.menu_item_enabled("Đổi tên…", item != "" and not self.files.running):
                 verb = "rename"
-            if ui.menu_item_enabled("Nén ZIP…", item != "" and not self.files.running):
+            if ui.menu_item_enabled("Nén ZIP…", any_item and not self.files.running):
                 verb = "compress"
-            if ui.menu_item_enabled("Giải nén ZIP…", item.lower().endswith(".zip") and not self.files.running):
+            archives: bool = any_item
+            for path in pane.checked:
+                if not path.lower().endswith(".zip"):
+                    archives = False
+                    break
+            if ui.menu_item_enabled("Giải nén ZIP…", archives and not self.files.running):
                 verb = "extract"
             ui.menu_separator()
             if ui.menu_item_enabled("Chuyển vào Thùng rác…", any_item and not self.files.running and not self.shell.running):
@@ -1239,7 +1245,7 @@ class DesktopView:
                 self.confirm_trash(ui, pane)
             elif verb != "":
                 self.clipboard_running = False
-                if verb in ["copy", "move"]:
+                if verb in ["copy", "move", "compress", "extract"]:
                     self.files.open_items(ui, verb, pane.chosen(), destination)
                 else:
                     self.files.open(ui, verb, item, pane.location if verb == "mkdir" else destination)

@@ -1,0 +1,103 @@
+"""Native replay of selecting, naming, packing and batch-unpacking archives."""
+
+import browser_host as host
+from daomaiui.core.context import Ui
+from daomaiui.core.types import DUI_MOD_CTRL, UiInput
+from daomaiui.debug.snapshot import dui_debug_snapshot
+from daomaiui.render.raster import UiFramebuffer, dui_fb_to_ppm
+from desktop_ops_smoke import locate
+from desktop_view import DesktopView
+
+class ArchiveSmoke:
+    """Click the normal DaoMaiUI menu, fields and conflict controls."""
+
+    prefix: str
+    steps: list[str]
+    stage: int
+    pressed: bool
+    frames: int
+    stable: int
+    anchor: list[int]
+    saved: bool
+
+    def __init__(self, prefix: str) -> None:
+        self.prefix = prefix
+        self.steps = [
+            "01 - Ghi chú.txt", "+02 - Bản đồ.txt", "Thao tác ›", "Nén ZIP…",
+            "Tên tệp ZIP", "@name", "Nén ZIP", "Giữ cả hai", "@packed",
+            "A - Nguồn.zip", "+B - Nguồn.zip", "+C - Lỗi.zip", "Thao tác ›", "Giải nén ZIP…",
+            "Giải nén ZIP", "Tiếp tục", "@extracted"
+        ]
+        self.stage = 0
+        self.pressed = False
+        self.frames = 0
+        self.stable = 0
+        self.anchor = []
+        self.saved = False
+
+    def prepare(self, app: DesktopView) -> None:
+        """Use an isolated fixture directory before the replay."""
+        app.tabs[app.active].enter("Luồng")
+
+    def feed(self, frame: UiInput, ui: Ui) -> None:
+        """Send real pointer presses, modifiers and text input."""
+        if self.stage >= len(self.steps):
+            return
+        action: str = self.steps[self.stage]
+        if self.pressed:
+            frame.modifiers = DUI_MOD_CTRL if action.startswith("+") else 0
+            frame.pointer_button(0, False)
+            self.stage += 1
+            self.pressed = False
+            self.stable = 0
+            return
+        if action == "@name":
+            frame.text("Bộ hồ sơ")
+            self.stage += 1
+            return
+        if action.startswith("@"):
+            return
+        label: str = action[1:] if action.startswith("+") else action
+        point: list[int] = locate(ui, label)
+        if len(point) != 2:
+            self.stable = 0
+            return
+        if point != self.anchor:
+            self.anchor = point
+            self.stable = 0
+            return
+        self.stable += 1
+        if self.stable >= 2:
+            frame.modifiers = DUI_MOD_CTRL if action.startswith("+") else 0
+            frame.pointer_move(point[0], point[1])
+            frame.pointer_button(0, True)
+            self.pressed = True
+
+    def verify(self, app: DesktopView, ui: Ui, pixels: UiFramebuffer) -> bool:
+        """Require one archive history entry and a separately completed extract batch."""
+        self.frames += 1
+        if self.frames > 480:
+            host.write_text(self.prefix + ".failed.json", dui_debug_snapshot(ui))
+            print("Archive replay stopped at " + str(self.stage) + " · " + app.files.error)
+            assert False
+        step: str = self.steps[self.stage] if self.stage < len(self.steps) else ""
+        if step == "Tên tệp ZIP" and not self.saved and len(locate(ui, "Tên tệp ZIP")) == 2:
+            host.write_text(self.prefix + ".dialog.ppm", dui_fb_to_ppm(pixels))
+            self.saved = True
+        folder: str = host.path_join(app.root, "Luồng")
+        if step == "@packed" and len(app.history.entries) == 1 and not app.files.running:
+            assert app.history.entries[0].verb == "compress"
+            assert app.history.entries[0].source == "2 mục đã chọn"
+            assert host.is_file(host.path_join(folder, "Bộ hồ sơ (2).zip"))
+            assert host.read_text(host.path_join(folder, "Bộ hồ sơ.zip")) == "existing"
+            self.stage += 1
+        elif step == "@extracted" and not app.files.running and not app.files.continuing and app.files.failed == 1:
+            assert len(app.history.entries) == 3 and app.files.succeeded == 2
+            assert host.read_text(host.path_join(folder, "A - Nguồn/01 - Ghi chú.txt")) == "first"
+            assert host.read_text(host.path_join(folder, "B - Nguồn/02 - Bản đồ.txt")) == "second"
+            assert not host.is_dir(host.path_join(folder, "C - Lỗi"))
+            self.stage += 1
+        if self.stage < len(self.steps):
+            return False
+        print("DaoMaiUI archive selection, custom name, conflict and batch extraction passed")
+        return True

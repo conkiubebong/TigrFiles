@@ -1,20 +1,34 @@
 """Private subprocess entry and line protocol used by the desktop file dialog."""
 
 import browser_host as host
-from file_operations import FileResult, perform
-from browser_core import resolve
+from file_operations import FileResult, create_archive, perform
+from archive_pipe import read_selection
+from archive_request import ZIP_ENTRIES, ZIP_PATH_BYTES, ZIP_SELECTION_BYTES
+from browser_core import decode_path, resolve
 from browser_shell import finish_shell_worker, trash_path
 from tigrfs.path import is_abs
 from hexcodec import bytes_to_hex
-from tigr_http._bytes import utf8
+from tigr_http._bytes import decode_all, utf8, utf8_valid
 
 def execute_file_operation(args: list[str]) -> None:
     """Run a file operation in the same executable, without starting the UI."""
     result: FileResult = FileResult("error", "", "Lệnh thao tác tệp không hợp lệ.")
-    framed: bool = args[0] == "--file-op-framed"
+    archive: bool = args[0] == "--zip-create"
+    framed: bool = archive or args[0] == "--file-op-framed"
     recycle: bool = len(args) == 7 and args[2] == "trash"
     try:
-        if len(args) == 7:
+        if archive and len(args) == 5:
+            data: list[int] = read_selection(ZIP_SELECTION_BYTES)
+            if not utf8_valid(data, 0, len(data)):
+                raise ValueError("Danh sách đường dẫn ZIP không hợp lệ.")
+            encoded: list[str] = decode_all(data).split("\n")
+            if len(encoded) > ZIP_ENTRIES:
+                raise ValueError("ZIP vượt giới hạn 10.000 mục.")
+            sources: list[str] = []
+            for row in encoded:
+                sources.append(decode_path(row, ZIP_PATH_BYTES))
+            result = create_archive(host.real_path(args[1]), sources, args[2], args[3], args[4] == "keep", True)
+        elif len(args) == 7 and not archive:
             root: str = host.real_path(args[1])
             if recycle:
                 if args[3] == "":

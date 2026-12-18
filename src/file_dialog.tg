@@ -2,8 +2,9 @@
 
 import browser_host as host
 from browser_core import resolve
-from hexcodec import hex_to_bytes
-from tigr_http._bytes import decode_all, utf8_valid
+from archive_request import ZIP_ENTRIES, ZIP_PATH_BYTES, ZIP_SELECTION_BYTES, archive_name
+from hexcodec import bytes_to_hex, hex_to_bytes
+from tigr_http._bytes import decode_all, utf8, utf8_valid
 from browser_process import ProcChild, proc_spawn
 from daomaiui.core.context import Ui
 from daomaiui.inputs.line_edit import DinLineOpts, din_line_edit
@@ -93,6 +94,10 @@ class FileDialog:
     batch_started: bool
     clipboard_batch: bool
     browse_destination: bool
+    archive_items: list[str]
+    archive_count: int
+    archive_bytes: int
+    archive_offset: int
 
     def __init__(self, root: str) -> None:
         self.root = root
@@ -128,6 +133,10 @@ class FileDialog:
         self.batch_started = False
         self.clipboard_batch = False
         self.browse_destination = True
+        self.archive_items = []
+        self.archive_count = 0
+        self.archive_bytes = 0
+        self.archive_offset = 0
 
     def open(self, ui: Ui, verb: str, source: str, destination: str, browse: bool = True) -> None:
         """Capture the selected item and read the default destination."""
@@ -147,6 +156,9 @@ class FileDialog:
         self.verb = verb
         self.source = source
         self.name = "" if verb == "mkdir" else source.split("/")[-1]
+        self.archive_items = [source] if verb == "compress" else []
+        if verb == "compress":
+            self.name += ".zip"
         self.conflict = ""
         self.error = ""
         self.notice = ""
@@ -173,7 +185,12 @@ class FileDialog:
         if len(items) == 0 or self.running:
             return
         self.open(ui, verb, items[0], destination, browse)
-        self.sources = items.copy()
+        if verb == "compress":
+            self.archive_items = items.copy()
+            if len(items) > 1:
+                self.name = "Tệp nén.zip"
+        else:
+            self.sources = items.copy()
 
     def advance(self) -> None:
         """Advance only after this result is available to the workspace."""
@@ -233,7 +250,11 @@ class FileDialog:
                 self.error = "Hãy nhập đường dẫn tuyệt đối đến thư mục đích."
                 return
             name: str = "clipboard-absolute" if self.clipboard_batch and is_abs(self.source, host.IS_WINDOWS) else self.name
-            cmd.args = ["--file-op-framed", self.root, self.verb, self.source, to, name, "keep" if keep_both else "ask"]
+            policy: str = "keep" if keep_both else "ask"
+            if self.verb == "compress":
+                self.prepare_archive(cmd, to, policy)
+            else:
+                cmd.args = ["--file-op-framed", self.root, self.verb, self.source, to, name, policy]
             self.child = proc_spawn(cmd)
             self.running = True
             self.batch_started = True
@@ -242,6 +263,42 @@ class FileDialog:
         except Exception as error:
             self.error = str(error)
 
+    def prepare_archive(self, cmd: ProcCommand, destination: str, policy: str) -> None:
+        """Send selections over the worker pipe without extending the command line."""
+        name: str = archive_name(self.name.strip())
+        if self.name.strip() == "" or not valid_name(name):
+            raise ValueError("Tên tệp ZIP không hợp lệ.")
+        if len(self.archive_items) == 0 or len(self.archive_items) > ZIP_ENTRIES:
+            raise ValueError("Hãy chọn từ 1 đến 10.000 mục để nén.")
+        rows: list[str] = []
+        size: int = 0
+        for path in self.archive_items:
+            encoded: str = bytes_to_hex(utf8(path))
+            size += len(encoded) + 1
+            if len(encoded) > ZIP_PATH_BYTES * 2 or size > ZIP_SELECTION_BYTES:
+                raise ValueError("Danh sách đường dẫn ZIP quá dài.")
+            rows.append(encoded)
+        cmd.args = ["--zip-create", self.root, destination, name, policy]
+        cmd.input_text("\n".join(rows))
+        self.archive_count = 0
+        self.archive_bytes = 0
+        self.archive_offset = 0
+
+    def read_archive_progress(self) -> None:
+        """Consume complete progress records while leaving stdout for the result."""
+        data: list[int] = self.child.err_buf.data
+        for i in range(self.archive_offset, len(data)):
+            if data[i] != 10:
+                continue
+            fields: list[str] = decode_all(data[self.archive_offset:i]).split("|")
+            self.archive_offset = i + 1
+            if len(fields) == 3 and fields[0] == "zip":
+                try:
+                    self.archive_count = int(fields[1])
+                    self.archive_bytes = int(fields[2])
+                except Exception:
+                    pass
+
     def poll(self, wait_ms: int = 0) -> None:
         """Collect a finished worker result on the UI thread."""
         if self.continuing:
@@ -249,7 +306,12 @@ class FileDialog:
             self.source = self.sources[self.progress]
             self.start(False)
             return
-        if not self.running or self.child.pump(wait_ms):
+        if not self.running:
+            return
+        active: bool = self.child.pump(wait_ms)
+        if self.verb == "compress":
+            self.read_archive_progress()
+        if active:
             return
         self.running = False
         result: ProcResult = self.child.result()
@@ -371,6 +433,8 @@ class FileDialog:
         ui.font = font
         if self.verb == "mkdir":
             ui.label_fit("/" if self.destination == "" else self.destination, 0)
+        elif self.verb == "compress" and len(self.archive_items) > 1:
+            ui.label(str(len(self.archive_items)) + " mục đã chọn")
         else:
             ui.label_fit(self.source, 0)
         ui.separator()
@@ -378,7 +442,10 @@ class FileDialog:
         if batch:
             ui.label("Mục " + str(min(self.progress + 1, len(self.sources))) + "/" + str(len(self.sources)))
         if self.running or self.continuing:
-            ui.label("Đang thực hiện. Hãy chờ tác vụ hoàn tất…")
+            if self.verb == "compress":
+                ui.label("Đã nén " + str(self.archive_count) + " mục · " + str(self.archive_bytes) + " byte dữ liệu nguồn")
+            else:
+                ui.label("Đang thực hiện. Hãy chờ tác vụ hoàn tất…")
             if batch and not self.stopping and ui.button("Dừng sau mục này"):
                 self.request_stop()
             elif self.stopping:
@@ -431,6 +498,13 @@ class FileDialog:
                 self.name = din_line_edit(ui, "##rename-target", self.name, opts)
                 ui.inspect_label(ui.last.id, "Tên mới")
             elif self.browse_destination:
+                if self.verb == "compress":
+                    zip_opts: DinLineOpts = DinLineOpts()
+                    zip_opts.width_pt = 506
+                    zip_opts.select_all_on_focus = True
+                    ui.label("Tên tệp ZIP")
+                    self.name = din_line_edit(ui, "##zip-name", self.name, zip_opts)
+                    ui.inspect_label(ui.last.id, "Tên tệp ZIP")
                 self.draw_destination(ui)
             else:
                 ui.label_fit("Đích • " + (self.root if self.destination == "" else self.destination), 0)

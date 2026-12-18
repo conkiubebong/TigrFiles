@@ -1,0 +1,10 @@
+"""The private ZIP worker selection limits and portable output name."""
+
+ZIP_ENTRIES = 10000
+ZIP_BYTES = 536870912
+ZIP_PATH_BYTES = 131072
+ZIP_SELECTION_BYTES = 8388608
+
+def archive_name(name: str) -> str:
+    """Keep an explicit ZIP suffix or add one for the proposed archive."""
+    return name if name.lower().endswith(".zip") else name + ".zip"

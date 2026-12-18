@@ -27,6 +27,7 @@ from session_smoke import prepare_session_smoke
 from media_smoke import MediaSmoke
 from batch_smoke import BatchSmoke
 from drag_smoke import DragSmoke
+from archive_smoke import ArchiveSmoke
 from clipboard_smoke import ClipboardSmoke
 from history_smoke import HistorySmoke
 from desktop_view import DesktopView, ACCENT, ACTIVE, BG, INK, LINE, MUTED, SURFACE
@@ -37,7 +38,7 @@ def main() -> None:
     if len(args) == 1 and args[0] == "--clipboard-read":
         clipboard_worker()
         return
-    if len(args) > 0 and args[0] in ["--file-op", "--file-op-framed"]:
+    if len(args) > 0 and args[0] in ["--file-op", "--file-op-framed", "--zip-create"]:
         execute_file_operation(args)
         return
     if len(args) >= 4 and args[0] == "--search-index-build":
@@ -75,10 +76,11 @@ def main() -> None:
     smoke_pdf: bool = len(args) == 3 and args[1] == "--smoke-pdf"
     smoke_media: bool = smoke_pdf or (len(args) == 3 and args[1] == "--smoke-media")
     smoke_clipboard: bool = len(args) == 3 and args[1] == "--smoke-clipboard"
+    smoke_archive: bool = len(args) == 3 and args[1] == "--smoke-archive"
     smoke_drag: bool = len(args) == 3 and args[1] == "--smoke-drag"
     smoke_batch: bool = len(args) == 3 and args[1] == "--smoke-batch"
     smoke_history: bool = len(args) == 4 and args[1] in ["--smoke-history-write", "--smoke-history-read"]
-    persistent: bool = not (smoke or smoke_ops or smoke_layout or smoke_media or smoke_batch or smoke_drag or smoke_clipboard or smoke_history)
+    persistent: bool = not (smoke or smoke_ops or smoke_layout or smoke_media or smoke_batch or smoke_drag or smoke_archive or smoke_clipboard or smoke_history)
     app.clipboard_native = persistent or smoke_clipboard
     if app.clipboard_native:
         app.clipboard.open(clipboard_window(window))
@@ -103,6 +105,9 @@ def main() -> None:
     if smoke_pdf:
         media_smoke.document()
     clip_smoke: ClipboardSmoke = ClipboardSmoke(args[2] if smoke_clipboard else "")
+    archive_smoke: ArchiveSmoke = ArchiveSmoke(args[2] if smoke_archive else "")
+    if smoke_archive:
+        archive_smoke.prepare(app)
     drag_smoke: DragSmoke = DragSmoke(args[2] if smoke_drag else "")
     if smoke_drag:
         drag_smoke.prepare(app)
@@ -129,7 +134,7 @@ def main() -> None:
         random: list[int] = host.os_random_bytes(24)
         token = bytes_to_hex(random)
         print("Inspector port " + str(server.port) + " token " + token)
-    ui.inspect = smoke or smoke_ops or smoke_layout or smoke_media or smoke_batch or smoke_drag or smoke_clipboard or smoke_history or server.fd >= 0
+    ui.inspect = smoke or smoke_ops or smoke_layout or smoke_media or smoke_batch or smoke_drag or smoke_archive or smoke_clipboard or smoke_history or server.fd >= 0
     if font_id >= 0:
         ui.style.font_id = font_id
     ui.style.col_field = BG
@@ -172,6 +177,8 @@ def main() -> None:
             media_smoke.feed(frame, ui)
         if smoke_clipboard:
             clip_smoke.feed(frame, ui, app)
+        if smoke_archive:
+            archive_smoke.feed(frame, ui)
         if smoke_drag:
             drag_smoke.feed(frame, ui, app)
         if smoke_batch:
@@ -234,6 +241,8 @@ def main() -> None:
         if smoke_media and media_smoke.verify(app, ui, pixels):
             break
         if smoke_clipboard and clip_smoke.verify(app, ui):
+            break
+        if smoke_archive and archive_smoke.verify(app, ui, pixels):
             break
         if smoke_drag and drag_smoke.verify(app, ui, pixels):
             break

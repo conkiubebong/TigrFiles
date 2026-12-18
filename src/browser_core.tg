@@ -23,9 +23,9 @@ def quote_json(value: str) -> str:
             out += ch
     return out + '"'
 
-def decode_path(encoded: str) -> str:
+def decode_path(encoded: str, limit: int = 4096) -> str:
     """Decode the UTF-8 path supplied in an ASCII-only request header."""
-    if len(encoded) > 8192 or len(encoded) % 2 != 0:
+    if len(encoded) > limit * 2 or len(encoded) % 2 != 0:
         raise ValueError("Invalid path encoding")
     for ch in encoded:
         if ch not in "0123456789abcdefABCDEF":
