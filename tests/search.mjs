@@ -5,7 +5,7 @@ import {join, resolve} from "node:path";
 import {promisify} from "node:util";
 
 const exec = promisify(execFile);
-const linux = process.argv[2] === "debian";
+const linux = process.platform === "linux";
 const binary = process.env.TIGR_NATIVE_BIN;
 assert(binary, "Set TIGR_NATIVE_BIN to the native launcher");
 const temporary = await mkdtemp(resolve("out/search-index-"));
@@ -21,17 +21,13 @@ const original = ["Báo cáo.txt", "Báo cáo.txt dự thảo", "A Báo cáo.txt
 for (const name of original) {
   await writeFile(join(localRoot, name), "nguồn");
 }
-const distro = ["-d", "Debian", "--exec"];
 const options = {windowsHide: true, timeout: 30000};
-const wslPath = async (path) => (await exec("wsl.exe", [...distro, "wslpath", "-a", path], options)).stdout.trim();
-const root = linux ? await wslPath(localRoot) : localRoot;
-const externalRoot = linux ? await wslPath(external) : external;
-const nestedRoot = linux ? await wslPath(nested) : nested;
-const index = linux ? await wslPath(cache) : cache;
+const root = localRoot;
+const externalRoot = external;
+const nestedRoot = nested;
+const index = cache;
 const run = async (args) => {
-  const {stdout, stderr} = linux
-    ? await exec("wsl.exe", [...distro, binary, ...args], options)
-    : await exec(binary, args, options);
+  const {stdout, stderr} = await exec(binary, args, options);
   assert.equal(stderr, "");
   return stdout.trim().split(/\r?\n/);
 };

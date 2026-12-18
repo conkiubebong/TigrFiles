@@ -6,34 +6,20 @@ import {join, resolve} from "node:path";
 import {promisify} from "node:util";
 
 const exec = promisify(execFile);
-const linux = process.argv[2] === "debian";
+const linux = process.platform === "linux";
 const binary = process.env.TIGR_NATIVE_BIN;
 assert(binary, "Set TIGR_NATIVE_BIN to the native launcher");
 const fixture = await mkdtemp(resolve("out/shell-fixture-"));
-const distro = ["-d", "Debian", "--exec"];
-const options = {windowsHide: true, timeout: 20000};
-const wsl = (...args) => exec("wsl.exe", [...distro, ...args], options);
-const translated = linux ? (await wsl("wslpath", "-a", fixture)).stdout.trim() : fixture;
+const options = {windowsHide: true, timeout: 20000, env: {...process.env}};
 const opened = join(fixture, "opened.txt");
 const chosen = join(fixture, "chosen.txt");
 const suffix = randomBytes(10).toString("hex");
 const extension = linux ? ".txt" : ".tigrqa" + suffix;
 const name = "Tài liệu thử" + extension;
 await writeFile(join(fixture, name), "Tệp thử");
-const environment = [];
-
-async function wslWithApp(marker, args) {
-  // Keep the WSL invocation attached until the dispatched test application observes the file.
-  const script = 'marker=$1; shift; "$@"; status=$?; ' +
-    'i=0; while [ "$status" -eq 0 ] && [ "$i" -lt 100 ] && [ ! -f "$marker" ]; do sleep .05; i=$((i+1)); done; exit "$status"';
-  return wsl("env", ...environment, "sh", "-c", script, "tigr-test", translated + "/" + marker, ...args);
-}
-
-async function operation(action, app = "", path = name, marker = "") {
-  const args = ["--shell-worker", translated, path, action, app];
-  const {stdout, stderr} = linux
-    ? await (marker ? wslWithApp(marker, [binary, ...args]) : wsl("env", ...environment, binary, ...args))
-    : await exec(binary, args, options);
+async function operation(action, app = "", path = name) {
+  const args = ["--shell-worker", fixture, path, action, app];
+  const {stdout, stderr} = await exec(binary, args, options);
   const results = stdout.trim().split(/\r?\n/);
   assert(results.length > 0 && results[0], stderr);
   return results;
@@ -51,9 +37,9 @@ async function waitOpened(path) {
   throw new Error("The registered test application never recorded its argument");
 }
 async function testDefault() {
-  const result = await operation("open", "", name, "opened.txt");
+  const result = await operation("open");
   assert.equal(result[0], "opened", result[1] ? decode(result[1]) : undefined);
-  assert.equal(await waitOpened(opened), linux ? translated + "/" + name : join(fixture, name));
+  assert.equal(await waitOpened(opened), join(fixture, name));
 }
 
 const properties = await operation("properties");
@@ -73,25 +59,27 @@ if (linux) {
   for (const [id, title, log] of [[one, "Ứng dụng thử A", "opened.txt"], [two, "Ứng dụng thử B", "chosen.txt"]]) {
     const desktop = [
       "[Desktop Entry]", "Type=Application", "Name=" + title,
-      'Exec=/bin/sh "' + translated + '/handler.sh" %f "' + translated + "/" + log + '"',
+      'Exec=/bin/sh "' + join(fixture, "handler.sh") + '" %f "' + join(fixture, log) + '"',
       "MimeType=text/plain;", "Terminal=false", ""
     ].join("\n");
     await writeFile(join(fixture, "data", "applications", id), desktop);
   }
   await writeFile(join(fixture, "data", "applications", "mimeinfo.cache"), "[MIME Cache]\ntext/plain=" + one + ";" + two + ";\n");
   await writeFile(join(fixture, "config", "mimeapps.list"), "[Default Applications]\ntext/plain=" + one + ";\n[Added Associations]\ntext/plain=" + one + ";" + two + ";\n");
-  environment.push("XDG_DATA_HOME=" + translated + "/data", "XDG_CONFIG_HOME=" + translated + "/config", "XDG_DATA_DIRS=/usr/share");
+  options.env.XDG_DATA_HOME = join(fixture, "data");
+  options.env.XDG_CONFIG_HOME = join(fixture, "config");
+  options.env.XDG_DATA_DIRS = "/usr/share";
   await testDefault();
   const [state, ...rows] = await operation("apps");
   assert.equal(state, "apps");
   assert(rows.some(row => row.split("|").map(decode).join("|") === two + "|Ứng dụng thử B"));
-  assert.equal((await operation("open-app", two, name, "chosen.txt"))[0], "opened");
-  assert.equal(await waitOpened(chosen), translated + "/" + name);
+  assert.equal((await operation("open-app", two))[0], "opened");
+  assert.equal(await waitOpened(chosen), join(fixture, name));
   assert.equal((await operation("open-app", "not-a-handler.desktop"))[0], "error");
   await unlink(chosen);
-  const {stdout, stderr} = await wslWithApp("chosen.txt", ["xvfb-run", "-a", binary, translated, "--smoke-choose-app", translated + "/chooser"]);
+  const {stdout, stderr} = await exec("xvfb-run", ["-a", binary, fixture, "--smoke-choose-app", join(fixture, "chooser")], options);
   assert.match(stdout, /selected and opened a registered desktop application/, stderr);
-  assert.equal(await waitOpened(chosen), translated + "/" + name);
+  assert.equal(await waitOpened(chosen), join(fixture, name));
 } else {
   const handler = join(fixture, "handler.mjs");
   await writeFile(handler, 'import {writeFileSync} from "node:fs"; writeFileSync(' + JSON.stringify(opened) + ', process.argv[2]);\n');

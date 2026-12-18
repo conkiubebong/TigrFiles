@@ -5,24 +5,18 @@ import {join, resolve} from "node:path";
 import {promisify} from "node:util";
 
 const exec = promisify(execFile);
-const linux = process.argv[2] === "debian";
+const linux = process.platform === "linux";
 const binary = process.env.TIGR_NATIVE_BIN;
 assert(binary, "Set TIGR_NATIVE_BIN to the native launcher");
-const local = await mkdtemp(resolve("out/history-fixture-"));
-const distro = ["-d", "Debian", "--exec"];
+const root = await mkdtemp(resolve("out/history-fixture-"));
 const options = {windowsHide: true, timeout: 65000};
-const wsl = async (...args) => (await exec("wsl.exe", [...distro, ...args], options)).stdout;
-const output = linux ? (await wsl("wslpath", "-a", local)).trim() : local;
-const root = linux ? (await wsl("mktemp", "-d")).trim() : local;
-const at = (name) => linux ? root + "/" + name : join(root, name);
-const put = async (name, text) => linux
-  ? wsl("sh", "-c", 'printf %s "$1" > "$2"', "tigr-fixture", text, at(name))
-  : writeFile(at(name), text);
-const get = async (name) => linux ? wsl("cat", "--", at(name)) : readFile(at(name), "utf8");
-const dir = async (name) => linux ? wsl("mkdir", "--", at(name)) : mkdir(at(name));
-const move = async (from, to) => linux ? wsl("mv", "--", at(from), at(to)) : rename(at(from), at(to));
-const native = async (args, window = false) => linux
-  ? exec("wsl.exe", [...distro, ...(window ? ["xvfb-run", "-a"] : []), binary, ...args], options)
+const at = (name) => join(root, name);
+const put = (name, text) => writeFile(at(name), text);
+const get = (name) => readFile(at(name), "utf8");
+const dir = (name) => mkdir(at(name));
+const move = (from, to) => rename(at(from), at(to));
+const native = (args, window = false) => linux && window
+  ? exec("xvfb-run", ["-a", binary, ...args], options)
   : exec(binary, args, options);
 
 async function operation(verb, source, destination = "", name = "", policy = "ask") {
@@ -52,9 +46,9 @@ assert.equal(await get("gốc.md"), "ban đầu");
 await put("gốc.txt", "abc");
 guard = await recorded("rename", "gốc.txt", "", "nội dung.txt");
 if (linux) {
-  await wsl("touch", "-r", at("nội dung.txt"), at("mtime-ref"));
+  await exec("touch", ["-r", at("nội dung.txt"), at("mtime-ref")], options);
   await put("nội dung.txt", "xyz");
-  await wsl("touch", "-r", at("mtime-ref"), at("nội dung.txt"));
+  await exec("touch", ["-r", at("mtime-ref"), at("nội dung.txt")], options);
 } else {
   const times = await stat(at("nội dung.txt"));
   await put("nội dung.txt", "xyz");
@@ -97,10 +91,10 @@ assert.equal(await get("song song.txt"), "song song");
 await put("a.md", "A");
 await put("b.md", "B");
 for (const phase of ["write", "read"]) {
-  const {stdout, stderr} = await native([root, "--smoke-history-" + phase, output + "/history", output + "/state"], true);
+  const {stdout, stderr} = await native([root, "--smoke-history-" + phase, at("history"), at("state")], true);
   assert.match(stdout, /file operation history and guarded undo passed/, stderr);
 }
 assert.equal(await get("a.md"), "A");
 assert.equal(await get("b.md"), "B");
 console.log((linux ? "Debian" : "Windows") + ": no-overwrite undo, modified/replaced items, verified directory reversal and native history across launches passed.");
-console.log("Framebuffer captures: " + local);
+console.log("Framebuffer captures: " + root);

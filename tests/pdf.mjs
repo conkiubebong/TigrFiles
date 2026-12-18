@@ -6,7 +6,7 @@ import {promisify} from "node:util";
 import {crc32} from "node:zlib";
 
 const exec = promisify(execFile);
-const linux = process.argv[2] === "debian";
+const linux = process.platform === "linux";
 const binary = process.env.TIGR_NATIVE_BIN;
 assert(binary, "Set TIGR_NATIVE_BIN to the native desktop launcher");
 const local = await mkdtemp(resolve("out/pdf-fixture-"));
@@ -79,13 +79,10 @@ await writeFile(join(local, "Báo cáo.pdf.zip"), storedZip("Báo cáo.pdf", sam
 await writeFile(join(local, "PDF lỗi.pdf"), "%PDF- broken");
 await copyFile("tests/fixtures/media/locked.pdf", join(local, "PDF khóa.pdf"));
 await writeFile(join(local, "oversized.pdf"), Buffer.alloc(8 * 1024 * 1024 + 1));
-const distro = ["-d", "Debian", "--exec"];
 const options = {windowsHide: true, encoding: "buffer", timeout: 45000, maxBuffer: 2 * 1024 * 1024};
-const root = linux
-  ? (await exec("wsl.exe", [...distro, "wslpath", "-a", local], options)).stdout.toString().trim()
-  : local;
-const native = (args, gui = false) => linux
-  ? exec("wsl.exe", [...distro, ...(gui ? ["xvfb-run", "-a"] : []), binary, ...args], options)
+const root = local;
+const native = (args, gui = false) => linux && gui
+  ? exec("xvfb-run", ["-a", binary, ...args], options)
   : exec(binary, args, options);
 
 const preview = async (name, page, mode = "preview", member = "") => {

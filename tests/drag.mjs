@@ -5,7 +5,7 @@ import {join, resolve} from "node:path";
 import {promisify} from "node:util";
 
 const exec = promisify(execFile);
-const linux = process.argv[2] === "debian";
+const linux = process.platform === "linux";
 const binary = process.env.TIGR_NATIVE_BIN;
 assert(binary, "Set TIGR_NATIVE_BIN to the native launcher");
 const local = await mkdtemp(resolve("out/drag-fixture-"));
@@ -23,19 +23,10 @@ for (const [name, data] of [
 ]) {
   await writeFile(join(fixture, name), data);
 }
-const wsl = ["-d", "Debian", "--exec"];
 const options = {windowsHide: true, timeout: 60000};
-const translate = async (path) => (await exec("wsl.exe", [...wsl, "wslpath", "-a", path], options)).stdout.trim();
-let root = fixture;
-let output = local;
-if (linux) {
-  root = (await exec("wsl.exe", [...wsl, "mktemp", "-d"], options)).stdout.trim();
-  await exec("wsl.exe", [...wsl, "cp", "-a", (await translate(fixture)) + "/.", root], options);
-  output = await translate(local);
-}
-const args = [root, "--smoke-drag", output + "/files"];
+const args = [fixture, "--smoke-drag", join(local, "files")];
 const {stdout, stderr} = linux
-  ? await exec("wsl.exe", [...wsl, "xvfb-run", "-a", binary, ...args], options)
+  ? await exec("xvfb-run", ["-a", binary, ...args], options)
   : await exec(binary, args, options);
 assert.match(stdout, /file drag, split destinations, conflict, Ctrl copy, Escape, column source, tab, pin and guarded undo passed/, stderr);
 console.log((linux ? "Debian" : "Windows") + ": " + stdout.trim());

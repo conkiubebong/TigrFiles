@@ -5,7 +5,7 @@ import {join, resolve} from "node:path";
 import {promisify} from "node:util";
 
 const exec = promisify(execFile);
-const linux = process.argv[2] === "debian";
+const linux = process.platform === "linux";
 const binary = process.env.TIGR_NATIVE_BIN;
 assert(binary, "Set TIGR_NATIVE_BIN to the native launcher");
 const local = await mkdtemp(resolve("out/media-fixture-"));
@@ -38,13 +38,10 @@ await writeFile(join(local, "broken.webp"), "broken");
 await writeFile(join(local, "ảnh lỗi.png"), Buffer.from("bad png"));
 await writeFile(join(local, "đọc.txt"), "Dòng đầu\nDòng thứ hai");
 
-const distro = ["-d", "Debian", "--exec"];
 const options = {windowsHide: true, encoding: "buffer", timeout: 45000};
-const root = linux
-  ? (await exec("wsl.exe", [...distro, "wslpath", "-a", local], options)).stdout.toString().trim()
-  : local;
-const native = (args, window = false) => linux
-  ? exec("wsl.exe", [...distro, ...(window ? ["xvfb-run", "-a"] : []), binary, ...args], options)
+const root = local;
+const native = (args, window = false) => linux && window
+  ? exec("xvfb-run", ["-a", binary, ...args], options)
   : exec(binary, args, options);
 const preview = async (name, mode, member = "") => {
   const {stdout, stderr} = await native(["--preview-worker", root, name, member, mode]);

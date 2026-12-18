@@ -5,6 +5,9 @@ param(
 )
 $ErrorActionPreference = "Stop"
 $PSNativeCommandUseErrorActionPreference = $true
+if (($Platform -eq "windows" -and -not $IsWindows) -or ($Platform -eq "debian" -and -not $IsLinux)) {
+    throw "Run the clipboard test on its target OS."
+}
 $name = "Bản đồ đến #%.txt"
 $payload = "nội dung clipboard"
 $qa = (New-Item -ItemType Directory ("out/clipboard-" + $Platform + "-" + (New-Guid))).FullName
@@ -49,23 +52,16 @@ if ($Platform -eq "windows") {
         }
     }
 } else {
-    $wsl = (wsl -d Debian --exec wslpath -a $qa).Trim()
-    $linuxRoot = (wsl -d Debian --exec mktemp -d).Trim()
-    wsl -d Debian --exec mkdir "$linuxRoot/source" "$linuxRoot/workspace"
-    wsl -d Debian --exec cp "$wsl/source/$name" "$linuxRoot/source/$name"
-    $from = "file://$linuxRoot/source/" + [uri]::EscapeDataString($name)
-    $to = "file://$linuxRoot/workspace/" + [uri]::EscapeDataString($name)
-    wsl -d Debian --exec cc -std=c11 -Wall -Wextra -Werror -O2 tests/clipboard_x11.c -lX11 -o "$wsl/clip-peer"
+    $binary = (Resolve-Path -LiteralPath $Binary).Path
+    $from = "file://" + (($source -split '/' | ForEach-Object { [uri]::EscapeDataString($_) }) -join '/')
+    $to = "file://" + (($destination -split '/' | ForEach-Object { [uri]::EscapeDataString($_) }) -join '/')
+    cc -std=c11 -Wall -Wextra -Werror -O2 tests/clipboard_x11.c -lX11 -o "$qa/clip-peer"
     $library = @()
     if ($LibraryDirectory) {
-        $library = @("LD_LIBRARY_PATH=" + (wsl -d Debian --exec wslpath -a (Resolve-Path -LiteralPath $LibraryDirectory).Path).Trim())
+        $library = @("LD_LIBRARY_PATH=" + (Resolve-Path -LiteralPath $LibraryDirectory).Path)
     }
-    wsl -d Debian --exec env @library xvfb-run -a "$wsl/clip-peer" $Binary "$linuxRoot/workspace" "$wsl/smoke" "$from" "$to" "$linuxRoot/source/$name"
-    $actual = wsl -d Debian --exec cat "$linuxRoot/workspace/$name"
-    if ($actual -ne $payload) { throw "The Debian file contents changed" }
+    env @library xvfb-run -a "$qa/clip-peer" $binary $root "$qa/smoke" $from $to $source
 }
-if ($Platform -eq "windows") {
-    if (Test-Path -LiteralPath $source) { throw "The original cut file is still present" }
-    if ((Get-Content -LiteralPath $destination -Raw) -ne $payload) { throw "The pasted file contents changed" }
-}
+if (Test-Path -LiteralPath $source) { throw "The original cut file is still present" }
+if ((Get-Content -LiteralPath $destination -Raw) -ne $payload) { throw "The pasted file contents changed" }
 Write-Output $qa

@@ -1,17 +1,11 @@
-import { execFile, spawn } from "node:child_process";
+import { spawn } from "node:child_process";
 import { once } from "node:events";
-import { promisify } from "node:util";
 import assert from "node:assert/strict";
 import { mkdir } from "node:fs/promises";
 
-const windows = process.argv[2] !== "debian";
-const nativeLinux = process.platform === "linux";
-const viaWsl = !windows && !nativeLinux;
-const execute = promisify(execFile);
+const windows = process.platform === "win32";
 const binary = process.env.TIGR_BROWSER_BIN || (windows ? "./out/browser.exe" : "./out/browser");
-const command = viaWsl ? "wsl.exe" : binary;
-const args = windows || nativeLinux ? ["out/fixture"] : ["-d", "Debian", "--exec", "sh", "-c", 'echo "test-pid=$$"; exec "$@"', "tigr-test", binary, "out/fixture"];
-const child = spawn(command, args, {windowsHide: true, stdio: ["pipe", "pipe", "pipe"]});
+const child = spawn(binary, ["out/fixture"], {windowsHide: true, stdio: ["pipe", "pipe", "pipe"]});
 const closed = once(child, "close");
 let output = "";
 child.stdout.on("data", (data) => { output += data; });
@@ -30,24 +24,15 @@ function hex(value) {
   return Buffer.from(value).toString("hex");
 }
 
-async function localFetch(url, options = {}) {
-  if (!viaWsl) return fetch(url, options);
-  const args = ["-d", "Debian", "--exec", "curl", "-sS", "--max-time", "6", "--write-out", "\n%{http_code}"];
-  for (const [key, value] of Object.entries(options.headers || {})) args.push("-H", key + ": " + value);
-  const {stdout} = await execute("wsl.exe", [...args, url], {encoding: "buffer", maxBuffer: 16 * 1024 * 1024});
-  const split = stdout.lastIndexOf(10);
-  return new Response(stdout.subarray(0, split), {status: Number(stdout.subarray(split + 1).toString())});
-}
-
 try {
   const url = await sessionUrl();
   const headers = {"X-Browser-Key": url.hash.slice(1)};
-  const api = (route, path = "", member = "") => localFetch(url.origin + "/api/" + route, {
+  const api = (route, path = "", member = "") => fetch(url.origin + "/api/" + route, {
     headers: {...headers, "X-Browser-Path": hex(path), "X-Browser-Member": hex(member)},
     signal: AbortSignal.timeout(6000)
   });
 
-  assert.equal((await localFetch(url.origin + "/api/root")).status, 403);
+  assert.equal((await fetch(url.origin + "/api/root")).status, 403);
   assert.equal((await api("list", "../")).status, 400);
   const config = await (await api("root")).json();
   assert.match(config.root, /fixture$/);
@@ -61,11 +46,11 @@ try {
   const zippedFolder = await (await api("zip", "sample.zip", "Ghi chú")).json();
   assert(zippedFolder.entries.some((row) => row.name === "hướng dẫn.txt"));
   assert.match(await (await api("preview", "sample.zip", "Ghi chú/hướng dẫn.txt")).text(), /ZIP/);
-  const page = await localFetch(url.origin);
+  const page = await fetch(url.origin);
   assert.equal(page.status, 200);
   assert.match(await page.text(), /Tigr Files/);
-  assert.equal((await localFetch(url.origin + "/app.js")).status, 200);
-  assert.equal((await localFetch(url.origin + "/icon.png")).headers.get("content-type") || (viaWsl ? "image/png" : ""), "image/png");
+  assert.equal((await fetch(url.origin + "/app.js")).status, 200);
+  assert.equal((await fetch(url.origin + "/icon.png")).headers.get("content-type"), "image/png");
   console.log("API smoke passed on " + (windows ? "Windows" : "Debian"));
 
   if (process.env.PLAYWRIGHT_PATH) {
@@ -99,10 +84,6 @@ try {
     } finally { await browser.close(); }
   }
 } finally {
-  if (viaWsl) {
-    const pid = output.match(/test-pid=(\d+)/)?.[1];
-    if (pid) await execute("wsl.exe", ["-d", "Debian", "--exec", "kill", pid]).catch(() => {});
-  }
   if (child.exitCode === null) child.kill();
   await closed;
 }

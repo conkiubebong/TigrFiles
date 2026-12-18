@@ -4,6 +4,10 @@ param(
 )
 $ErrorActionPreference = "Stop"
 $PSNativeCommandUseErrorActionPreference = $true
+if (($Platform -eq "windows" -and -not $IsWindows) -or ($Platform -eq "debian" -and -not $IsLinux)) {
+    throw "Run the Trash test on its target OS."
+}
+$Binary = (Resolve-Path -LiteralPath $Binary).Path
 $tag = (New-Guid).ToString()
 
 function Assert-True($Condition, [string]$Message) {
@@ -11,7 +15,6 @@ function Assert-True($Condition, [string]$Message) {
 }
 
 if ($Platform -eq "windows") {
-    $Binary = (Resolve-Path -LiteralPath $Binary).Path
     $qa = (New-Item -ItemType Directory "out/trash-win-$tag").FullName
     $root = (New-Item -ItemType Directory "$qa/workspace").FullName
     $state = (New-Item -ItemType Directory "$qa/state").FullName
@@ -44,10 +47,7 @@ if ($Platform -eq "windows") {
     Write-Output "Windows native Recycle Bin, restored contents and durable history passed"
     Write-Output $qa
 } else {
-    $local = (New-Item -ItemType Directory "out/trash-deb-$tag").FullName
-    $capture = (wsl -d Debian --exec wslpath -a $local).Trim()
-    $qa = (wsl -d Debian --exec mktemp -d).Trim()
-    $ld = (wsl -d Debian --exec wslpath -a (Resolve-Path -LiteralPath out).Path).Trim()
+    $qa = (New-Item -ItemType Directory "out/trash-deb-$tag").FullName
     $script = @'
 set -eu
 qa=$1
@@ -69,7 +69,7 @@ printf 'giữ nguyên' > "$qa/ngoài gốc.txt"
 chmod +x "$qa/trash-view"
 {
   printf '%s\n' '[Desktop Entry]' 'Type=Application' 'Name=Thùng rác kiểm thử'
-  printf 'Exec=%s/trash-view %%u\n' "$qa"
+  printf 'Exec="%s/trash-view" %%u\n' "$qa"
   printf '%s\n' 'MimeType=x-scheme-handler/trash;'
 } > "$data/applications/tigr-trash-test.desktop"
 printf '%s\n' '[Default Applications]' 'x-scheme-handler/trash=tigr-trash-test.desktop;' > "$config/mimeapps.list"
@@ -91,9 +91,8 @@ grep -q '^Path=' "$data/Trash/info/Ghi chú bỏ.txt.trashinfo"
 grep -q '^Path=' "$data/Trash/info/Thư mục bỏ.trashinfo"
 printf '%s\n' 'Debian freedesktop Trash payload, metadata, open handler and durable history passed'
 '@
-    # Send a UTF-8 script file through the shared volume instead of a Windows shell pipeline.
-    Set-Content -LiteralPath "$local/check.sh" -Value ($script -replace "`r", "") -Encoding utf8NoBOM
-    wsl -d Debian --exec env "LD_LIBRARY_PATH=$ld" sh "$capture/check.sh" $qa $Binary $capture
-    Write-Output $local
+    Set-Content -LiteralPath "$qa/check.sh" -Value ($script -replace "`r", "") -Encoding utf8NoBOM
+    sh "$qa/check.sh" $qa $Binary $qa
+    Write-Output $qa
 }
 
