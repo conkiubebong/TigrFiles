@@ -1,4 +1,5 @@
 platform/linux/tigr-files text eol=lf
+platform/linux/register-launcher.sh text eol=lf
 *.ttf binary
 *.png binary
 native/webp/build.sh text eol=lf

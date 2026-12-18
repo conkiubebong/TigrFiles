@@ -22,6 +22,26 @@ Bản Web in URL phiên ra terminal. Mở nguyên URL, gồm cả phần sau d�
 
 Bấm dấu mũi tên để bung hoặc thu thư mục ngay tại hàng. Bấm đúp tên thư mục để chuyển vị trí tab. Bấm `+` để mở tab mới. Nút **Hai khung** mở danh sách thứ hai có điều hướng riêng. Dùng **Ghim / bỏ ghim** để lưu đường dẫn cho thư mục gốc đang mở. Nút **Xem trước** bật hoặc tắt khung bên phải.
 
+## Mở tệp từ hệ điều hành
+
+Truyền đường dẫn tệp cho chương trình native để mở thư mục chứa, chọn tệp và cuộn danh sách tới hàng tương ứng. Dùng cờ `--select` nếu muốn chọn một thư mục trong thư mục cha. Truyền riêng đường dẫn thư mục để dùng nó làm gốc. Dấu `--` đứng ngay trước đường dẫn cho phép dùng tên giống cờ dòng lệnh.
+
+**Windows** chạy hai lệnh sau để thêm hoặc gỡ mục **Show in Tigr Files** cho tệp và **Open in Tigr Files** cho thư mục. Trên Windows 11, tìm các mục này trong **Show more options**.
+
+```powershell
+.\register-launcher.ps1 -Action Install
+.\register-launcher.ps1 -Action Remove
+```
+
+**Debian** đăng ký mục **Tigr Files** trong menu ứng dụng. Khi mở từ menu, Tigr Files dùng thư mục nhà. Trình quản lý tệp có hỗ trợ XDG có thể gọi mục này với một đường dẫn.
+
+```sh
+sh ./register-launcher.sh install
+sh ./register-launcher.sh remove
+```
+
+Cả hai lệnh đăng ký chỉ áp dụng cho tài khoản đang dùng. Hãy đăng ký lại nếu chuyển gói sang đường dẫn mới. Bộ kiểm thử `node tests/launch.mjs` chạy qua các đối số thật của chương trình và kiểm hàng đích trên cửa sổ native.
+
 ## Không gian làm việc 0.3
 
 Thanh trên cùng có tab với nút mở, đóng, kéo đổi thứ tự và danh sách tab thu gọn. Dùng Ctrl+T để mở tab, Ctrl+W để đóng, Ctrl+Shift+T để khôi phục và Ctrl+Tab để chuyển tab. Ctrl+L mở ô nhập đường dẫn trong thư mục gốc.
@@ -130,7 +150,7 @@ Bộ phát sử dụng libmpv nạp khi cần. Trên Debian 13, cài gói `libmp
 
 ```powershell
 pwsh -File ./build.ps1
-Get-Content out/dist/SHA256SUMS-0.22.0
+Get-Content out/dist/SHA256SUMS-0.23.0
 ```
 
 Nếu checkout module nằm ở vị trí khác, truyền `-ModuleRoot` và `-HttpRepo`. Script kiểm SHA-256 của nguồn libwebp trước khi biên dịch bộ giải mã CPU đi kèm. Hai gói portable chứa bộ giải mã, tài sản giao diện, font DejaVu và thông báo giấy phép. Mỗi gói ghi phiên bản compiler, commit, target và thời điểm build trong `build.json`.

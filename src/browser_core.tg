@@ -90,6 +90,16 @@ class BrowserListing:
         flag: str = "true" if self.truncated else "false"
         return '{"entries":[' + ",".join(rows) + '],"truncated":' + flag + '}'
 
+def describe_entry(path: str, name: str) -> BrowserEntry:
+    """Read display metadata for one existing regular file or folder."""
+    info = host.lstat(path)
+    if info.is_dir():
+        return BrowserEntry(name, "folder", 0, info.mtime_sec)
+    if info.is_file():
+        kind: str = "zip" if name.lower().endswith(".zip") else "file"
+        return BrowserEntry(name, kind, info.size, info.mtime_sec)
+    raise ValueError("Links and special files cannot be opened")
+
 def list_entries(path: str) -> BrowserListing:
     """List one folder level without following directory links."""
     if not host.is_dir(path):
@@ -102,12 +112,7 @@ def list_entries(path: str) -> BrowserListing:
             break
         if item.kind in [host.FILE_DIR, host.FILE_REGULAR]:
             try:
-                info = host.lstat(host.path_join(path, item.name))
-                kind: str = "zip" if item.name.lower().endswith(".zip") else "file"
-                if info.is_dir():
-                    result.entries.append(BrowserEntry(item.name, "folder", 0, info.mtime_sec))
-                elif info.is_file():
-                    result.entries.append(BrowserEntry(item.name, kind, info.size, info.mtime_sec))
+                result.entries.append(describe_entry(host.path_join(path, item.name), item.name))
             except Exception:
                 pass
         else:

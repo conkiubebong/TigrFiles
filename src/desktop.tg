@@ -17,7 +17,7 @@ from preview_worker import run_preview
 from shell_worker import run_shell
 from tigr_http.loopback import Loopback
 from hexcodec import bytes_to_hex
-from desktop_model import DesktopPane, DesktopRow, parent_path
+from desktop_model import DesktopPane, parent_path
 from browser_core import resolve
 from file_operations import same_path
 from desktop_ops_smoke import OperationSmoke, locate
@@ -53,14 +53,33 @@ def main() -> None:
     if len(args) == 5 and args[0] == "--shell-worker":
         run_shell(args[1], args[2], args[3], args[4])
         return
-    if len(args) < 1 or args[0] in ["--help", "--version"]:
+    select_target: bool = len(args) > 0 and args[0] == "--select"
+    if select_target:
+        args = args[1:]
+    literal_path: bool = len(args) > 0 and args[0] == "--"
+    if literal_path:
+        args = args[1:]
+    if len(args) < 1 or (not literal_path and args[0] in ["--help", "--version"]):
         print("Tigr Files " + BUILD_INFO)
-        print("Usage: tigr-files ROOT [--inspect PORT | --smoke OUTPUT_PREFIX | --smoke-ops OUTPUT_PREFIX | --smoke-layout OUTPUT_PREFIX | --smoke-media OUTPUT_PREFIX | --smoke-batch OUTPUT_PREFIX]")
+        print("Usage: tigr-files [--select] [--] PATH [--inspect PORT | --smoke OUTPUT_PREFIX | --smoke-ops OUTPUT_PREFIX | --smoke-layout OUTPUT_PREFIX | --smoke-media OUTPUT_PREFIX | --smoke-batch OUTPUT_PREFIX]")
         return
-    if not host.is_dir(args[0]):
-        print("Choose an existing folder")
+    root: str = ""
+    launch_item: str = ""
+    try:
+        target_path: str = host.real_path(args[0])
+        info = host.lstat(target_path)
+        if not info.is_file() and not info.is_dir():
+            raise ValueError("Choose an existing file or folder")
+        root = target_path
+        if select_target or info.is_file():
+            parent: str = host.path_dir(target_path)
+            if parent != "" and not same_path(parent, target_path):
+                root = parent
+                launch_item = host.path_base(target_path)
+                resolve(root, launch_item)
+    except Exception:
+        print("Choose an existing file or folder")
         return
-    root: str = host.real_path(args[0])
     window: UiWindow = UiWindow()
     if not window.open("Tigr Files", 1240, 780):
         print("No native display. Run the Web launcher instead.")
@@ -82,12 +101,13 @@ def main() -> None:
     smoke_drag: bool = len(args) == 3 and args[1] == "--smoke-drag"
     smoke_batch: bool = len(args) == 3 and args[1] == "--smoke-batch"
     smoke_history: bool = len(args) == 4 and args[1] in ["--smoke-history-write", "--smoke-history-read"]
+    smoke_reveal: bool = len(args) == 4 and args[1] == "--smoke-reveal"
     persistent: bool = not (smoke or smoke_ops or smoke_layout or smoke_media or smoke_batch or smoke_drag or smoke_archive or smoke_clipboard or smoke_history)
     app.clipboard_native = persistent or smoke_clipboard
     if app.clipboard_native:
         app.clipboard.open(clipboard_window(window))
     smoke_session: bool = len(args) == 3 and args[1] in ["--smoke-session-write", "--smoke-session-read"]
-    directory: str = args[2] if smoke_session else args[4] if smoke_locations or smoke_mount else args[3] if smoke_history or smoke_trash else workspace_state_directory() if persistent else ""
+    directory: str = args[2] if smoke_session or smoke_reveal else args[4] if smoke_locations or smoke_mount else args[3] if smoke_history or smoke_trash else workspace_state_directory() if persistent else ""
     session: SessionStore = SessionStore(root, directory)
     if persistent:
         app.restore_session(session.load())
@@ -95,6 +115,8 @@ def main() -> None:
         app.history.load(session)
     if smoke_session:
         prepare_session_smoke(app, args[1])
+    if launch_item != "":
+        app.reveal_on_launch(launch_item)
     layout: WorkspaceSmoke = WorkspaceSmoke(args[2] if smoke_layout else "")
     if smoke_layout and args[1] == "--smoke-choose-app":
         layout.choose_app()
@@ -142,7 +164,7 @@ def main() -> None:
         random: list[int] = host.os_random_bytes(24)
         token = bytes_to_hex(random)
         print("Inspector port " + str(server.port) + " token " + token)
-    ui.inspect = smoke or smoke_ops or smoke_layout or smoke_media or smoke_batch or smoke_drag or smoke_archive or smoke_clipboard or smoke_history or server.fd >= 0
+    ui.inspect = smoke or smoke_ops or smoke_layout or smoke_media or smoke_batch or smoke_drag or smoke_archive or smoke_clipboard or smoke_history or smoke_reveal or server.fd >= 0
     if font_id >= 0:
         ui.style.font_id = font_id
     ui.style.col_field = BG
@@ -230,10 +252,7 @@ def main() -> None:
                     next_pane.enter(location)
                     next_pane.mode = 0
                     if not folder:
-                        for row in next_pane.rows:
-                            if row.path == item:
-                                next_pane.select(row)
-                                break
+                        next_app.reveal_in_pane(next_pane, item)
                 app.search.close()
                 app.shell.stop()
                 app.media.close()
@@ -241,6 +260,18 @@ def main() -> None:
                 session = next_session
             except Exception as error:
                 app.files.notice = str(error)
+        if smoke_reveal:
+            pane = app.tabs[app.active]
+            assert pane.location == ""
+            assert pane.selected_item() == launch_item
+            if launch_item == "":
+                assert same_path(app.root, host.real_path(args[0]))
+            else:
+                assert pane.preview_name == launch_item
+                assert len(locate(ui, launch_item, 0, 231)) == 2
+            host.write_text(args[3], app.session_state())
+            print("DaoMaiUI native launch passed")
+            break
         if smoke_session:
             break
         if smoke_layout and layout.verify(app, ui, pixels):

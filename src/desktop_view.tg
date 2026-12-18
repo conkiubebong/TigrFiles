@@ -413,6 +413,31 @@ class DesktopView:
         self.tabs.append(pane)
         self.activate(len(self.tabs) - 1)
 
+    def reveal_on_launch(self, item: str) -> None:
+        """Reveal a path in its parent without discarding restored tabs."""
+        if self.tabs[self.active].location != "":
+            for index in range(len(self.tabs)):
+                if self.tabs[index].location == "":
+                    self.activate(index)
+                    break
+            if self.tabs[self.active].location != "":
+                if len(self.tabs) < MAX_TABS:
+                    self.add_tab("")
+                else:
+                    self.tabs[self.active].enter("")
+        self.reveal_in_pane(self.tabs[self.active], item)
+
+    def reveal_in_pane(self, pane: DesktopPane, item: str) -> None:
+        """Apply the saved order before placing the target in view."""
+        try:
+            order: FolderOrder = FolderOrder()
+            if pane.location in self.orders:
+                order = self.orders[pane.location]
+            pane.apply_order(order)
+            pane.reveal_item(item, self.today() if pane.group == 1 else -1)
+        except Exception as error:
+            self.files.notice = str(error)
+
     def close_tab(self, index: int) -> None:
         """Close a tab and remember it for the reopen shortcut."""
         self.restore_tabs.append(self.tabs[index])

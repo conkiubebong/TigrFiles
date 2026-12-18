@@ -1,7 +1,7 @@
 """Desktop state for tabs, inline directory branches and ZIP rows."""
 
 import browser_host as host
-from browser_core import BrowserEntry, BrowserListing, archive_entries, list_entries, resolve
+from browser_core import BrowserEntry, BrowserListing, archive_entries, describe_entry, list_entries, resolve
 from daomaiui.views.columns import DvwColumns
 from folder_order import DATE_GROUPS, TYPE_GROUPS, FolderOrder, date_group, type_group
 
@@ -438,6 +438,34 @@ class DesktopPane:
             if not redundant:
                 paths.append(path)
         return paths
+
+    def reveal_item(self, path: str, today: int) -> None:
+        """Select a direct child and scroll the details list to its row."""
+        if parent_path(path) != self.location:
+            raise ValueError("Mục không nằm trong thư mục đang mở.")
+        absolute: str = resolve(self.root, path)
+        found: bool = False
+        for row in self.rows:
+            if row.path == path and row.member == "":
+                found = True
+                break
+        if not found:
+            entry: BrowserEntry = describe_entry(absolute, host.path_base(absolute))
+            self.rows.append(DesktopRow(entry, path, "", 0))
+            ordered: list[DesktopRow] = []
+            self.reorder_level(0, len(self.rows), ordered)
+            self.rows = ordered
+        self.mode = 0
+        self.filter = ""
+        self.detail_valid = False
+        slots: list[int] = self.details(today)
+        for slot in range(len(slots)):
+            index: int = slots[slot]
+            if index >= 0 and self.rows[index].path == path and self.rows[index].member == "":
+                self.select(self.rows[index])
+                self.scroll = slot
+                return
+        raise ValueError("Không tìm thấy mục trong danh sách.")
 
     def selected_item(self) -> str:
         """Return a single on-disk item for actions that require exactly one."""
