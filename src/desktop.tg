@@ -308,6 +308,7 @@ def main() -> None:
                 next_app.history.load(next_session)
                 next_app.text_editor = app.text_editor
                 next_app.ext4 = app.ext4
+                next_app.machine_places = app.machine_places
                 next_app.previous_root = app.root
                 next_app.global_shortcut = app.global_shortcut
                 next_app.clipboard_native = app.clipboard_native

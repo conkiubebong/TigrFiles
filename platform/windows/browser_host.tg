@@ -4,6 +4,8 @@ from win32.path import module_path
 from win32.process import get_env
 from win32.file import GetFileAttributesW
 from tigrfs_windows import _w
+from clipboard_data import read_packet
+import mem
 
 def hidden_entry(path: str, name: str) -> bool:
     """Recognize the Windows Hidden attribute and dot-prefixed names."""
@@ -31,3 +33,33 @@ def location_presets() -> list[str]:
         if (mask & (1 << index)) != 0:
             locations.append(chr(65 + index) + ":" + chr(92))
     return locations
+
+@extern("C", dll="tigr_shell.dll")
+def tigr_user_place(folder: i32, output: int, capacity: i32) -> i32:
+    pass
+
+@extern("C", dll="tigr_shell.dll")
+def tigr_drive_label(letter: i32, output: int, capacity: i32) -> i32:
+    pass
+
+def machine_folder(folder: int, output: int, capacity: int) -> int:
+    """Read a filesystem-backed location from the current user's Shell profile."""
+    return int(tigr_user_place(i32(folder), output, i32(capacity)))
+
+def machine_drive_labels() -> list[list[str]]:
+    """Keep drive letters visible even when a friendly label is unavailable."""
+    rows: list[list[str]] = []
+    block: int = mem.alloc(1024)
+    try:
+        mask: int = int(GetLogicalDrives())
+        for index in range(26):
+            if (mask & (1 << index)) == 0:
+                continue
+            letter: str = chr(65 + index) + ":"
+            size: int = int(tigr_drive_label(i32(65 + index), block, i32(1024))) if block != 0 else 0
+            title: str = read_packet(block, size) + " (" + letter + ")" if size > 0 else letter
+            rows.append([letter + chr(92), title, "network" if size < 0 else "drive"])
+    finally:
+        if block != 0:
+            mem.free(block)
+    return rows

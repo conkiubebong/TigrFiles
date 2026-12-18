@@ -8,6 +8,22 @@
 #include <stdint.h>
 #include <string.h>
 
+/* GLib reads user-dirs.dirs using the desktop session's locale and XDG config. */
+int tigr_user_place(int folder, char *output, int capacity) {
+    static const int g_user_directory[] = {0, 1, 2, 3, 4, 7};
+    if (folder < 0 || folder >= (int)(sizeof(g_user_directory) / sizeof(g_user_directory[0])))
+        return 0;
+    void *module = dlopen("libglib-2.0.so.0", RTLD_LAZY | RTLD_LOCAL);
+    if (!module) return 0;
+    const char *(*lookup)(int) = dlsym(module, "g_get_user_special_dir");
+    const char *path = lookup ? lookup(g_user_directory[folder]) : NULL;
+    size_t length = path && path[0] == '/' ? strnlen(path, (size_t)capacity) : 0;
+    if (length && length < (size_t)capacity) memcpy(output, path, length);
+    else length = 0;
+    dlclose(module);
+    return (int)length;
+}
+
 /* Public GIO/GLib ABI types used while loading the installed desktop service. */
 typedef struct List {
     void *data;

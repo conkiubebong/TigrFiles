@@ -26,7 +26,7 @@ def user_state_dir() -> str:
     home: str = environment_value("HOME")
     return path_join(home, ".local/state") if home.startswith("/") else ""
 
-def mounted_locations() -> list[str]:
+def mounted_locations(kind: int = 0) -> list[str]:
     """List mounted storage paths visible to this process without opening them."""
     result: list[str] = []
     seen: dict[str, bool] = {}
@@ -45,13 +45,35 @@ def mounted_locations() -> list[str]:
                     if len(fields) >= 6 and len(filesystem) >= 3:
                         path: str = fields[4].replace("\\040", " ").replace("\\011", "\t").replace("\\012", "\n").replace("\\134", "\\")
                         removable: bool = path.startswith("/media/") or path.startswith("/mnt/") or path.startswith("/run/media/")
-                        if path.startswith("/") and path not in seen and filesystem[0] != "autofs" and (filesystem[1].startswith("/dev/") or removable):
+                        network: bool = filesystem[0] in ["cifs", "smb3", "nfs", "nfs4", "fuse.sshfs", "fuse.davfs", "9p", "ceph", "fuse.glusterfs"]
+                        storage: bool = filesystem[1].startswith("/dev/") or removable
+                        included: bool = storage if kind == 0 else storage and not network if kind == 1 else network
+                        if path.startswith("/") and path not in seen and filesystem[0] != "autofs" and included:
                             seen[path] = True
                             result.append(path)
             start = i + 1
     except Exception:
         pass
     return result
+
+@extern("C", dll="libtigr_shell.so")
+def tigr_user_place(folder: i32, output: int, capacity: i32) -> i32:
+    pass
+
+def machine_folder(folder: int, output: int, capacity: int) -> int:
+    """Read the current XDG folder path without creating missing directories."""
+    return int(tigr_user_place(i32(folder), output, i32(capacity)))
+
+def machine_drive_labels() -> list[list[str]]:
+    """Separate filesystem mount points from mounted network shares."""
+    rows: list[list[str]] = [["/", "", "drive"]]
+    for path in mounted_locations(1):
+        if path != "/":
+            rows.append([path, path, "drive"])
+    for path in mounted_locations(2):
+        if path != "/":
+            rows.append([path, path, "network"])
+    return rows
 
 def location_presets() -> list[str]:
     """Offer home, the filesystem root, and live mounts before their parent directories."""

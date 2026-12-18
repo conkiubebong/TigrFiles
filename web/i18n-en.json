@@ -623,5 +623,17 @@
   "Thùng rác chứa thông tin không hợp lệ.": "The Recycle Bin contains invalid information.",
   "Mục Thùng rác không hợp lệ.": "Invalid Recycle Bin item.",
   "Không truy cập được thư mục gốc.": "The original folder is unavailable.",
-  "Windows chưa khôi phục được mục này.": "Windows could not restore the item."
+  "Windows chưa khôi phục được mục này.": "Windows could not restore the item.",
+  "Máy tính này": "This PC",
+  "Thư mục cá nhân": "Home folder",
+  "Màn hình nền": "Desktop",
+  "Tài liệu": "Documents",
+  "Tải xuống": "Downloads",
+  "Nhạc": "Music",
+  "Ảnh": "Pictures",
+  "Video": "Videos",
+  "Đối tượng 3D": "3D Objects",
+  "Hệ thống tệp": "File system",
+  "Mạng": "Network",
+  "Linux · Ảnh ext4": "Linux · ext4 images"
 }

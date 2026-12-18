@@ -131,6 +131,10 @@ Windows nhận tệp và thư mục kéo từ Explorer qua OLE. Debian nhận da
 
 Khi kéo trong cùng cửa sổ, thả để **di chuyển**, giữ **Ctrl** để **sao chép**, hoặc nhấn **Esc** để hủy. Nếu đích đã có tên trùng, dùng **Giữ cả hai** hoặc **Bỏ qua** trong hộp thoại thao tác. Các thao tác thành công dùng cùng lịch sử và điều kiện hoàn tác với lệnh sao chép hoặc di chuyển từ menu.
 
+### Máy tính này
+
+Bung **This PC** ở thanh bên để mở các thư mục chuẩn, ổ đĩa đã gắn và các điểm gắn thư mục mạng. Windows dùng đường dẫn thư mục do Shell cấu hình và hiển thị nhãn của ổ cố định khi có. Debian dùng cấu hình XDG và bảng điểm gắn ổ hiện hành. Nút **↻** đọc lại danh sách khi cắm ổ hoặc đổi điểm gắn. Mục **Network** mở trình chọn vị trí để nhập đường dẫn đã biết. Mục **Linux · ext4 images** mở trình duyệt ảnh phân vùng trên cả hai hệ điều hành.
+
 ### Xem PDF
 
 Chọn một PDF trong danh sách, lưới, kết quả tìm kiếm hoặc bên trong ZIP để xem ở khung bên phải. Dùng hai mũi tên cạnh số trang để chuyển trang. Nhấn **+**, **−** hoặc dùng **Ctrl+cuộn** để đổi mức phóng đến 300%. Kéo trang để xem phần ngoài khung. Chọn **Vừa trang** để trở về mức vừa khung. Lưới và kết quả tìm kiếm dùng trang đầu làm ảnh thu nhỏ. Tệp có mật khẩu hiện thông báo khóa và có thể mở qua ứng dụng đọc PDF của hệ điều hành.
@@ -198,7 +202,7 @@ Bộ phát sử dụng libmpv nạp khi cần. Trên Debian 13, cài gói `libmp
 
 ```powershell
 pwsh -File ./build.ps1
-Get-Content out/dist/SHA256SUMS-0.58.0
+Get-Content out/dist/SHA256SUMS-0.59.0
 ```
 
 Nếu checkout module nằm ở vị trí khác, truyền `-ModuleRoot` và `-HttpRepo`. Script kiểm SHA-256 của nguồn libwebp trước khi biên dịch bộ giải mã CPU đi kèm. Hai gói portable chứa bộ giải mã, tài sản giao diện, font DejaVu và thông báo giấy phép. Mỗi gói ghi phiên bản compiler, commit, target và thời điểm build trong `build.json`.

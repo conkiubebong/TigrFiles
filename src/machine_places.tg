@@ -1,0 +1,68 @@
+"""Cache filesystem-backed desktop locations between sidebar visits."""
+
+import browser_host as host
+import mem
+from clipboard_data import read_packet
+
+PERSONAL_PLACES = ["Màn hình nền", "Tài liệu", "Tải xuống", "Nhạc", "Ảnh", "Video", "Đối tượng 3D"]
+DEFAULT_XDG = ["Desktop", "Documents", "Downloads", "Music", "Pictures", "Videos"]
+
+class MachinePlace:
+    """An absolute filesystem location and its presentation role."""
+
+    path: str
+    name: str
+    kind: str
+
+    def __init__(self, path: str, name: str, kind: str) -> None:
+        self.path = path
+        self.name = name
+        self.kind = kind
+
+class MachinePlaces:
+    """Load once on expansion and refresh on demand."""
+
+    opened: bool
+    ready: bool
+    scroll: int
+    locations: list[MachinePlace]
+    shares: list[MachinePlace]
+
+    def __init__(self) -> None:
+        self.opened = False
+        self.ready = False
+        self.scroll = 0
+        self.locations = []
+        self.shares = []
+
+    def refresh(self) -> None:
+        """Read the known folders and current drives or mount table once."""
+        home: str = host.environment_value("USERPROFILE" if host.IS_WINDOWS else "HOME")
+        locations: list[MachinePlace] = [MachinePlace(home, "Thư mục cá nhân", "folder")] if home != "" else []
+        shares: list[MachinePlace] = []
+        capacity: int = 32768
+        block: int = mem.alloc(capacity)
+        try:
+            if block != 0:
+                for folder in range(len(PERSONAL_PLACES) if host.IS_WINDOWS else len(DEFAULT_XDG)):
+                    size: int = host.machine_folder(folder, block, capacity)
+                    path: str = read_packet(block, size) if 0 < size and size < capacity else ""
+                    if not host.IS_WINDOWS:
+                        if path == "" and home != "":
+                            path = host.path_join(home, DEFAULT_XDG[folder])
+                        if path == home or (path != "" and not host.is_dir(path)):
+                            continue
+                    if path != "":
+                        locations.append(MachinePlace(path, PERSONAL_PLACES[folder], "folder"))
+        finally:
+            if block != 0:
+                mem.free(block)
+        for item in host.machine_drive_labels():
+            place: MachinePlace = MachinePlace(item[0], item[1] if item[1] != "" else "Hệ thống tệp", item[2])
+            if place.kind == "network":
+                shares.append(place)
+            else:
+                locations.append(place)
+        self.locations = locations
+        self.shares = shares
+        self.ready = True
