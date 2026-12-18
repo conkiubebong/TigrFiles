@@ -3,6 +3,8 @@
 import browser_host as host
 import mem
 from clipboard_data import read_packet
+from browser_core import BrowserEntry
+from folder_worker import FolderJob
 
 PERSONAL_PLACES = ["Màn hình nền", "Tài liệu", "Tải xuống", "Nhạc", "Ảnh", "Video", "Đối tượng 3D"]
 DEFAULT_XDG = ["Desktop", "Documents", "Downloads", "Music", "Pictures", "Videos"]
@@ -19,6 +21,155 @@ class MachinePlace:
         self.name = name
         self.kind = kind
 
+class MachineTreeRow:
+    """One outline row with its system root and relative route."""
+
+    place: MachinePlace
+    root: str
+    relative: str
+    key: str
+    level: int
+
+    def __init__(self, place: MachinePlace, root: str, relative: str, key: str, level: int) -> None:
+        self.place = place
+        self.root = root
+        self.relative = relative
+        self.key = key
+        self.level = level
+
+class MachineBranch:
+    """Cache one directory's pages and the stamp that produced them."""
+
+    entries: list[BrowserEntry]
+    stamp: str
+    cursor: str
+    open: bool
+    failed: bool
+    request: int
+    next_page: bool
+
+    def __init__(self) -> None:
+        self.entries = []
+        self.stamp = ""
+        self.cursor = ""
+        self.open = False
+        self.failed = False
+        self.request = 0
+        self.next_page = False
+
+class MachineTree:
+    """Render from cached rows and read one expanded branch at a time."""
+
+    branches: dict[str, MachineBranch]
+    rows: list[MachineTreeRow]
+    job: FolderJob
+    dirty: bool
+    hidden: bool
+    sequence: int
+
+    def __init__(self) -> None:
+        self.branches = {}
+        self.rows = []
+        self.job = FolderJob()
+        self.dirty = True
+        self.hidden = False
+        self.sequence = 0
+
+    def schedule(self, branch: MachineBranch, more: bool = False) -> None:
+        """Supersede any previous request for this branch."""
+        self.sequence += 1
+        branch.request = self.sequence
+        branch.next_page = more
+        branch.failed = False
+        self.dirty = True
+
+    def toggle(self, path: str) -> None:
+        """Retain pages while collapsed and validate the stamp on re-open."""
+        if path not in self.branches:
+            self.branches[path] = MachineBranch()
+        branch: MachineBranch = self.branches[path]
+        branch.open = not branch.open
+        if branch.open:
+            self.schedule(branch)
+        else:
+            branch.request = 0
+            self.dirty = True
+
+    def refresh(self, force: bool = False) -> None:
+        """Validate open branches and invalidate closed caches on an explicit reload."""
+        for path in self.branches:
+            branch: MachineBranch = self.branches[path]
+            if force:
+                branch.stamp = ""
+            if branch.open:
+                self.schedule(branch)
+        self.dirty = True
+
+    def append_place(self, row: MachineTreeRow) -> None:
+        """Flatten expanded branches while retaining their depth and stable IDs."""
+        self.rows.append(row)
+        path: str = row.place.path
+        if path not in self.branches or not self.branches[path].open:
+            return
+        branch: MachineBranch = self.branches[path]
+        if branch.failed:
+            self.append_message(row, "retry", "Thử lại")
+            return
+        before: int = len(self.rows)
+        for entry in branch.entries:
+            if self.hidden or not entry.hidden:
+                relative: str = entry.name if row.relative == "" else row.relative + "/" + entry.name
+                child: MachinePlace = MachinePlace(host.path_join(path, entry.name), entry.name, "folder")
+                self.append_place(MachineTreeRow(child, row.root, relative, row.key + "/" + entry.name, row.level + 1))
+        if branch.request != 0 and (before == len(self.rows) or branch.next_page):
+            self.append_message(row, "status", "Đang đọc thư mục…")
+        elif branch.cursor != "" and branch.request == 0:
+            self.append_message(row, "more", "Tải thêm")
+        elif before == len(self.rows):
+            self.append_message(row, "status", "Không có thư mục con.")
+
+    def append_message(self, row: MachineTreeRow, kind: str, name: str) -> None:
+        self.rows.append(MachineTreeRow(MachinePlace(row.place.path, name, kind), row.root, row.relative, row.key + "#" + kind, row.level + 1))
+
+    def rebuild(self, locations: list[MachinePlace], shares: list[MachinePlace]) -> None:
+        self.rows = []
+        for place in locations:
+            self.append_place(MachineTreeRow(place, place.path, "", place.name + chr(0) + place.path, 0))
+        self.rows.append(MachineTreeRow(MachinePlace("", "Mạng", "network-header"), "", "", "network", 0))
+        for share in shares:
+            self.append_place(MachineTreeRow(share, share.path, "", share.name + chr(0) + share.path, 0))
+        self.rows.append(MachineTreeRow(MachinePlace("", "Linux · Ảnh ext4", "ext4"), "", "", "ext4", 0))
+        self.dirty = False
+
+    def poll(self, locations: list[MachinePlace], shares: list[MachinePlace], show_hidden: bool) -> None:
+        """Refresh the visible outline and advance a single nonblocking read."""
+        if self.hidden != show_hidden:
+            self.hidden = show_hidden
+            self.dirty = True
+        if self.dirty:
+            self.rebuild(locations, shares)
+        for row in self.rows:
+            if row.place.kind not in ["folder", "drive", "network"] or row.place.path not in self.branches:
+                continue
+            branch: MachineBranch = self.branches[row.place.path]
+            if not branch.open or branch.request == 0:
+                continue
+            cursor: str = branch.cursor if branch.next_page else ""
+            if self.job.poll(str(branch.request), row.root, row.relative, "tree", branch.stamp, cursor):
+                listing = self.job.listing
+                branch.request = 0
+                branch.failed = self.job.failed or (listing.changed and not branch.next_page)
+                if listing.changed and branch.next_page:
+                    branch.stamp = ""
+                    self.schedule(branch)
+                elif not branch.failed and not listing.unchanged:
+                    branch.entries = branch.entries + listing.entries if branch.next_page else listing.entries
+                    branch.stamp = listing.stamp
+                    branch.cursor = listing.cursor
+                self.rebuild(locations, shares)
+            return
+        self.job.poll("", "", "", "tree")
+
 class MachinePlaces:
     """Load once on expansion and refresh on demand."""
 
@@ -27,6 +178,7 @@ class MachinePlaces:
     scroll: int
     locations: list[MachinePlace]
     shares: list[MachinePlace]
+    tree: MachineTree
 
     def __init__(self) -> None:
         self.opened = False
@@ -34,6 +186,7 @@ class MachinePlaces:
         self.scroll = 0
         self.locations = []
         self.shares = []
+        self.tree = MachineTree()
 
     def refresh(self) -> None:
         """Read the known folders and current drives or mount table once."""

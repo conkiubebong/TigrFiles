@@ -12,6 +12,7 @@ SHORTCUT_LIMIT = 7
 FOLDER_REPLY_LIMIT = 8200000
 DESKTOP_ROW_LIMIT = 32000
 SIZE_ENTRY_LIMIT = 25000
+TREE_PAGE = 160
 
 class FolderTotal:
     """Sum regular entries on a single mount under a bounded work budget."""
@@ -73,8 +74,11 @@ def run_folder_worker(root: str, path: str, mode: str, member: str, cursor: str)
             counter: FolderTotal = FolderTotal(directory)
             listing.entries.append(BrowserEntry("size", "folder", counter.walk(directory, 0), 0))
         else:
-            absolute: str = resolve(root, path)
+            absolute: str = resolve(host.real_path(root) if mode == "tree" else root, path)
             stamp = folder_stamp(absolute)
+            if mode == "tree" and cursor == "" and member == stamp:
+                print("unchanged")
+                return
             start: int = 0
             if cursor != "":
                 fields: list[str] = cursor.split("/")
@@ -84,7 +88,12 @@ def run_folder_worker(root: str, path: str, mode: str, member: str, cursor: str)
                 start = int(fields[1])
                 if start <= 0:
                     raise ValueError("Invalid listing cursor")
-            listing = archive_entries(absolute, member, DESKTOP_ROW_LIMIT, start) if mode == "archive" else list_entries(absolute, DESKTOP_ROW_LIMIT, start)
+            if mode == "archive":
+                listing = archive_entries(absolute, member, DESKTOP_ROW_LIMIT, start)
+            elif mode == "tree":
+                listing = list_entries(absolute, TREE_PAGE, start, True)
+            else:
+                listing = list_entries(absolute, DESKTOP_ROW_LIMIT, start)
             if folder_stamp(absolute) != stamp:
                 print("changed")
                 return
@@ -104,7 +113,9 @@ def run_folder_worker(root: str, path: str, mode: str, member: str, cursor: str)
             break
         rows.append(line)
         next_index = entry.next_index
-    if limited and stamp != "" and next_index > 0:
+    if mode == "tree":
+        print("tree|" + stamp + ("|" + stamp + "/" + str(next_index) if limited and next_index > 0 else ""))
+    elif limited and stamp != "" and next_index > 0:
         print("limited|" + stamp + "/" + str(next_index))
     else:
         print("limited" if limited else "complete")
@@ -123,10 +134,19 @@ def folder_reply(result: ProcResult) -> BrowserListing:
     if lines[0] == "changed" and len(lines) == 2:
         listing.changed = True
         return listing
-    if header[0] not in ["complete", "limited"] or len(header) > 2 or (len(header) == 2 and header[0] != "limited"):
+    if lines[0] == "unchanged" and len(lines) == 2:
+        listing.unchanged = True
+        return listing
+    if header[0] == "tree" and len(header) in [2, 3] and len(lines) <= TREE_PAGE + 2:
+        listing.stamp = header[1]
+        if len(header) == 3:
+            listing.cursor = header[2]
+            listing.truncated = True
+    elif header[0] not in ["complete", "limited"] or len(header) > 2 or (len(header) == 2 and header[0] != "limited"):
         raise ValueError("Invalid folder reply")
-    listing.truncated = header[0] == "limited"
-    if len(header) == 2:
+    elif header[0] == "limited":
+        listing.truncated = True
+    if header[0] == "limited" and len(header) == 2:
         listing.cursor = header[1]
     for index in range(1, len(lines) - 1):
         fields: list[str] = lines[index].split("|")
@@ -192,7 +212,7 @@ class FolderJob:
             if cursor != "":
                 command.args.append(cursor)
             command.timeout_ms = 30000
-            command.max_output = 32768 if mode == "shortcuts" or mode == "size" else FOLDER_REPLY_LIMIT
+            command.max_output = 360000 if mode == "tree" else 32768 if mode == "shortcuts" or mode == "size" else FOLDER_REPLY_LIMIT
             self.child = proc_spawn(command)
             self.key = key
             self.running = True

@@ -83,12 +83,16 @@ class BrowserListing:
     truncated: bool
     cursor: str
     changed: bool
+    stamp: str
+    unchanged: bool
 
     def __init__(self) -> None:
         self.entries = []
         self.truncated = False
         self.cursor = ""
         self.changed = False
+        self.stamp = ""
+        self.unchanged = False
 
     def json(self) -> str:
         """Serialize this listing to the local Web API."""
@@ -108,17 +112,19 @@ def describe_entry(path: str, name: str) -> BrowserEntry:
         return BrowserEntry(name, kind, info.size, info.mtime_sec, host.hidden_entry(path, name))
     raise ValueError("Links and special files cannot be opened")
 
-def list_entries(path: str, limit: int = ROW_LIMIT, start: int = 0) -> BrowserListing:
+def list_entries(path: str, limit: int = ROW_LIMIT, start: int = 0, folders_only: bool = False) -> BrowserListing:
     """List one folder level without following directory links."""
     if not host.is_dir(path):
         raise ValueError("Select a folder")
     result: BrowserListing = BrowserListing()
     entries = host.read_dir(path)
     for index in range(start, len(entries)):
+        item = entries[index]
+        if folders_only and (item.kind != host.FILE_DIR or "\\" in item.name or ":" in item.name):
+            continue
         if len(result.entries) >= limit:
             result.truncated = True
             break
-        item = entries[index]
         entry_path: str = host.path_join(path, item.name)
         if item.kind in [host.FILE_DIR, host.FILE_REGULAR]:
             try:

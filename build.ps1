@@ -19,7 +19,7 @@ try {
     $toolchain = (& $compiler --version | Select-Object -First 1).Trim()
     if ($toolchain -ne $requested.toolchain) { throw "Cần $($requested.toolchain). Đang dùng $toolchain" }
 
-    $version = "0.59.0"
+    $version = "0.60.0"
     $output = (New-Item -ItemType Directory -Path out/dist -Force).FullName
     $stageRoot = (New-Item -ItemType Directory -Path "out/stage/$version" -Force).FullName
     $cache = (New-Item -ItemType Directory -Path out/sources -Force).FullName
@@ -186,10 +186,21 @@ try {
             $shim = Get-Content -Raw -LiteralPath (Join-Path $shimDirectory "daomaiui_x11.c")
             $wheelEvent = "count = record_event(events, capacity, count, DM_X11_WHEEL, 0, dy, 0, 0);"
             $nextEvent = "XNextEvent(state->display, &event);"
-            if (-not $shim.Contains($wheelEvent) -or -not $shim.Contains($nextEvent)) { throw "Review the DaoMaiUI X11 event integration for the new pin." }
+            $buttonEvent = "count = record_event(events, capacity, count, kind, button,"
+            if (-not $shim.Contains($wheelEvent) -or -not $shim.Contains($nextEvent) -or -not $shim.Contains($buttonEvent)) { throw "Review the DaoMaiUI X11 event integration for the new pin." }
             $fixedEvent = "if (event.type == ButtonPress) count = record_event(events, capacity, count, DM_X11_WHEEL, 0, dy, event.xbutton.state, 0);"
             $dropEvent = $nextEvent + [Environment]::NewLine + "        if (tigr_x11_drop_event(state->display, &event)) continue;"
-            $shim.Replace($wheelEvent, $fixedEvent).Replace($nextEvent, $dropEvent) |
+            # A key record with no keysym updates DaoMaiUI's modifier state without issuing a keystroke.
+            $modifiedButton = @"
+if (capacity > 1 && count + 1 == capacity) {
+                        XPutBackEvent(state->display, &event);
+                        return count;
+                    }
+                    if (capacity > 1)
+                        count = record_event(events, capacity, count, DM_X11_KEY_DOWN, NoSymbol, event.xbutton.state, 0, 0);
+                    $buttonEvent
+"@
+            $shim.Replace($wheelEvent, $fixedEvent).Replace($nextEvent, $dropEvent).Replace($buttonEvent, $modifiedButton) |
                 Set-Content -LiteralPath (Join-Path $linuxOverlay "daomaiui_x11.c") -Encoding utf8 -NoNewline
             cc -std=c11 -O2 -fPIC -shared -I $linuxOverlay -I $shimDirectory native/shell/hotkey_x11.c native/shell/drop_x11.c -lX11 -o "$stage/libdaomaiui_x11.so"
             cc -std=c11 -O2 -fPIC -shared -I $mpvInclude native/video/mpv_bridge.c -ldl -o "$stage/libtigr_video.so"

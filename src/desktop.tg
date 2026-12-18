@@ -69,7 +69,7 @@ def main() -> None:
     if len(args) >= 5 and args[0] == "--search-index-query":
         query_search_index([host.real_path(args[1])] + args[5:], host.real_path(args[2]), args[3], args[4])
         return
-    if len(args) in [5, 6] and args[0] == "--folder-worker" and args[3] in ["listing", "shortcuts", "archive", "size"]:
+    if len(args) in [5, 6] and args[0] == "--folder-worker" and args[3] in ["listing", "shortcuts", "archive", "size", "tree"]:
         run_folder_worker(args[1], args[2], args[3], args[4], args[5] if len(args) == 6 else "")
         return
     if len(args) in [5, 6, 7] and args[0] == "--preview-worker":
@@ -371,6 +371,7 @@ def main() -> None:
             break
     app.search.close()
     app.close_folder_workers()
+    app.machine_places.tree.job.close()
     app.launcher_apps.close()
     app.shell.stop()
     app.media.close()
