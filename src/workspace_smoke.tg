@@ -57,6 +57,8 @@ class WorkspaceSmoke:
     extra_root: str
     first_root: str
     trash: bool
+    mount_preset: str
+    mount_root: str
 
     def __init__(self, prefix: str) -> None:
         self.prefix = prefix
@@ -81,6 +83,8 @@ class WorkspaceSmoke:
         self.extra_root = ""
         self.first_root = ""
         self.trash = False
+        self.mount_preset = ""
+        self.mount_root = ""
         self.drag_x = 0
         self.drag_y = 0
         self.anchor_x = -1
@@ -114,6 +118,12 @@ class WorkspaceSmoke:
         ]
         if host.IS_WINDOWS:
             self.steps = self.steps[0:13]
+
+    def check_mount(self, preset: str) -> None:
+        """Open a mounted volume using the refreshed system shortcuts."""
+        self.mount_preset = preset
+        self.mount_root = host.real_path(preset)
+        self.steps = ["Vị trí trên máy", "Cập nhật ổ đĩa", "@mount-discovered"]
 
     def shortcut(self, input: UiInput, key: int, mods: int) -> None:
         """Feed a platform-independent key chord to DaoMaiUI."""
@@ -160,7 +170,17 @@ class WorkspaceSmoke:
         pane: DesktopPane = app.tabs[app.active]
         if action.startswith("@"):
             ready: bool = False
-            if action == "@trash-confirm":
+            if action == "@mount-discovered":
+                for i in range(len(app.location_presets)):
+                    if app.location_presets[i] == self.mount_preset:
+                        for page in range(i // 3):
+                            self.steps.append("Sau")
+                        self.steps += ["Dùng " + self.mount_preset, "Mở vị trí", "@mount-opened"]
+                        ready = True
+                        break
+            elif action == "@mount-opened":
+                ready = app.root == self.mount_root and len(locate(ui, "Kiểm tra ổ.txt", app.side_width + 12, 204)) == 2
+            elif action == "@trash-confirm":
                 ready = ui.modal_is_open("Tác vụ tệp") and host.is_file(host.path_join(app.root, "Ghi chú bỏ.txt"))
             elif action == "@trash-cancelled":
                 ready = not ui.modal_is_open("Tác vụ tệp") and len(app.history.entries) == 0
@@ -354,6 +374,12 @@ class WorkspaceSmoke:
                 return False
             assert len(locate(ui, "Khôi phục trong Thùng rác…")) == 2
             print("DaoMaiUI Trash confirmation, cancellation, multi-select and history passed")
+            return True
+        if self.mount_preset != "":
+            if self.stage < len(self.steps):
+                return False
+            host.write_text(self.prefix + ".json", dui_debug_snapshot(ui))
+            print("DaoMaiUI refreshed and opened a mounted volume from system shortcuts")
             return True
         if self.extra_root != "":
             if self.stage == 7 or self.stage == 11:

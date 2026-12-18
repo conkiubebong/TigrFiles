@@ -842,11 +842,15 @@ class DesktopView:
         """Open the location manager with fresh shortcuts from the host."""
         self.location_input = ""
         self.location_error = ""
+        self.refresh_locations()
+        ui.open_modal(LOCATIONS)
+
+    def refresh_locations(self) -> None:
+        """Pick up mount and drive changes without resetting the typed path."""
         self.location_page = 0
         self.location_presets = host.location_presets()
         if self.previous_root != "" and self.previous_root not in self.location_presets:
             self.location_presets = [self.previous_root] + self.location_presets
-        ui.open_modal(LOCATIONS)
 
     def location_path(self, path: str) -> str:
         """Resolve a user-selected existing folder as a potential workspace."""
@@ -929,12 +933,15 @@ class DesktopView:
             self.update_search_scope()
         ui.separator()
         ui.label("Lối tắt hệ thống")
+        if ui.button("Cập nhật ổ đĩa"):
+            self.refresh_locations()
         first: int = self.location_page * 3
         for i in range(first, min(first + 3, len(self.location_presets))):
             ui.push_id_int(SEARCH_PLACES + i)
             ui.begin_row()
             if ui.button("Dùng"):
                 self.location_input = self.location_presets[i]
+            ui.inspect_label(ui.last.id, "Dùng " + self.location_presets[i])
             ui.label_fit(self.location_presets[i], 0)
             ui.end_row()
             ui.pop_id()

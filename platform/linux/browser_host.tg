@@ -1,6 +1,7 @@
 from tigrfs_linux import *
 from tigrfs_linux import _cstr, _from_c
 from rand.rand_os_linux import os_random_bytes
+from tigr_http._bytes import decode_all, utf8_valid
 
 def module_path() -> str:
     """Resolve the running executable on Linux."""
@@ -21,16 +22,50 @@ def user_state_dir() -> str:
     home: str = environment_value("HOME")
     return path_join(home, ".local/state") if home.startswith("/") else ""
 
+def mounted_locations() -> list[str]:
+    """List mounted storage paths visible to this process without opening them."""
+    result: list[str] = []
+    seen: dict[str, bool] = {}
+    try:
+        data: list[int] = read_range("/proc/self/mountinfo", 0, 1048576)
+        start: int = 0
+        for i in range(len(data)):
+            if data[i] != 10:
+                continue
+            if utf8_valid(data, start, i):
+                line: str = decode_all(data[start:i])
+                split: int = line.find(" - ")
+                if split >= 0:
+                    fields: list[str] = line[0:split].split(" ")
+                    filesystem: list[str] = line[split + 3:].split(" ")
+                    if len(fields) >= 6 and len(filesystem) >= 3:
+                        path: str = fields[4].replace("\\040", " ").replace("\\011", "\t").replace("\\012", "\n").replace("\\134", "\\")
+                        removable: bool = path.startswith("/media/") or path.startswith("/mnt/") or path.startswith("/run/media/")
+                        if path.startswith("/") and path not in seen and filesystem[0] != "autofs" and (filesystem[1].startswith("/dev/") or removable):
+                            seen[path] = True
+                            result.append(path)
+            start = i + 1
+    except Exception:
+        pass
+    return result
+
 def location_presets() -> list[str]:
-    """Offer home, the filesystem root and common mount directories."""
+    """Offer home, the filesystem root, and live mounts before their parent directories."""
     home: str = environment_value("HOME")
     user: str = environment_value("USER")
     locations: list[str] = []
     if home.startswith("/"):
         locations.append(home)
-    locations.append("/")
-    locations.append("/media")
-    locations.append("/mnt")
+    if "/" not in locations:
+        locations.append("/")
+    for path in mounted_locations():
+        if path not in locations:
+            locations.append(path)
+    for path in ["/media", "/mnt"]:
+        if path not in locations:
+            locations.append(path)
     if user != "" and "/" not in user and user not in [".", ".."]:
-        locations.append("/run/media/" + user)
+        mount_parent: str = "/run/media/" + user
+        if mount_parent not in locations:
+            locations.append(mount_parent)
     return locations
