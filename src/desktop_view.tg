@@ -528,6 +528,28 @@ class DesktopView:
         description: str = paths[0] if len(paths) == 1 else str(len(paths)) + " mục"
         self.files.notice = ("Đã cắt " if cut else "Đã sao chép ") + description
 
+    def copy_path_text(self, root: str, paths: list[str]) -> None:
+        """Publish absolute Unicode paths as text in one clipboard operation."""
+        if not self.clipboard_native or len(paths) == 0:
+            return
+        if len(paths) > CLIP_ITEMS:
+            self.files.notice = "Clipboard hỗ trợ tối đa " + str(CLIP_ITEMS) + " mục."
+            return
+        try:
+            absolute: list[str] = []
+            for item in paths:
+                absolute.append(resolve(root, item))
+            separator: str = "\r\n" if host.IS_WINDOWS else "\n"
+            if not self.clipboard.publish_text(separator.join(absolute)):
+                raise ValueError("Không thể sao chép đường dẫn vào clipboard.")
+            self.clipboard_offer = []
+            self.clipboard_paths = []
+            self.clipboard_mode = ""
+            self.clipboard_pasting = 0
+            self.files.notice = "Đã sao chép đường dẫn." if len(absolute) == 1 else "Đã sao chép " + str(len(absolute)) + " đường dẫn."
+        except Exception as error:
+            self.files.notice = str(error)
+
     def paste_selection(self, ui: Ui, pane: DesktopPane) -> None:
         """Request the desktop's current file list, then reuse the transfer queue."""
         if self.files.running or self.files.continuing or self.clipboard_pasting > 0:
@@ -635,6 +657,8 @@ class DesktopView:
                         target = self.splits[current.tab_id].pane
                     if key == ord("Z") and not self.files.running and not self.files.continuing:
                         self.undo_latest(ui)
+                    elif key == ord("C") and mods & DUI_MOD_SHIFT != 0:
+                        self.copy_path_text(self.root, target.chosen())
                     elif key == ord("C") or key == ord("X"):
                         self.copy_selection(target, key == ord("X"))
                     elif key == ord("V"):
@@ -1301,6 +1325,8 @@ class DesktopView:
                 clipboard_action = 2
             if ui.menu_item_enabled("Dán    Ctrl+V", (self.clipboard_native or len(self.clipboard_paths) > 0) and not self.files.running):
                 clipboard_action = 3
+            if ui.menu_item_enabled("Sao chép đường dẫn    Ctrl+Shift+C", any_item and self.clipboard_native):
+                clipboard_action = 4
             ui.menu_separator()
             if ui.menu_item_enabled("Sao chép đến…", any_item and not self.files.running):
                 verb = "copy"
@@ -1327,6 +1353,8 @@ class DesktopView:
                 self.copy_selection(pane, clipboard_action == 2)
             elif clipboard_action == 3:
                 self.paste_selection(ui, pane)
+            elif clipboard_action == 4:
+                self.copy_path_text(self.root, pane.chosen())
             elif verb == "trash":
                 self.confirm_trash(ui, pane)
             elif verb != "":
@@ -1930,6 +1958,8 @@ class DesktopView:
                     preference = "pin"
                 elif pressed == ord("H") and mods == DUI_MOD_CTRL:
                     preference = "hide"
+                elif pressed == ord("C") and mods == (DUI_MOD_CTRL | DUI_MOD_SHIFT):
+                    request = 3
         for i in range(first, min(count, first + shown)):
             item: LauncherEntry = self.launcher_rows[i]
             identity: str = item.key
@@ -1970,6 +2000,11 @@ class DesktopView:
         if ui.button("Hiện trong thư mục"):
             request = 2
         ui.end_disabled()
+        may_copy: bool = count > 0 and not target.is_app() and not self.launcher_hidden and self.clipboard_native
+        ui.begin_disabled(not may_copy)
+        if ui.button("Sao chép đường dẫn"):
+            request = 3
+        ui.end_disabled()
         cancelled: bool = ui.button("Đóng") or ui.raw_key_downs(DUI_KEY_ESCAPE) > 0
         ui.end_row()
         ui.begin_row()
@@ -1995,6 +2030,8 @@ class DesktopView:
                 preference = "pin"
             if ui.menu_item(hide_action + "    Ctrl+H"):
                 preference = "hide"
+            if ui.menu_item_enabled("Sao chép đường dẫn    Ctrl+Shift+C", may_copy):
+                request = 3
             ui.end_popup()
         if not cancelled and count > 0 and preference != "":
             if not self.launcher_prefs.change(target, preference):
@@ -2002,7 +2039,12 @@ class DesktopView:
             request = 0
         activated: bool = False
         if not cancelled and count > 0 and request != 0 and not self.launcher_hidden:
-            if not target.is_app():
+            if request == 3:
+                if may_copy:
+                    root: str = self.root if target.workspace() == "" else target.workspace()
+                    self.copy_path_text(root, [target.path()])
+                    self.launcher_error = self.files.notice
+            elif not target.is_app():
                 activated = self.activate_launcher_item(pane, target, request == 2)
             elif request == 1:
                 if self.shell.running:

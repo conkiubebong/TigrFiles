@@ -20,6 +20,10 @@ def tigr_clip_write(owner: int, packet: int, length: i32, cut: i32, guard: i32, 
 def tigr_clip_read(owner: int, packet: int, length: i32, cut: int) -> i32:
     pass
 
+@extern("C", dll="tigr_shell.dll")
+def tigr_clip_write_text(handle: int, packet: int, length: i32) -> i32:
+    pass
+
 def clipboard_worker() -> None:
     """Read delayed-rendered Windows formats outside the native frame loop."""
     buffer: int = mem.alloc(CLIP_BYTES + 8)
@@ -87,6 +91,21 @@ class NativeClipboard:
         mem.free(packet[0])
         self.ticket = int(tigr_clip_sequence()) if result != i32(0) else -1
         return result != i32(0)
+
+    def publish_text(self, text: str) -> bool:
+        """Put UTF-8 text on the desktop clipboard without offering file-transfer formats."""
+        if self.handle == 0:
+            return False
+        packet: list[int] = native_packet(utf8(text))
+        if packet[0] == 0:
+            return False
+        try:
+            written: bool = tigr_clip_write_text(self.handle, packet[0], i32(packet[1])) != i32(0)
+            if written:
+                self.ticket = -1
+            return written
+        finally:
+            mem.free(packet[0])
 
     def request(self) -> bool:
         """Start a bounded read of the current desktop's file clipboard."""

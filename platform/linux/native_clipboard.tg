@@ -28,6 +28,10 @@ def tigr_clip_request(handle: int) -> i32:
 def tigr_clip_poll(handle: int, packet: int, capacity: i32, cut: int) -> i32:
     pass
 
+@extern("C", dll="libtigr_shell.so")
+def tigr_clip_write_text(handle: int, packet: int, length: i32) -> i32:
+    pass
+
 def clipboard_worker() -> None:
     """X11 services selections through its display connection."""
     print("error")
@@ -75,6 +79,19 @@ class NativeClipboard:
             return False
         try:
             return tigr_clip_write(self.handle, packet[0], i32(packet[1]), i32(int(cut)), i32(int(guard)), u32(0)) != i32(0)
+        finally:
+            mem.free(packet[0])
+
+    def publish_text(self, text: str) -> bool:
+        """Put UTF-8 text on the desktop clipboard without offering file-transfer formats."""
+        if self.handle == 0:
+            return False
+        packet: list[int] = native_packet(utf8(text))
+        if packet[0] == 0:
+            return False
+        try:
+            written: bool = tigr_clip_write_text(self.handle, packet[0], i32(packet[1])) != i32(0)
+            return written
         finally:
             mem.free(packet[0])
 

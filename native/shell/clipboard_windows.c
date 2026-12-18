@@ -67,6 +67,27 @@ done:
     return published;
 }
 
+/* CF_UNICODETEXT is eagerly available even after the app exits. */
+EXPORT int tigr_clip_write_text(HWND owner, const char *text, int length) {
+    if (!owner || !text || length <= 0 || length > PACKET_LIMIT || memchr(text, 0, (size_t)length))
+        return 0;
+    int units = MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, text, length, NULL, 0);
+    if (units <= 0) return 0;
+    HGLOBAL memory = GlobalAlloc(GMEM_MOVEABLE, ((size_t)units + 1) * sizeof(wchar_t));
+    if (!memory) return 0;
+    wchar_t *data = GlobalLock(memory);
+    int converted = data && MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, text, length, data, units) == units;
+    if (converted) data[units] = 0;
+    if (data) GlobalUnlock(memory);
+    int published = 0;
+    if (converted && OpenClipboard(owner)) {
+        published = EmptyClipboard() && SetClipboardData(CF_UNICODETEXT, memory) != NULL;
+        CloseClipboard();
+    }
+    if (!published) GlobalFree(memory);
+    return published;
+}
+
 EXPORT int tigr_clip_read(HWND owner, char *output, int capacity, int *cut) {
     if (!OpenClipboard(owner)) return -1;
     int used = 0;

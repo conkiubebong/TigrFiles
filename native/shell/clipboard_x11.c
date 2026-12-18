@@ -13,6 +13,8 @@ typedef struct {
     Window reader;
     Window source;
     Atom selection, property, targets, uris, gnome, kde;
+    Atom utf8, text_target, plain, plain_utf8;
+    int offer_is_text;
     Atom pending;
     unsigned char *offer;
     unsigned char result[LIMIT];
@@ -40,6 +42,10 @@ Clipboard *tigr_clip_open(void) {
     clip->gnome = XInternAtom(d, "x-special/gnome-copied-files", False);
     clip->uris = XInternAtom(d, "text/uri-list", False);
     clip->kde = XInternAtom(d, "application/x-kde-cutselection", False);
+    clip->utf8 = XInternAtom(d, "UTF8_STRING", False);
+    clip->text_target = XInternAtom(d, "TEXT", False);
+    clip->plain = XInternAtom(d, "text/plain", False);
+    clip->plain_utf8 = XInternAtom(d, "text/plain;charset=utf-8", False);
     clip->result_length = 0;
     clipboard_display = d;
     previous_handler = XSetErrorHandler(clipboard_error);
@@ -72,7 +78,7 @@ int tigr_clip_write(Clipboard *clip, const char *packet, int length, int cut, in
     Display *d = clip->display;
     if (guard) {
         XGrabServer(d);
-        if (XGetSelectionOwner(d, clip->selection) != clip->owner) {
+        if (clip->offer_is_text || XGetSelectionOwner(d, clip->selection) != clip->owner) {
             XUngrabServer(d);
             XFlush(d);
             free(offer);
@@ -83,10 +89,30 @@ int tigr_clip_write(Clipboard *clip, const char *packet, int length, int cut, in
     clip->offer = offer;
     clip->offer_length = length;
     clip->offered_cut = cut;
+    clip->offer_is_text = 0;
     XSetSelectionOwner(d, clip->selection, length ? clip->owner : None, CurrentTime);
     if (guard) XUngrabServer(d);
     XFlush(d);
     return XGetSelectionOwner(d, clip->selection) == (length ? clip->owner : None);
+}
+
+int tigr_clip_write_text(Clipboard *clip, const char *text, int length) {
+    if (!clip || !text || length <= 0 || length > LIMIT - 8 || memchr(text, 0, (size_t)length))
+        return 0;
+    unsigned char *offer = malloc((size_t)length);
+    if (!offer) return 0;
+    memcpy(offer, text, (size_t)length);
+    XSetSelectionOwner(clip->display, clip->selection, clip->owner, CurrentTime);
+    if (!tigr_clip_owned(clip)) {
+        free(offer);
+        return 0;
+    }
+    free(clip->offer);
+    clip->offer = offer;
+    clip->offer_length = length;
+    clip->offered_cut = 0;
+    clip->offer_is_text = 1;
+    return 1;
 }
 
 static void answer(Clipboard *clip, XSelectionRequestEvent *request) {
@@ -100,12 +126,20 @@ static void answer(Clipboard *clip, XSelectionRequestEvent *request) {
         Atom type = request->target;
         const unsigned char *data = clip->offer;
         int format = 8, count = clip->offer_length;
-        Atom supported[] = {clip->targets, clip->gnome, clip->uris, clip->kde};
+        Atom supported_files[] = {clip->targets, clip->gnome, clip->uris, clip->kde};
+        Atom supported_text[] = {clip->targets, clip->utf8, clip->text_target, clip->plain, clip->plain_utf8};
         unsigned char action = clip->offered_cut ? '1' : '0';
         unsigned char gnome_offer[LIMIT];
         const int prefix = clip->offered_cut ? 4 : 5;
-        if (type == clip->targets) { type = XA_ATOM; format = 32; data = (const unsigned char *)supported; count = 4; }
-        else if (type == clip->gnome) {
+        if (type == clip->targets) {
+            type = XA_ATOM;
+            format = 32;
+            data = (const unsigned char *)(clip->offer_is_text ? supported_text : supported_files);
+            count = clip->offer_is_text ? 5 : 4;
+        } else if (clip->offer_is_text) {
+            if (type == clip->text_target) type = clip->utf8;
+            else if (type != clip->utf8 && type != clip->plain && type != clip->plain_utf8) data = NULL;
+        } else if (type == clip->gnome) {
             /* The GNOME format separates the operation and each URI with LF. */
             count = 0;
             for (int i = 0; i < clip->offer_length + prefix; ++i)
