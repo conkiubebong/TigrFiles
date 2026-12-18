@@ -7,6 +7,7 @@ from preview_packet import MAX_PREVIEW_PACKET, PACKET_HEADER, PACKET_PDF, PACKET
 from preview_worker import native_preview_type
 from proc_command import ProcCommand, ProcResult
 from tigr_http._bytes import decode_all, utf8_valid
+from workspace_video import WorkspaceVideo
 
 THUMB_CACHE = 72
 WORKER_TIMEOUT_MS = 5000
@@ -107,6 +108,7 @@ class WorkspaceMedia:
     """One foreground preview and a bounded FIFO cache of visible thumbnails."""
 
     images: UiImages
+    video: WorkspaceVideo
     preview: MediaJob
     thumb: MediaJob
     preview_key: str
@@ -124,6 +126,7 @@ class WorkspaceMedia:
 
     def __init__(self) -> None:
         self.images = UiImages()
+        self.video = WorkspaceVideo(self.images)
         self.preview = MediaJob()
         self.thumb = MediaJob()
         self.preview_key = ""
@@ -207,6 +210,7 @@ class WorkspaceMedia:
 
     def finish(self, root: str) -> None:
         """Retire superseded work and start one visible thumbnail if idle."""
+        self.video.finish()
         if self.wanted_preview == "":
             self.preview.cancel()
         if self.thumb.running and self.thumb.key not in self.wanted_thumbs:
@@ -217,6 +221,7 @@ class WorkspaceMedia:
 
     def clear(self) -> None:
         """Invalidate media after modifying or reloading the filesystem."""
+        self.video.close()
         self.preview.cancel()
         self.thumb.cancel()
         self.preview_has_image = False
@@ -229,3 +234,9 @@ class WorkspaceMedia:
                 self.images.free(image)
         self.thumb_order = []
         self.thumb_ids = {}
+
+    def close(self) -> None:
+        """Release all media when changing workspaces or closing the window."""
+        self.video.close()
+        self.preview.stop()
+        self.thumb.stop()

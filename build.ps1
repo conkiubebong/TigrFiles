@@ -19,7 +19,7 @@ try {
     $toolchain = (& $compiler --version | Select-Object -First 1).Trim()
     if ($toolchain -ne $requested.toolchain) { throw "Cần $($requested.toolchain). Đang dùng $toolchain" }
 
-    $version = "0.19.0"
+    $version = "0.20.0"
     $output = (New-Item -ItemType Directory -Path out/dist -Force).FullName
     $stageRoot = (New-Item -ItemType Directory -Path "out/stage/$version" -Force).FullName
     $cache = (New-Item -ItemType Directory -Path out/sources -Force).FullName
@@ -50,6 +50,19 @@ try {
     }
     $digest = (Get-FileHash -LiteralPath $webpArchive -Algorithm SHA256).Hash.ToLowerInvariant()
     if ($digest -ne $webp.sha256) { throw "SHA-256 mismatch for $webpArchive" }
+    $mpv = $requested.native.mpvHeaders
+    $mpvInclude = (New-Item -ItemType Directory -Force (Join-Path $cache "libmpv-$($mpv.version)-headers")).FullName
+    New-Item -ItemType Directory -Force (Join-Path $mpvInclude "mpv") | Out-Null
+    foreach ($name in $mpv.sha256.Keys) {
+        $header = Join-Path $mpvInclude "mpv/$name"
+        if (-not (Test-Path -LiteralPath $header)) {
+            Invoke-WebRequest -Uri "$($mpv.baseUrl)/$name" -OutFile "$header.download"
+            Move-Item -LiteralPath "$header.download" -Destination $header
+        }
+        if ((Get-FileHash -LiteralPath $header -Algorithm SHA256).Hash.ToLowerInvariant() -ne $mpv.sha256[$name]) {
+            throw "SHA-256 mismatch for $header"
+        }
+    }
     foreach ($target in @("windows-x64", "linux-x64")) {
         $windows = $target -eq "windows-x64"
         $pdf = $requested.native.pdfium
@@ -108,6 +121,7 @@ try {
             Copy-Item -LiteralPath (Join-Path $pdfSource "bin/pdfium.dll") -Destination $stage -Force
             x86_64-w64-mingw32-gcc -std=c11 -O2 -s -shared -I "$pdfSource/include" native/pdf/pdf_bridge.c "$pdfSource/lib/pdfium.dll.lib" -o "$stage/tigr_pdf.dll"
             x86_64-w64-mingw32-gcc -std=c11 -O2 -s -shared native/shell/recycle_windows.c native/shell/clipboard_windows.c -luser32 -lole32 -lshell32 -luuid -o "$stage/tigr_shell.dll"
+            x86_64-w64-mingw32-gcc -std=c11 -O2 -s -shared -I $mpvInclude native/video/mpv_bridge.c -o "$stage/tigr_video.dll"
             $asset = Join-Path $output "tigr-files-$version-windows-x64.zip"
             Compress-Archive -LiteralPath $stage -DestinationPath $asset -Force
         } else {
@@ -116,6 +130,7 @@ try {
             $shimDirectory = Join-Path $sources["tigr_daomaiui"] "native/linux-x11"
             cc -std=c11 -O2 -fPIC -shared native/shell/gio_bridge.c native/shell/clipboard_x11.c -ldl -lX11 -o "$stage/libtigr_shell.so"
             cc -std=c11 -O2 -fPIC -shared -I $shimDirectory "$shimDirectory/daomaiui_x11.c" -lX11 -o "$stage/libdaomaiui_x11.so"
+            cc -std=c11 -O2 -fPIC -shared -I $mpvInclude native/video/mpv_bridge.c -ldl -o "$stage/libtigr_video.so"
             Copy-Item -LiteralPath platform/linux/tigr-files -Destination $stage
             chmod +x "$stage/tigr-files" "$stage/tigr-files-bin" "$stage/tigr-files-web"
             tar -C $stageRoot -czf "$output/tigr-files-$version-linux-x64.tar.gz" "tigr-files-$target"

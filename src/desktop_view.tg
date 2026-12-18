@@ -5,6 +5,7 @@ from daomaiui.inputs.line_edit import DinLineOpts, din_line_edit
 from daomaiui.text.labels import dui_font_handle, dui_text_width
 from daomaiui.text.layout import dui_text_ellipsis, dui_text_wrap
 from workspace_media import WorkspaceMedia
+from workspace_video import WorkspaceVideo, video_format, video_time
 from shell_actions import CHOOSE_APP, PROPERTIES, ShellActions
 from desktop_model import ColumnRows, DesktopPane, DesktopRow, parent_path, rebase_path
 from daomaiui.core.types import DUI_EV_KEY_DOWN, DUI_EV_STRIDE, DUI_KEY_DELETE, DUI_KEY_ENTER, DUI_KEY_ESCAPE, DUI_KEY_LEFT, DUI_KEY_RIGHT, DUI_KEY_TAB, DUI_CURSOR_RESIZE_H, DUI_CURSOR_COPY, DUI_CURSOR_MOVE, DUI_CURSOR_NOT_ALLOWED, DUI_MOD_ALT, DUI_MOD_CTRL, DUI_MOD_SHIFT
@@ -1761,6 +1762,35 @@ class DesktopView:
         draw_h: int = max(1, ih * scale // 1024)
         ui.paint_image(image, (x + (width - draw_w) // 2) * 256, (y + (height - draw_h) // 2) * 256, draw_w * 256, draw_h * 256, 4 * 256, 0xFFFFFFFF, 1)
 
+    def draw_video(self, ui: Ui, pane: DesktopPane, format: int, x: int, width: int, height: int) -> None:
+        """Keep playback controls and the video surface inside the preview card."""
+        video: WorkspaceVideo = self.media.video
+        video.watch(pane.preview_key())
+        video.poll()
+        active: bool = video.handle != 0
+        caption: str = "Phát lại" if video.state == 2 else ("Tạm dừng" if active and not video.paused else "Phát")
+        if action(ui, "video-play", caption, x + 24, 235, 82, 30, self.small, False, True, caption):
+            if active:
+                video.control(0)
+            else:
+                video.play(self.root, pane.preview_file, format)
+        if active:
+            audio: str = "Bật tiếng" if video.muted else "Tắt tiếng"
+            if action(ui, "video-mute", audio, x + 112, 235, width - 136, 30, self.small, False, True, audio):
+                video.control(1)
+            if action(ui, "video-back", "−10", x + 24, 271, 34, 27, self.small, False, video.duration > 0, "Lùi 10 giây"):
+                video.control(2)
+            if action(ui, "video-forward", "+10", x + 63, 271, 34, 27, self.small, False, video.duration > 0, "Tới 10 giây"):
+                video.control(3)
+        if video.image > 0:
+            time: str = video_time(video.position) + " / " + video_time(video.duration)
+            label(ui, x + 103, 274, width - 127, time, self.small, MUTED)
+            self.paint_media(ui, video.image, x + 23, 306, width - 46, max(1, height - 330))
+        elif video.error != "":
+            label(ui, x + 24, 272, width - 48, video.error, self.small, MUTED)
+        elif active:
+            label(ui, x + 24, 309, width - 48, "Đang tải video…", self.small, MUTED)
+
     def draw_preview(self, ui: Ui, pane: DesktopPane, x: int, width: int, height: int) -> None:
         """Show the selected member without opening another window."""
         rect(ui, x, 114, width, height - 114, 0, BG)
@@ -1772,7 +1802,7 @@ class DesktopView:
             rect(ui, x + 30, 194, 29, 28, 8, ACTIVE)
             file_icon(ui, x + 34, 197, "file")
             label(ui, x + 31, 234, width - 61, "Chọn một tệp", self.font, INK)
-            label(ui, x + 31, 262, width - 61, "Văn bản, ảnh, PDF và ZIP", self.small, MUTED)
+            label(ui, x + 31, 262, width - 61, "Văn bản, ảnh, video, PDF và ZIP", self.small, MUTED)
             return
         label(ui, x + 18, 181, width - 38, pane.preview_name, self.font, INK)
         label(ui, x + 19, 203, width - 39, pane.preview_path, self.small, MUTED)
@@ -1782,6 +1812,10 @@ class DesktopView:
         if pane.preview_file != "":
             document: str = pane.preview_key()
             selected: str = pane.preview_member if pane.preview_member != "" else pane.preview_file
+            format: int = video_format(selected)
+            if format >= 0 and pane.preview_member == "":
+                self.draw_video(ui, pane, format, x, width, height)
+                return
             pdf: bool = selected.lower().endswith(".pdf")
             if pdf and self.media.pdf_document == document and self.media.pdf_pages > 0:
                 pages: int = self.media.pdf_pages

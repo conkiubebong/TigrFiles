@@ -74,7 +74,8 @@ def main() -> None:
     smoke_trash: bool = len(args) == 4 and args[1] == "--smoke-trash"
     smoke_layout: bool = smoke_locations or smoke_trash or (len(args) == 3 and args[1] in ["--smoke-layout", "--smoke-choose-app"])
     smoke_pdf: bool = len(args) == 3 and args[1] == "--smoke-pdf"
-    smoke_media: bool = smoke_pdf or (len(args) == 3 and args[1] == "--smoke-media")
+    smoke_video: bool = len(args) == 3 and args[1] == "--smoke-video"
+    smoke_media: bool = smoke_pdf or smoke_video or (len(args) == 3 and args[1] == "--smoke-media")
     smoke_clipboard: bool = len(args) == 3 and args[1] == "--smoke-clipboard"
     smoke_archive: bool = len(args) == 3 and args[1] in ["--smoke-archive", "--smoke-archive-cancel"]
     smoke_drag: bool = len(args) == 3 and args[1] == "--smoke-drag"
@@ -104,6 +105,8 @@ def main() -> None:
     media_smoke: MediaSmoke = MediaSmoke(args[2] if smoke_media else "")
     if smoke_pdf:
         media_smoke.document()
+    if smoke_video:
+        media_smoke.video()
     clip_smoke: ClipboardSmoke = ClipboardSmoke(args[2] if smoke_clipboard else "")
     archive_smoke: ArchiveSmoke = ArchiveSmoke(args[2] if smoke_archive else "")
     if smoke_archive:
@@ -230,8 +233,7 @@ def main() -> None:
                                 break
                 app.search.close()
                 app.shell.stop()
-                app.media.preview.stop()
-                app.media.thumb.stop()
+                app.media.close()
                 app = next_app
                 session = next_session
             except Exception as error:
@@ -264,8 +266,7 @@ def main() -> None:
             break
     app.search.close()
     app.shell.stop()
-    app.media.preview.stop()
-    app.media.thumb.stop()
+    app.media.close()
     app.files.request_stop()
     app.files.request_archive_cancel()
     while app.files.running:

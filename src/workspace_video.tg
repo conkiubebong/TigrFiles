@@ -1,0 +1,162 @@
+"""Play a locally selected video in the CPU-rendered preview pane."""
+
+import browser_host as host
+import mem
+from browser_core import resolve
+from daomaiui.render.images import UiImages
+from tigr_http._bytes import utf8
+from video_native import tigr_video_close, tigr_video_control, tigr_video_open, tigr_video_poll
+
+VIDEO_WIDTH = 320
+VIDEO_HEIGHT = 180
+VIDEO_CAPACITY = VIDEO_WIDTH * VIDEO_HEIGHT * 4
+
+def video_format(path: str) -> int:
+    """Choose a native demuxer for a physical video file."""
+    suffix: str = host.path_ext(path).lower()
+    if suffix in [".mp4", ".m4v", ".mov"]:
+        return 0
+    if suffix in [".webm", ".mkv"]:
+        return 1
+    if suffix == ".avi":
+        return 2
+    if suffix in [".ts", ".m2ts"]:
+        return 3
+    if suffix in [".ogg", ".ogv"]:
+        return 4
+    if suffix == ".flv":
+        return 5
+    return -1
+
+def video_time(seconds: int) -> str:
+    """Format playback time in minutes and seconds."""
+    minutes: int = seconds // 60
+    remainder: int = seconds % 60
+    return str(minutes) + ":" + ("0" if remainder < 10 else "") + str(remainder)
+
+class WorkspaceVideo:
+    """Own one player and one reusable DaoMaiUI image."""
+
+    images: UiImages
+    handle: int
+    allocation: int
+    frame: int
+    image: int
+    key: str
+    wanted: bool
+    state: int
+    paused: bool
+    muted: bool
+    position: int
+    duration: int
+    next_poll: int
+    error: str
+
+    def __init__(self, images: UiImages) -> None:
+        self.images = images
+        self.handle = 0
+        self.allocation = 0
+        self.frame = 0
+        self.image = 0
+        self.key = ""
+        self.wanted = False
+        self.state = 0
+        self.paused = False
+        self.muted = False
+        self.position = 0
+        self.duration = 0
+        self.next_poll = 0
+        self.error = ""
+
+    def watch(self, key: str) -> None:
+        """Keep the current player only while its preview is visible."""
+        self.wanted = True
+        if self.key != key:
+            self.close()
+            self.key = key
+
+    def play(self, root: str, file: str, format: int) -> None:
+        """Open the selected physical file through the workspace path checks."""
+        self.error = ""
+        try:
+            actual: str = resolve(root, file)
+            if not host.is_file(actual):
+                raise ValueError("Video không còn truy cập được.")
+            data: list[int] = utf8(actual)
+            path: int = mem.alloc(len(data) + 1)
+            if path == 0:
+                raise ValueError("Không đủ bộ nhớ để mở video.")
+            try:
+                for i in range(len(data)):
+                    mem.write_u8(path + i, data[i])
+                mem.write_u8(path + len(data), 0)
+                self.handle = tigr_video_open(path, i32(format), i32(1 if self.muted else 0))
+            finally:
+                mem.free(path)
+            if self.handle == 0:
+                raise ValueError("Không mở được bộ phát video. Kiểm tra libmpv.")
+            self.allocation = mem.alloc(VIDEO_CAPACITY + 63 + 20)
+            if self.allocation == 0:
+                self.close()
+                raise ValueError("Không đủ bộ nhớ để vẽ video.")
+            self.frame = (self.allocation + 63) & ~63
+        except Exception as error:
+            self.error = str(error)
+
+    def poll(self) -> None:
+        """Paint fresh frames and collect playback state without waiting for a frame."""
+        if self.handle == 0:
+            return
+        now: int = host.monotonic_millis()
+        if now < self.next_poll:
+            return
+        self.next_poll = now + 32
+        status: int = self.frame + VIDEO_CAPACITY
+        changed: i32 = tigr_video_poll(self.handle, self.frame, i32(VIDEO_CAPACITY), status)
+        self.state = mem.read_i32(status)
+        self.paused = mem.read_i32(status + 4) != 0
+        self.muted = mem.read_i32(status + 8) != 0
+        self.position = mem.read_i32(status + 12)
+        self.duration = mem.read_i32(status + 16)
+        if self.state < 0:
+            self.close()
+            self.error = "Không giải mã được video."
+            return
+        if changed == i32(1):
+            pixels: list[int] = []
+            for offset in range(0, VIDEO_CAPACITY, 4):
+                pixels.append(int(mem.read_i32(self.frame + offset)) & 0xffffffff)
+            if self.image == 0:
+                self.image = self.images.register(VIDEO_WIDTH, VIDEO_HEIGHT, pixels)
+            else:
+                self.images.update_opaque(self.image, VIDEO_WIDTH, VIDEO_HEIGHT, pixels)
+
+    def control(self, action: int) -> None:
+        """Send a playback command to the decoder."""
+        if self.handle != 0:
+            tigr_video_control(self.handle, i32(action))
+
+    def finish(self) -> None:
+        """Stop playback when the frame no longer asks for this preview."""
+        if not self.wanted and self.key != "":
+            self.close()
+            self.key = ""
+        self.wanted = False
+
+    def close(self) -> None:
+        """Release the decoder, frame buffer, and registered image."""
+        if self.handle != 0:
+            tigr_video_close(self.handle)
+            self.handle = 0
+        if self.allocation != 0:
+            mem.free(self.allocation)
+            self.allocation = 0
+        if self.image != 0:
+            self.images.free(self.image)
+            self.image = 0
+        self.state = 0
+        self.paused = False
+        self.position = 0
+        self.duration = 0
+        self.next_poll = 0
+        self.error = ""

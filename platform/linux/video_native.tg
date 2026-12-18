@@ -1,0 +1,15 @@
+@extern("C", dll="libtigr_video.so")
+def tigr_video_open(path: int, format: i32, mute: i32) -> int:
+    pass
+
+@extern("C", dll="libtigr_video.so")
+def tigr_video_close(player: int) -> None:
+    pass
+
+@extern("C", dll="libtigr_video.so")
+def tigr_video_control(player: int, action: i32) -> None:
+    pass
+
+@extern("C", dll="libtigr_video.so")
+def tigr_video_poll(player: int, pixels: int, capacity: i32, state: int) -> i32:
+    pass

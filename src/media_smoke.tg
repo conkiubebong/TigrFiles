@@ -16,6 +16,7 @@ class MediaSmoke:
     pressed: bool
     frames: int
     pdf: bool
+    moving: bool
 
     def __init__(self, prefix: str) -> None:
         self.prefix = prefix
@@ -27,6 +28,7 @@ class MediaSmoke:
         self.pressed = False
         self.frames = 0
         self.pdf = False
+        self.moving = False
 
     def document(self) -> None:
         """Select contrasting pages and then reselect the document after an error."""
@@ -57,10 +59,43 @@ class MediaSmoke:
                 frame.pointer_button(0, True)
                 self.pressed = True
 
+    def video(self) -> None:
+        """Exercise real playback controls and switching away from the video."""
+        self.moving = True
+        self.steps = [
+            "Video thử.mp4", "Phát", "@video-red", "Tạm dừng", "@video-paused",
+            "Tới 10 giây", "@video-green", "Tắt tiếng", "@video-muted",
+            "đọc.txt", "@video-closed"
+        ]
+
+    def verify_video(self, app: DesktopView, action: str, painted: int) -> bool:
+        """Check decoder state and distinct frames in the DaoMaiUI image registry."""
+        video = app.media.video
+        if action == "@video-closed":
+            return video.handle == 0 and video.image == 0
+        if action == "@video-paused":
+            return video.paused
+        if action == "@video-muted":
+            return video.muted
+        if video.image == 0 or painted == 0:
+            return False
+        color: int = app.media.images.pixel(video.image, 160, 90)
+        red: int = (color >> 16) & 255
+        green: int = (color >> 8) & 255
+        if action == "@video-red":
+            return red > 210 and green < 50
+        return action == "@video-green" and video.paused and green > 175 and red < 55
+
     def verify(self, app: DesktopView, ui: Ui, framebuffer: UiFramebuffer) -> bool:
         """Require painted image commands and colors from the latest selected file."""
         self.frames += 1
-        if self.frames > 240:
+        limit: int = 800 if self.moving else 240
+        if self.frames > limit:
+            if self.moving:
+                video = app.media.video
+                center: int = app.media.images.pixel(video.image, 160, 90) if video.image != 0 else 0
+                host.write_text(self.prefix + ".error.txt", str(self.stage) + "\n" + video.error + "\n" +
+                    str(video.state) + " " + str(video.paused) + " " + str(video.position) + "/" + str(video.duration) + " " + str(center))
             print("Media replay stopped at " + str(self.stage))
             assert False
         action: str = self.steps[self.stage] if self.stage < len(self.steps) else ""
@@ -71,7 +106,9 @@ class MediaSmoke:
             if ui.draw.cmds[i] == DUI_CMD_IMAGE:
                 painted += 1
         ready: bool = False
-        if self.pdf and action.startswith("@pdf-"):
+        if self.moving and action.startswith("@video-"):
+            ready = self.verify_video(app, action, painted)
+        elif self.pdf and action.startswith("@pdf-"):
             if action == "@pdf-error":
                 ready = app.media.preview_key == pane.preview_key() + "/page/0" and pane.preview_name == "PDF lỗi.pdf" and "Không thể đọc" in app.media.preview_text
             elif app.media.pdf_document == pane.preview_key() and app.media.pdf_pages == 3:
@@ -105,7 +142,9 @@ class MediaSmoke:
             self.stage += 1
         if self.stage < len(self.steps):
             return False
-        if self.pdf:
+        if self.moving:
+            print("DaoMaiUI video frames, pause, seek, mute and selection cleanup passed")
+        elif self.pdf:
             print("DaoMaiUI PDF page navigation, invalid document and selection reset passed")
         else:
             print("DaoMaiUI native thumbnails, preview identity and search thumbnails passed")
