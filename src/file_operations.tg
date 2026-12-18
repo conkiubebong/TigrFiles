@@ -67,14 +67,17 @@ def alternate_name(name: str, directory: bool, number: int) -> str:
     return name[0:dot] + " (" + str(number) + ")" + name[dot:]
 
 def publish(source: str, parent: str, name: str, directory: bool, keep_both: bool) -> FileResult:
-    """Try the requested target, then bounded numbered alternatives if selected."""
+    """Publish a prepared item or create a directory when the source is empty."""
     for number in range(1, 1001):
         candidate: str = name if number == 1 else alternate_name(name, directory, number)
         if not valid_name(candidate):
             raise ValueError("Tên đích quá dài hoặc chứa ký tự không hợp lệ.")
         target: str = host.path_join(parent, candidate)
         try:
-            rename_unoccupied(source, target)
+            if source == "":
+                host.create_dir(target)
+            else:
+                rename_unoccupied(source, target)
             return FileResult("done", target)
         except FsError as err:
             if err.kind == KIND_CROSS_DEVICE:
@@ -299,6 +302,11 @@ def destination_dir(root: str, location: str) -> str:
 
 def perform(root: str, verb: str, relative: str, to_folder: str, new_name: str, keep_both: bool) -> FileResult:
     """Apply one desktop operation within the chosen root without overwriting."""
+    if verb == "mkdir":
+        parent: str = resolve(root, to_folder)
+        if not host.lstat(parent).is_dir():
+            raise ValueError("Đích phải là một thư mục.")
+        return publish("", parent, new_name, True, keep_both)
     if verb not in ["copy", "move", "rename", "extract", "compress"] or relative == "":
         raise ValueError("Chọn một tệp hoặc thư mục.")
     source: str = resolve(root, relative)

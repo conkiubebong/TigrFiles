@@ -123,6 +123,13 @@ async function names(relative, base = root) {
   return linux ? (await wsl(["ls", "-A", "--", full])).trim().split("\n") : readdir(full);
 }
 
+await expect("done", "mkdir", "", "Nơi đến", "Thư mục mới");
+await expect("conflict", "mkdir", "", "Nơi đến", "Thư mục mới");
+await expect("done", "mkdir", "", "Nơi đến", "Thư mục mới", "keep");
+await expect("error", "mkdir", "", "Nơi đến", "../ngoài");
+assert((await names("Nơi đến")).includes("Thư mục mới (2)"));
+const folderRace = await Promise.all([operation("mkdir", "", "", "Đua"), operation("mkdir", "", "", "Đua")]);
+assert.deepEqual(folderRace.map((item) => item.code).sort(), ["conflict", "done"]);
 await expect("conflict", "copy", "đọc.txt");
 assert.equal(await contents("Nơi đến/đọc.txt"), "đích ban đầu");
 await expect("done", "copy", "đọc.txt", "Nơi đến", "", "keep");

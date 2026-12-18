@@ -1,3 +1,8 @@
 from tigrfs_windows import *
 from rand.rand_os_windows import os_random_bytes
 from win32.path import module_path
+from win32.process import get_env
+
+def user_state_dir() -> str:
+    """Return the Windows per-user directory for local workspace state."""
+    return get_env("LOCALAPPDATA")

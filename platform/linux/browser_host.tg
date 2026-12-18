@@ -1,6 +1,22 @@
 from tigrfs_linux import *
+from tigrfs_linux import _cstr, _from_c
 from rand.rand_os_linux import os_random_bytes
 
 def module_path() -> str:
     """Resolve the running executable on Linux."""
     return real_path("/proc/self/exe")
+
+def environment_value(key: str) -> str:
+    """Read a bounded environment value from the current process."""
+    name: int = _cstr(key)
+    value: int = getenv(name)
+    free(name)
+    return _from_c(value, 4096) if value != 0 else ""
+
+def user_state_dir() -> str:
+    """Return the XDG state directory, with the standard home fallback."""
+    configured: str = environment_value("XDG_STATE_HOME")
+    if configured.startswith("/"):
+        return configured
+    home: str = environment_value("HOME")
+    return path_join(home, ".local/state") if home.startswith("/") else ""

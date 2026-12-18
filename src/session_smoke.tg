@@ -1,0 +1,42 @@
+"""Two-process integration check for restoring a native workspace."""
+
+import browser_host as host
+from desktop_view import DesktopView, TabSplit
+
+def prepare_session_smoke(app: DesktopView, mode: str) -> None:
+    """Seed or verify two independently configured tabs with Unicode paths."""
+    if mode == "--smoke-session-write":
+        assert len(app.tabs) == 1
+        app.tabs[0].enter("Tài liệu/Ghi chú")
+        app.tabs[0].mode = 2
+        split: TabSplit = TabSplit(app.root, "Mã nguồn")
+        split.enabled = True
+        split.shift = 18
+        split.pane.mode = 1
+        app.splits[0] = split
+        app.pins = ["Tài liệu/Ghi chú", "Tài liệu"]
+        app.remember_location("Tài liệu")
+        app.remember_location("Hình ảnh")
+        app.add_tab("Hình ảnh")
+        assert app.tabs[1].tab_id not in app.splits
+        app.tabs[1].mode = 1
+        app.night = True
+        app.sidebar_open = False
+        app.show_preview = False
+        app.preview_width = 276
+        return
+    assert len(app.tabs) == 2 and app.active == 1
+    assert app.tabs[1].location == "Hình ảnh" and app.tabs[1].mode == 1
+    assert app.tabs[1].tab_id not in app.splits
+    assert app.tabs[0].mode == 2
+    split: TabSplit = app.splits[app.tabs[0].tab_id]
+    assert split.enabled and split.shift == 18 and split.pane.mode == 1
+    assert split.pane.location == "Mã nguồn"
+    assert "Tài liệu" in app.recent and "Hình ảnh" in app.recent
+    assert app.night and not app.sidebar_open and not app.show_preview and app.preview_width == 276
+    if host.is_dir(host.path_join(host.path_join(app.root, "Tài liệu"), "Ghi chú")):
+        assert app.tabs[0].location == "Tài liệu/Ghi chú"
+        assert len(app.pins) == 2 and app.pins[0] == "Tài liệu/Ghi chú"
+    else:
+        assert app.tabs[0].location == "Tài liệu"
+        assert len(app.pins) == 1 and app.pins[0] == "Tài liệu"

@@ -6,15 +6,15 @@ Phạm vi dựa trên [trang sản phẩm Filesmash](https://www.filesmash.app/)
 
 | Nhóm | Hiện trạng Tigr | Mốc còn lại |
 | --- | --- | --- |
-| Trang chủ và vị trí | Trang chủ, thư mục gốc, ghim trong phiên và thanh bên thu gọn | Lưu vị trí ghim và mục gần đây qua lần mở, duyệt ổ đĩa và vị trí người dùng |
+| Trang chủ và vị trí | Trang chủ, thư mục gốc, vị trí ghim và thư mục gần đây được lưu, thanh bên thu gọn | Duyệt ổ đĩa và vị trí người dùng |
 | Chế độ hiển thị | Danh sách tệp có cây bung tại chỗ, lưới biểu tượng và cột Miller | Chế độ Today, sắp xếp và nhóm theo tiêu chí, cỡ biểu tượng, tùy chọn riêng từng thư mục |
-| Tab và bố cục | Dải tab trên cùng, đóng/mở lại, đổi vị trí, lối tắt, hai khung và vách kéo | Khôi phục phiên, đích kéo thả giữa hai khung và trạng thái hai khung theo từng tab |
+| Tab và bố cục | Dải tab trên cùng, đóng/mở lại, đổi vị trí, lối tắt, vách kéo, khôi phục phiên và trạng thái hai khung theo từng tab | Đích kéo thả giữa hai khung |
 | Tìm kiếm | Lọc trong vị trí hiện tại và tìm theo tên đệ quy từ Trang chủ. Worker hủy lượt tìm cũ khi đổi truy vấn hoặc rời Trang chủ | Chỉ mục công việc nền, kết quả theo nhiều ổ đĩa, làm nổi phần khớp |
 | Xem trước | Văn bản UTF-8, PNG và duyệt ZIP, có khung xem trước | Thumbnail lưới và kết quả tìm kiếm, ảnh bổ sung, PDF, âm thanh/video, worker xem trước và kết quả theo lựa chọn mới nhất |
-| Thao tác tệp | Sao chép, di chuyển, đổi tên, chọn đích, giữ cả hai hoặc bỏ qua, worker thao tác, clipboard nội bộ Ctrl+C/X/V | Nhiều lựa chọn, clipboard hệ điều hành, tạo thư mục, hàng đợi và tiến độ, lịch sử và hoàn tác có kiểm tra |
+| Thao tác tệp | Sao chép, di chuyển, đổi tên, chọn đích, giữ cả hai hoặc bỏ qua, tạo thư mục, worker thao tác, clipboard nội bộ Ctrl+C/X/V | Nhiều lựa chọn, clipboard hệ điều hành, hàng đợi và tiến độ, lịch sử và hoàn tác có kiểm tra |
 | Lưu trữ | Duyệt ZIP, tạo ZIP từ một mục và giải nén có giới hạn | Tiến độ, nén nhiều mục, tích hợp mở thư mục nén |
 | Thùng rác và thông tin tệp | Danh sách hiển thị loại và dung lượng, tên tệp tại khung xem trước | Thùng rác/khôi phục, thuộc tính chi tiết, mở mặc định và **Mở bằng** |
-| Tùy chỉnh | Nền sáng/tối, thu gọn thanh bên, lối tắt tab, vách kéo | Màn hình cài đặt, phím tắt tùy chọn, lưu cấu hình, mật độ hàng và tùy chỉnh bố cục |
+| Tùy chỉnh | Nền sáng/tối, thu gọn thanh bên, lối tắt tab, vách kéo, lưu giao diện theo phiên | Màn hình cài đặt, phím tắt tùy chọn, mật độ hàng và tùy chỉnh bố cục |
 | Launcher và tích hợp hệ điều hành | Tigr Files nhận thư mục gốc từ CLI | Launcher trong ứng dụng rồi tới phím tắt toàn cục, mở thư mục chứa tệp với lựa chọn sẵn, đăng ký trình quản lý mặc định có thể khôi phục |
 | Mở rộng Shell | Các thao tác tệp nội bộ | Windows Shell extension và thuộc tính Shell kiểm riêng trên Windows. Debian dùng ứng dụng mặc định, XDG và hỗ trợ desktop tương ứng khi có |
 | Hiệu năng và an toàn | Các thao tác ghi ở worker, thư mục và ZIP được giới hạn | Đọc thư mục và thumbnail theo yêu cầu, hủy tải cũ, cache giới hạn, kiểm tải thư mục lớn, quyền riêng cho preview worker và cài đặt có định danh gói |

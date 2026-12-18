@@ -21,6 +21,8 @@ def verb_label(verb: str) -> str:
         return "Di chuyển"
     if verb == "rename":
         return "Đổi tên"
+    if verb == "mkdir":
+        return "Tạo thư mục"
     if verb == "compress":
         return "Nén ZIP"
     return "Giải nén ZIP"
@@ -84,11 +86,11 @@ class FileDialog:
 
     def open(self, ui: Ui, verb: str, source: str, destination: str) -> None:
         """Capture the selected item and read the default destination."""
-        if self.running or source == "":
+        if self.running or (source == "" and verb != "mkdir"):
             return
         self.verb = verb
         self.source = source
-        self.name = source.split("/")[-1]
+        self.name = "" if verb == "mkdir" else source.split("/")[-1]
         self.conflict = ""
         self.error = ""
         self.notice = ""
@@ -96,7 +98,7 @@ class FileDialog:
         self.destination = destination
         self.external = False
         self.external_path = ""
-        if verb != "rename":
+        if verb not in ["rename", "mkdir"]:
             self.choose(destination)
         ui.open_modal(MODAL_NAME)
 
@@ -119,7 +121,7 @@ class FileDialog:
         """Launch the native executable's worker entry without a shell."""
         if self.running:
             return
-        if self.verb == "rename" and not valid_name(self.name):
+        if self.verb in ["rename", "mkdir"] and not valid_name(self.name):
             self.error = "Tên mới không hợp lệ."
             return
         try:
@@ -235,7 +237,10 @@ class FileDialog:
         title: str = "Tên đã tồn tại" if self.conflict != "" else verb_label(self.verb)
         ui.label(title)
         ui.font = font
-        ui.label_fit(self.source, 0)
+        if self.verb == "mkdir":
+            ui.label_fit("/" if self.destination == "" else self.destination, 0)
+        else:
+            ui.label_fit(self.source, 0)
         ui.separator()
         if self.running:
             ui.label("Đang thực hiện. Hãy chờ tác vụ hoàn tất…")
@@ -250,7 +255,7 @@ class FileDialog:
                 ui.close_modal()
             ui.end_row()
         else:
-            if self.verb == "rename":
+            if self.verb in ["rename", "mkdir"]:
                 opts: DinLineOpts = DinLineOpts()
                 opts.width_pt = 506
                 opts.placeholder = "Tên mới"

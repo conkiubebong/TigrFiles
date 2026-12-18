@@ -46,7 +46,8 @@ class OperationSmoke:
             "@skipped", "README (2).md", "Thao tác ›", "Đổi tên…", "Tên mới", "@type",
             "Đổi tên", "@renamed", "Đã đổi.md", "Thao tác ›", "Di chuyển đến…",
             "›  Tài liệu", "Di chuyển", "@moved",
-            "sample.zip", "Thao tác ›", "Giải nén ZIP…", "Giải nén ZIP", "@extracted"
+            "sample.zip", "Thao tác ›", "Giải nén ZIP…", "Giải nén ZIP", "@extracted",
+            "Thao tác ›", "Tạo thư mục…", "Tên mới", "@folder-name", "Tạo thư mục", "@created"
         ]
 
     def feed(self, frame: UiInput, ui: Ui, app: DesktopView) -> None:
@@ -60,8 +61,8 @@ class OperationSmoke:
             self.stable = 0
             return
         action: str = self.actions[self.stage]
-        if action == "@type":
-            frame.text("Đã đổi.md")
+        if action in ["@type", "@folder-name"]:
+            frame.text("Đã đổi.md" if action == "@type" else "Thư mục mới")
             self.stage += 1
             return
         if action.startswith("@"):
@@ -78,6 +79,8 @@ class OperationSmoke:
                 ready = host.is_file(host.path_join(app.root, "Tài liệu/Đã đổi.md"))
             elif action == "@extracted":
                 ready = host.is_file(host.path_join(app.root, "sample/Ghi chú/hướng dẫn.txt"))
+            elif action == "@created":
+                ready = host.is_dir(host.path_join(app.root, "Thư mục mới"))
             if ready:
                 self.stage += 1
                 self.stable = 0

@@ -17,6 +17,8 @@ from hexcodec import bytes_to_hex
 from desktop_model import DesktopPane
 from desktop_ops_smoke import OperationSmoke, locate
 from workspace_smoke import WorkspaceSmoke
+from workspace_session import SessionStore, workspace_state_directory
+from session_smoke import prepare_session_smoke
 from desktop_view import DesktopView, ACCENT, ACTIVE, BG, INK, LINE, MUTED, SURFACE
 
 def main() -> None:
@@ -46,6 +48,14 @@ def main() -> None:
     smoke: bool = len(args) == 3 and args[1] == "--smoke"
     smoke_ops: bool = len(args) == 3 and args[1] == "--smoke-ops"
     smoke_layout: bool = len(args) == 3 and args[1] == "--smoke-layout"
+    persistent: bool = not (smoke or smoke_ops or smoke_layout)
+    smoke_session: bool = len(args) == 3 and args[1] in ["--smoke-session-write", "--smoke-session-read"]
+    directory: str = args[2] if smoke_session else workspace_state_directory() if persistent else ""
+    session: SessionStore = SessionStore(root, directory)
+    if persistent:
+        app.restore_session(session.load())
+    if smoke_session:
+        prepare_session_smoke(app, args[1])
     layout: WorkspaceSmoke = WorkspaceSmoke(args[2] if smoke_layout else "")
     ops: OperationSmoke = OperationSmoke(args[2] if smoke_ops else "")
     if smoke:
@@ -118,6 +128,8 @@ def main() -> None:
         count += 1
         if server.fd >= 0:
             poll_inspector(server, token, ui, pixels)
+        if smoke_session:
+            break
         if smoke_layout and layout.verify(app, ui, pixels):
             break
         if smoke_ops and ops.verify(app, ui, pixels):
@@ -130,7 +142,13 @@ def main() -> None:
             break
     app.search.cancel()
     while app.files.running:
-        app.files.poll(50)
+        app.poll_files(50)
+    saved: bool = not persistent or session.save(app.session_state())
+    if not saved:
+        print("Không thể lưu phiên làm việc.")
+    if smoke_session:
+        assert saved and count > 0
+        print("DaoMaiUI session " + args[1].split("-")[-1] + " passed")
     server.close()
     window.close()
 

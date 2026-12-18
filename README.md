@@ -1,6 +1,6 @@
 # Tigr Files
 
-Trình duyệt tệp cho Windows x64 và Debian x64. Cửa sổ chính dùng DaoMaiUI native, với tab ở mép trên, thư mục và ZIP bung ngay trong danh sách, thanh vị trí, mục ghim trong phiên, thanh đường dẫn, hai khung duyệt và khu vực xem trước. Bản Web cục bộ dùng cùng lõi tệp, hữu ích khi chạy Linux không có X11.
+Trình duyệt tệp cho Windows x64 và Debian x64. Cửa sổ chính dùng DaoMaiUI native, với tab ở mép trên, thư mục và ZIP bung ngay trong danh sách, thanh vị trí, mục ghim và thư mục gần đây, thanh đường dẫn, hai khung duyệt và khu vực xem trước. Bản Web cục bộ dùng cùng lõi tệp, hữu ích khi chạy Linux không có X11.
 
 ## Chạy
 
@@ -20,7 +20,7 @@ Trình duyệt tệp cho Windows x64 và Debian x64. Cửa sổ chính dùng Dao
 
 Bản Web in URL phiên ra terminal. Mở nguyên URL, gồm cả phần sau dấu `#`. Chương trình chỉ lắng nghe trên `127.0.0.1`. Giữ thư mục `assets`, `web` và thư viện X11 đi cùng gói.
 
-Bấm dấu mũi tên để bung hoặc thu thư mục ngay tại hàng. Bấm đúp tên thư mục để chuyển vị trí tab. Bấm `+` để mở tab mới. Nút **Hai khung** mở danh sách thứ hai có điều hướng riêng. Dùng **Ghim / bỏ ghim** để lưu đường dẫn trong phiên. Nút **Xem trước** bật hoặc tắt khung bên phải.
+Bấm dấu mũi tên để bung hoặc thu thư mục ngay tại hàng. Bấm đúp tên thư mục để chuyển vị trí tab. Bấm `+` để mở tab mới. Nút **Hai khung** mở danh sách thứ hai có điều hướng riêng. Dùng **Ghim / bỏ ghim** để lưu đường dẫn cho thư mục gốc đang mở. Nút **Xem trước** bật hoặc tắt khung bên phải.
 
 ## Không gian làm việc 0.3
 
@@ -29,6 +29,12 @@ Thanh trên cùng có tab với nút mở, đóng, kéo đổi thứ tự và da
 Chọn **Danh sách**, **Lưới** hoặc **Cột** ở đầu khung tệp. Danh sách vẫn bung thư mục ngay trong bảng. Chế độ Cột mở từng cấp sang bên phải và giữ đường đang xem khi chuyển tab. Lưới hiển thị biểu tượng theo loại tệp. **Trang chủ** mở thư mục gốc và các vị trí ghim. Có thể thu thanh vị trí thành dải hẹp, hoặc chọn nền sáng/tối trong menu tab. Bản Web dùng giao diện dự phòng chỉ đọc.
 
 `--smoke-layout OUTPUT_PREFIX` kiểm điều hướng ba cấp bằng cột Miller, giữ cột khi chuyển tab, đóng và khôi phục tab, Lưới, Trang chủ, thao tác tệp từ chế độ Cột kéo đổi thứ tự tab, tìm kiếm theo tên Unicode và sao chép qua clipboard nội bộ. Chạy trên bản sao fixture vì kiểm thử tạo một bản sao tệp.
+## Khôi phục phiên
+
+Khi đóng cửa sổ native, Tigr Files lưu tab đang mở, tab đang dùng, kiểu xem, vị trí ghim và thư mục gần đây theo từng thư mục gốc. **Hai khung** nhớ vị trí và độ rộng riêng ở từng tab. Nền sáng/tối và độ rộng thanh bên, khung xem trước cũng được lưu. Nếu thư mục của một tab đã bị xóa hoặc đổi tên khi ứng dụng đóng, tab mở tại thư mục cha gần nhất còn tồn tại.
+
+Dữ liệu phiên nằm trong bộ nhớ cục bộ của tài khoản, ở %LOCALAPPDATA% trên Windows và XDG_STATE_HOME (mặc định ~/.local/state) trên Debian, dưới tigr-files/workspaces. Tigr Files lưu phiên khi cửa sổ đóng bình thường.
+
 ## Tìm kiếm và clipboard nội bộ
 
 Từ **Trang chủ**, nhập một phần tên tệp hoặc thư mục. Kết quả hiển thị đường dẫn tương đối. Bấm để xem trước, bấm đúp để mở thư mục hoặc vị trí chứa tệp. Worker tìm trong thư mục gốc, tối đa 250 kết quả, 30.000 mục và 32 cấp dưới gốc.
@@ -37,7 +43,7 @@ Chọn một mục rồi dùng Ctrl+C để sao chép hoặc Ctrl+X để cắt.
 
 ## Sao chép, di chuyển, đổi tên và ZIP
 
-Chọn một hàng rồi mở **Thao tác** hoặc bấm chuột phải. Chọn **Sao chép đến…**, **Di chuyển đến…**, **Đổi tên…**, **Nén ZIP…** hoặc **Giải nén ZIP…**. Với hai khung đang mở, thao tác sao chép hoặc di chuyển đề xuất thư mục ở khung còn lại.
+Chọn một hàng rồi mở **Thao tác** hoặc bấm chuột phải. Chọn **Sao chép đến…**, **Di chuyển đến…**, **Đổi tên…**, **Nén ZIP…** hoặc **Giải nén ZIP…**. Với hai khung đang mở, thao tác sao chép hoặc di chuyển đề xuất thư mục ở khung còn lại. Chọn **Tạo thư mục…** hoặc nhấn Ctrl+Shift+N để tạo bên trong vị trí đang duyệt.
 
 Chọn thư mục đích trong hộp thoại hoặc nhập đường dẫn tuyệt đối để chọn một ổ đĩa khác. Khi trùng tên, chọn **Giữ cả hai** để thêm `(2)`, `(3)` trước phần mở rộng, hoặc **Bỏ qua** để giữ nguyên cả hai vị trí. Nén tạo một tệp ZIP từ tệp hoặc thư mục đang chọn. Giải nén tạo một thư mục cùng tên với ZIP. Các thao tác chạy trong một tiến trình riêng để cửa sổ vẫn phản hồi.
 
@@ -55,7 +61,7 @@ Chọn thư mục đích trong hộp thoại hoặc nhập đường dẫn tuy�
 
 ```powershell
 ./build.ps1
-Get-Content out/dist/SHA256SUMS-0.4.0
+Get-Content out/dist/SHA256SUMS-0.5.0
 ```
 
 Nếu checkout module nằm ở vị trí khác, truyền `-ModuleRoot` và `-HttpRepo`. Script tạo hai gói portable, kèm tài sản giao diện, font DejaVu và thông báo giấy phép. Mỗi gói ghi phiên bản compiler, commit, target và thời điểm build trong `build.json`.

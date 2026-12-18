@@ -12,8 +12,9 @@ from daomaiui.core.types import DUI_EV_KEY_DOWN, DUI_EV_STRIDE, DUI_KEY_ESCAPE, 
 from daomaiui.views.columns import DvwColumns, dvw_columns_begin, dvw_columns_level, dvw_columns_count, dvw_columns_next, dvw_columns_item, dvw_columns_end
 from file_dialog import FileDialog
 from workspace_search import WorkspaceSearch
+from workspace_session import MAX_PINS, MAX_RECENT, MAX_TABS, encode_path, folder_available, restore_location
 import browser_host as host
-from browser_core import resolve
+from browser_core import decode_path, resolve
 from file_operations import nested_path, same_path
 from tigrfs.path import is_abs
 
@@ -147,6 +148,18 @@ def size_text(size: int) -> str:
         return str(size // 1048576) + " MB"
     return str(size // 1073741824) + " GB"
 
+class TabSplit:
+    """Navigation and divider state for one tab's secondary pane."""
+
+    pane: DesktopPane
+    enabled: bool
+    shift: int
+
+    def __init__(self, root: str, location: str = "") -> None:
+        self.pane = DesktopPane(root, location)
+        self.enabled = False
+        self.shift = 0
+
 class DesktopView:
     """Tabs, bookmark locations, main and secondary listings, and preview."""
 
@@ -160,7 +173,6 @@ class DesktopView:
     sidebar_open: bool
     side_width: int
     preview_width: int
-    split_shift: int
     night: bool
     address_edit: bool
     address_focus: bool
@@ -172,11 +184,13 @@ class DesktopView:
     clipboard_running: bool
     search: WorkspaceSearch
     search_id: int
-    second: DesktopPane
-    dual: bool
+    splits: dict[int, TabSplit]
     show_preview: bool
     preview_second: bool
     pins: list[str]
+    recent: list[str]
+    seen_primary: str
+    seen_secondary: str
     shortcuts: list[str]
     short_names: list[str]
     font: int
@@ -198,7 +212,6 @@ class DesktopView:
         self.sidebar_open = True
         self.side_width = 184
         self.preview_width = 305
-        self.split_shift = 0
         self.night = False
         self.address_edit = False
         self.address_focus = False
@@ -210,11 +223,13 @@ class DesktopView:
         self.clipboard_running = False
         self.search = WorkspaceSearch()
         self.search_id = 0
-        self.second = DesktopPane(root, "")
-        self.dual = False
+        self.splits = {}
         self.show_preview = True
         self.preview_second = False
         self.pins = []
+        self.recent = []
+        self.seen_primary = ""
+        self.seen_secondary = ""
         self.shortcuts = []
         self.short_names = []
         self.preview_scroll = 0
@@ -229,6 +244,77 @@ class DesktopView:
                 self.shortcuts.append(row.path)
                 self.short_names.append(row.entry.name)
 
+    def remember_location(self, path: str) -> None:
+        """Move a visited folder to the front of the recent locations list."""
+        if path == "":
+            return
+        locations: list[str] = [path]
+        for recent in self.recent:
+            if recent != path and len(locations) < MAX_RECENT:
+                locations.append(recent)
+        self.recent = locations
+
+    def restore_session(self, lines: list[str]) -> None:
+        """Restore saved tabs and settings while ignoring invalid records."""
+        restored: list[DesktopPane] = []
+        active: int = 0
+        for line in lines:
+            fields: list[str] = line.split("|")
+            try:
+                if fields[0] == "layout" and len(fields) == 5:
+                    active = int(fields[1])
+                    self.side_width = max(138, min(285, int(fields[2])))
+                    self.preview_width = max(190, min(410, int(fields[3])))
+                    self.sidebar_open = "s" in fields[4]
+                    self.show_preview = "p" in fields[4]
+                    self.night = "d" in fields[4]
+                elif fields[0] in ["pin", "recent"] and len(fields) == 2:
+                    path: str = decode_path(fields[1])
+                    places: list[str] = self.pins if fields[0] == "pin" else self.recent
+                    limit: int = MAX_PINS if fields[0] == "pin" else MAX_RECENT
+                    if path != "" and len(places) < limit and path not in places and folder_available(self.root, path):
+                        places.append(path)
+                elif fields[0] == "tab" and len(fields) == 7 and len(restored) < MAX_TABS:
+                    location: str = restore_location(self.root, fields[2])
+                    mode: int = max(0, min(3, int(fields[1])))
+                    pane: DesktopPane = DesktopPane(self.root, location)
+                    pane.tab_id = len(restored)
+                    pane.mode = mode
+                    if fields[3] in ["open", "closed"]:
+                        secondary_location: str = restore_location(self.root, fields[4])
+                        secondary_mode: int = max(0, min(2, int(fields[5])))
+                        shift: int = max(-300, min(300, int(fields[6])))
+                        split: TabSplit = TabSplit(self.root, secondary_location)
+                        split.enabled = fields[3] == "open"
+                        split.pane.mode = secondary_mode
+                        split.shift = shift
+                        self.splits[pane.tab_id] = split
+                    restored.append(pane)
+            except Exception:
+                continue
+        if len(restored) > 0:
+            self.tabs = restored
+            self.next_tab_id = len(restored)
+            self.activate(max(0, min(active, len(restored) - 1)))
+
+    def session_state(self) -> str:
+        """Capture layout and navigable paths without storing search terms."""
+        flags: str = ("s" if self.sidebar_open else "") + ("p" if self.show_preview else "") + ("d" if self.night else "")
+        rows: list[str] = ["layout|" + str(self.active) + "|" + str(self.side_width) + "|" + str(self.preview_width) + "|" + flags]
+        for tab in self.tabs:
+            line: str = "tab|" + str(tab.mode) + "|" + encode_path(tab.location)
+            if tab.tab_id in self.splits:
+                split: TabSplit = self.splits[tab.tab_id]
+                line += ("|open|" if split.enabled else "|closed|") + encode_path(split.pane.location) + "|" + str(split.pane.mode) + "|" + str(split.shift)
+            else:
+                line += "|none||0|0"
+            rows.append(line)
+        for pin in self.pins:
+            rows.append("pin|" + encode_path(pin))
+        for place in self.recent:
+            rows.append("recent|" + encode_path(place))
+        return "\n".join(rows) + "\n"
+
     def activate(self, index: int) -> None:
         """Switch to a tab without discarding its view or history."""
         self.active = index
@@ -238,6 +324,8 @@ class DesktopView:
 
     def add_tab(self, path: str) -> None:
         """Open an independent view in a new tab."""
+        if len(self.tabs) >= MAX_TABS:
+            return
         pane: DesktopPane = DesktopPane(self.root, path)
         pane.tab_id = self.next_tab_id
         self.next_tab_id += 1
@@ -248,6 +336,9 @@ class DesktopView:
         """Close a tab and remember it for the reopen shortcut."""
         self.restore_tabs.append(self.tabs[index])
         if len(self.restore_tabs) > 8:
+            expired: int = self.restore_tabs[0].tab_id
+            if expired in self.splits:
+                del self.splits[expired]
             self.restore_tabs = self.restore_tabs[1:]
         self.tabs = self.tabs[0:index] + self.tabs[index + 1:]
         if len(self.tabs) == 0:
@@ -258,7 +349,7 @@ class DesktopView:
 
     def reopen_tab(self) -> None:
         """Restore the last closed tab with its path and view state."""
-        if len(self.restore_tabs) > 0:
+        if len(self.restore_tabs) > 0 and len(self.tabs) < MAX_TABS:
             self.tabs.append(self.restore_tabs.pop())
             self.activate(len(self.tabs) - 1)
 
@@ -304,11 +395,17 @@ class DesktopView:
                     step: int = -1 if mods & DUI_MOD_SHIFT != 0 else 1
                     self.activate((self.active + step + len(self.tabs)) % len(self.tabs))
                 elif (self.filter_id == 0 or ui.focus_id != self.filter_id) and (self.address_id == 0 or ui.focus_id != self.address_id) and (self.search_id == 0 or ui.focus_id != self.search_id):
-                    target: DesktopPane = self.second if self.dual and self.preview_second else self.tabs[self.active]
+                    current: DesktopPane = self.tabs[self.active]
+                    target: DesktopPane = current
+                    if self.preview_second and current.tab_id in self.splits and self.splits[current.tab_id].enabled:
+                        target = self.splits[current.tab_id].pane
                     if key == ord("C") or key == ord("X"):
                         self.copy_selection(target, key == ord("X"))
                     elif key == ord("V"):
                         self.paste_selection(ui, target)
+                    elif key == ord("N") and mods & DUI_MOD_SHIFT != 0 and not self.files.running and target.mode != 3:
+                        self.clipboard_running = False
+                        self.files.open(ui, "mkdir", "", target.location)
 
             i += DUI_EV_STRIDE
 
@@ -465,8 +562,11 @@ class DesktopView:
                 pane.columns = DvwColumns()
             ui.pop_layout_measure()
             ui.pop_id()
-        if width >= 620 and action(ui, "dual-pane", "Hai khung", width - 197, 70, 88, 32, self.small, self.dual):
-            self.dual = not self.dual
+        paired: bool = pane.tab_id in self.splits and self.splits[pane.tab_id].enabled
+        if width >= 620 and action(ui, "dual-pane", "Hai khung", width - 197, 70, 88, 32, self.small, paired):
+            if pane.tab_id not in self.splits:
+                self.splits[pane.tab_id] = TabSplit(self.root, pane.location)
+            self.splits[pane.tab_id].enabled = not paired
             self.preview_second = False
         if width >= 620 and action(ui, "preview-pane", "Xem trước", width - 105, 70, 92, 32, self.small, self.show_preview):
             self.show_preview = not self.show_preview
@@ -520,7 +620,7 @@ class DesktopView:
                     if pin != pane.location:
                         keep.append(pin)
                 self.pins = keep
-            elif len(self.pins) < 7:
+            elif len(self.pins) < MAX_PINS:
                 self.pins.append(pane.location)
         y: int = 306
         i: int = 0
@@ -542,9 +642,9 @@ class DesktopView:
                 pane.enter(self.shortcuts[j])
             y += 31
 
-    def poll_files(self) -> None:
+    def poll_files(self, wait_ms: int = 0) -> None:
         """Refresh all open panes after a successful filesystem change."""
-        self.files.poll()
+        self.files.poll(wait_ms)
         if not self.files.changed:
             return
         self.files.changed = False
@@ -558,13 +658,19 @@ class DesktopView:
             self.clipboard_path = rebase_path(self.clipboard_path, old, new)
             for pane in self.tabs:
                 pane.rebase(old, new)
-            self.second.rebase(old, new)
+            for id in self.splits:
+                self.splits[id].pane.rebase(old, new)
+            for closed in self.restore_tabs:
+                closed.rebase(old, new)
+            for i in range(len(self.recent)):
+                self.recent[i] = rebase_path(self.recent[i], old, new)
             for i in range(len(self.pins)):
                 self.pins[i] = rebase_path(self.pins[i], old, new)
         self.search.tab_id = -1
         for pane in self.tabs:
             pane.refresh()
-        self.second.refresh()
+        for id in self.splits:
+            self.splits[id].pane.refresh()
         self.shortcuts = []
         self.short_names = []
         self.read_shortcuts()
@@ -586,9 +692,12 @@ class DesktopView:
             item: str = pane.selected_item()
             destination: str = pane.location
             if has_second:
-                destination = self.tabs[self.active].location if secondary else self.second.location
+                main: DesktopPane = self.tabs[self.active]
+                destination = main.location if secondary else self.splits[main.tab_id].pane.location
             verb: str = ""
             clipboard_action: int = 0
+            if ui.menu_item_enabled("Tạo thư mục…", pane.mode != 3 and not self.files.running):
+                verb = "mkdir"
             if ui.menu_item_enabled("Sao chép    Ctrl+C", item != ""):
                 clipboard_action = 1
             if ui.menu_item_enabled("Cắt    Ctrl+X", item != ""):
@@ -613,7 +722,7 @@ class DesktopView:
                 self.paste_selection(ui, pane)
             elif verb != "":
                 self.clipboard_running = False
-                self.files.open(ui, verb, item, destination)
+                self.files.open(ui, verb, item, pane.location if verb == "mkdir" else destination)
 
     def draw_listing(self, ui: Ui, pane: DesktopPane, x: int, width: int, height: int, secondary: bool, has_second: bool) -> None:
         """Paint only rows in view and submit stable interactions for them."""
@@ -626,7 +735,7 @@ class DesktopView:
         heading: str = "Trang chủ" if pane.mode == 3 else pane.name()
         label(ui, x + (54 if secondary else 20), 131, width - (355 if width >= 560 else 215), heading, self.title_font, INK)
         self.draw_modes(ui, pane, x + width - 102, width)
-        if action(ui, "file-actions-button", "Thao tác ›", x + width - 96, 129, 82, 34, self.small, False, pane.selected_item() != "" and not self.files.running):
+        if action(ui, "file-actions-button", "Thao tác ›", x + width - 96, 129, 82, 34, self.small, False, (pane.mode != 3 or pane.selected_item() != "") and not self.files.running):
             ui.open_popup("file-actions")
         path_label: str = self.root if pane.location == "" else pane.location
         label(ui, x + 20, 169, width - 36, path_label, self.small, MUTED)
@@ -896,18 +1005,32 @@ class DesktopView:
         if action(ui, "home-open-root", "Duyệt thư mục gốc", x + 53, 291, max(55, width - 80), 39, self.font):
             pane.enter("")
             pane.mode = 0
-        label(ui, x + 23, 352, width - 52, "Vị trí đã ghim", self.small, MUTED)
-        if len(self.pins) == 0:
-            label(ui, x + 23, 377, width - 52, "Chưa ghim thư mục.", self.small, MUTED)
-        y: int = 374
-        for i in range(len(self.pins)):
-            if y + 32 >= height - 35:
+        if width >= 420:
+            split: int = width // 2
+            self.draw_home_locations(ui, pane, "Vị trí đã ghim", "pin", self.pins, x + 15, 352, split - 23, height - 36)
+            self.draw_home_locations(ui, pane, "Đã mở gần đây", "recent", self.recent, x + split + 5, 352, width - split - 20, height - 36)
+        else:
+            limit: int = min(height - 138, 377 + min(2, len(self.pins)) * 34 + 13)
+            self.draw_home_locations(ui, pane, "Vị trí đã ghim", "pin", self.pins, x + 15, 352, width - 30, limit)
+            self.draw_home_locations(ui, pane, "Đã mở gần đây", "recent", self.recent, x + 15, max(412, limit + 8), width - 30, height - 36)
+        return len(self.pins) + len(self.recent)
+
+    def draw_home_locations(self, ui: Ui, pane: DesktopPane, title: str, key: str, places: list[str], x: int, y: int, width: int, end: int) -> None:
+        """Display links to bookmarked or recently visited folders."""
+        if y + 24 >= end:
+            return
+        label(ui, x + 8, y, width - 16, title, self.small, MUTED)
+        top: int = y + 23
+        if len(places) == 0:
+            label(ui, x + 8, top, width - 16, "Chưa có thư mục.", self.small, MUTED)
+            return
+        for i in range(len(places)):
+            if top + 32 > end:
                 break
-            if action(ui, "home-pin-" + str(i), self.pins[i], x + 19, y, max(42, width - 38), 32, self.font):
-                pane.enter(self.pins[i])
+            if action(ui, "home-" + key + "-" + str(i), places[i], x + 3, top, max(42, width - 7), 32, self.font):
+                pane.enter(places[i])
                 pane.mode = 0
-            y += 34
-        return len(self.pins)
+            top += 34
 
     def draw_search_results(self, ui: Ui, pane: DesktopPane, x: int, width: int, height: int) -> int:
         """Draw bounded search results with selection, preview and file actions."""
@@ -1027,22 +1150,36 @@ class DesktopView:
         if sidebar > 0:
             self.draw_places(ui, pane, height, sidebar)
         available: int = max(1, width - sidebar - preview)
-        dual: bool = self.dual and available >= 450
-        main_width: int = min(available - 220, max(220, available // 2 + self.split_shift)) if dual else available
+        dual: bool = pane.tab_id in self.splits and self.splits[pane.tab_id].enabled and available >= 450
+        main_width: int = available
+        second: DesktopPane = pane
+        if dual:
+            second = self.splits[pane.tab_id].pane
+            main_width = min(available - 220, max(220, available // 2 + self.splits[pane.tab_id].shift))
         self.draw_listing(ui, pane, sidebar, main_width, height, False, dual)
         if dual:
-            self.draw_listing(ui, self.second, sidebar + main_width, available - main_width, height, True, dual)
+            self.draw_listing(ui, second, sidebar + main_width, available - main_width, height, True, dual)
             rect(ui, sidebar + main_width, 114, 1, height - 114, 0, LINE)
+        if pane.mode != 3 and pane.location != self.seen_primary:
+            self.seen_primary = pane.location
+            self.remember_location(pane.location)
+        next_secondary: str = second.location if dual else ""
+        if next_secondary != self.seen_secondary:
+            self.seen_secondary = next_secondary
+            self.remember_location(next_secondary)
         if preview > 0:
-            shown: DesktopPane = self.second if dual and self.preview_second else pane
+            shown: DesktopPane = second if dual and self.preview_second else pane
             self.draw_preview(ui, shown, width - preview, preview, height)
         if sidebar > 100:
             adjust: int = resize_delta(ui, "resize-sidebar", "Độ rộng thanh vị trí", sidebar, height)
-            self.side_width = min(285, max(138, sidebar + adjust))
+            if adjust != 0:
+                self.side_width = min(285, max(138, sidebar + adjust))
         if dual:
             adjust: int = resize_delta(ui, "resize-split", "Độ rộng hai khung", sidebar + main_width, height)
-            self.split_shift = min(available // 2 - 220, max(220 - available // 2, main_width - available // 2 + adjust))
+            if adjust != 0:
+                self.splits[pane.tab_id].shift = min(available // 2 - 220, max(220 - available // 2, main_width - available // 2 + adjust))
         if preview > 0:
             adjust: int = resize_delta(ui, "resize-preview", "Độ rộng khung xem trước", width - preview, height)
-            self.preview_width = min(410, max(190, preview - adjust))
+            if adjust != 0:
+                self.preview_width = min(410, max(190, preview - adjust))
         self.files.draw(ui)
