@@ -2,3 +2,4 @@ platform/linux/tigr-files text eol=lf
 *.ttf binary
 *.png binary
 native/webp/build.sh text eol=lf
+*.pdf binary
