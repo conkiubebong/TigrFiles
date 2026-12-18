@@ -2330,6 +2330,19 @@ class DesktopView:
             edge: int = PDF_EDGES[pane.preview_zoom] if pdf else PREVIEW_EDGE
             image: int = self.media.request_preview(self.root, document, pane.preview_file, pane.preview_member, pane.preview_page if pdf else -1, edge)
             if image > 0:
+                if self.media.animation.frames > 0 and self.media.preview_image_key == self.media.wanted_preview:
+                    caption: str = "Phát lại" if self.media.animation.finished else ("Tạm dừng" if self.media.animation.playing else "Phát")
+                    played: bool = action(ui, "animation-play", caption, x + 24, top, 85, 30, self.small, False, True, caption + " ảnh động")
+                    self.media.animation_frame(played)
+                    frame_text: str = str(self.media.animation.frame + 1) + " / " + str(self.media.animation.frames)
+                    label(ui, x + 118, top + 8, width - 142, frame_text, self.small, MUTED)
+                    top += 36
+                    image_id: int = ui.make_id("animation-preview")
+                    ui.interact(image_id, x + 23, top, width - 46, max(1, height - top - 24), DUI_SENSE_HOVER, "image")
+                    ui.inspect_label(image_id, "Ảnh động")
+                    ui.inspect_int(image_id, "frame", self.media.animation.frame + 1)
+                    ui.inspect_int(image_id, "frames", self.media.animation.frames)
+                    ui.inspect_bool(image_id, "playing", self.media.animation.playing)
                 viewport_h: int = max(1, height - top - 24)
                 if pdf:
                     self.draw_pdf_image(ui, pane, image, x + 23, top, width - 46, viewport_h)

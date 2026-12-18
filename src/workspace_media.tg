@@ -3,7 +3,8 @@
 import browser_host as host
 from browser_process import ProcChild, proc_spawn
 from daomaiui.render.images import UiImages
-from preview_packet import PACKET_HEADER, PACKET_PDF, PACKET_PIXELS, PACKET_TEXT, PDF_HEADER, PREVIEW_EDGE, THUMB_EDGE
+from preview_animation import PreviewAnimation
+from preview_packet import ANIMATION_BYTES, PACKET_ANIMATION, PACKET_HEADER, PACKET_PDF, PACKET_PIXELS, PACKET_TEXT, PDF_HEADER, PREVIEW_EDGE, THUMB_EDGE
 from preview_worker import native_preview_type
 from proc_command import ProcCommand, ProcResult
 from tigr_http._bytes import decode_all, utf8_valid
@@ -38,9 +39,12 @@ class MediaJob:
         self.abandoned = False
         try:
             command: ProcCommand = ProcCommand(host.module_path())
-            command.args = ["--preview-worker", root, path, member, "thumb" if thumb else "preview", str(page), str(self.edge)]
+            selected: str = member if member != "" else path
+            animated: bool = not thumb and selected.lower().endswith(".gif")
+            mode: str = "thumb" if thumb else ("animation" if animated else "preview")
+            command.args = ["--preview-worker", root, path, member, mode, str(page), str(self.edge)]
             command.timeout_ms = WORKER_TIMEOUT_MS
-            command.max_output = PDF_HEADER + self.edge * self.edge * 4
+            command.max_output = ANIMATION_BYTES if animated else PDF_HEADER + self.edge * self.edge * 4
             self.child = proc_spawn(command)
             self.running = True
             return True
@@ -112,6 +116,7 @@ class WorkspaceMedia:
 
     images: UiImages
     video: WorkspaceVideo
+    animation: PreviewAnimation
     preview: MediaJob
     thumb: MediaJob
     preview_key: str
@@ -131,6 +136,7 @@ class WorkspaceMedia:
     def __init__(self) -> None:
         self.images = UiImages()
         self.video = WorkspaceVideo(self.images)
+        self.animation = PreviewAnimation()
         self.preview = MediaJob()
         self.thumb = MediaJob()
         self.preview_key = ""
@@ -147,26 +153,41 @@ class WorkspaceMedia:
         self.next_thumb = ""
         self.next_path = ""
 
+    def store_preview(self, width: int, height: int, pixels: list[int], key: str) -> None:
+        """Publish a raster in the existing preview slot."""
+        if self.preview_slot == 0:
+            self.preview_slot = self.images.register(width, height, pixels)
+        else:
+            self.images.update(self.preview_slot, width, height, pixels)
+        self.preview_has_image = True
+        self.preview_image_key = key
+
+    def animation_frame(self, toggle: bool) -> None:
+        """Change playback only while the animated preview is being painted."""
+        now: int = host.monotonic_millis()
+        changed: bool = self.animation.toggle(now) if toggle else self.animation.advance(now)
+        if changed:
+            self.store_preview(self.animation.width, self.animation.height, self.animation.pixels(), self.preview_key)
+
     def begin(self) -> None:
         """Publish completed replies before building this frame's draw commands."""
         if self.preview.poll() and not self.preview.abandoned and self.preview.key == self.wanted_preview:
             key: str = self.preview.key
             packet: list[int] = self.preview.packet()
+            self.animation.clear()
             self.preview_key = key
             self.preview_has_image = False
             self.preview_text = "Không thể tải bản xem trước."
             if len(packet) >= PACKET_HEADER and packet[0] == PACKET_TEXT:
                 if utf8_valid(packet, PACKET_HEADER, len(packet)):
                     self.preview_text = decode_all(packet[PACKET_HEADER:])
+            elif len(packet) >= PACKET_HEADER and packet[0] == PACKET_ANIMATION:
+                if self.animation.load(packet, host.monotonic_millis()):
+                    self.store_preview(self.animation.width, self.animation.height, self.animation.pixels(), key)
             else:
                 image: MediaPixels = MediaPixels(packet, self.preview.edge)
                 if image.width > 0:
-                    if self.preview_slot == 0:
-                        self.preview_slot = self.images.register(image.width, image.height, image.pixels)
-                    else:
-                        self.images.update(self.preview_slot, image.width, image.height, image.pixels)
-                    self.preview_has_image = True
-                    self.preview_image_key = key
+                    self.store_preview(image.width, image.height, image.pixels, key)
                     if image.pages > 0:
                         self.pdf_document = self.preview.document
                         self.pdf_pages = image.pages
@@ -221,6 +242,11 @@ class WorkspaceMedia:
     def finish(self, root: str) -> None:
         """Retire superseded work and start one visible thumbnail if idle."""
         self.video.finish()
+        if self.animation.frames > 0 and self.wanted_preview != self.preview_image_key:
+            self.animation.clear()
+            self.preview_has_image = False
+            self.preview_image_key = ""
+            self.preview_key = ""
         if self.wanted_preview == "":
             self.preview.cancel()
         if self.thumb.running and self.thumb.key not in self.wanted_thumbs:
@@ -232,6 +258,7 @@ class WorkspaceMedia:
     def clear(self) -> None:
         """Invalidate media after modifying or reloading the filesystem."""
         self.video.close()
+        self.animation.clear()
         self.preview.cancel()
         self.thumb.cancel()
         self.preview_has_image = False
@@ -249,5 +276,6 @@ class WorkspaceMedia:
     def close(self) -> None:
         """Release all media when changing workspaces or closing the window."""
         self.video.stop()
+        self.animation.clear()
         self.preview.stop()
         self.thumb.stop()

@@ -9,11 +9,12 @@ from jpeg import JpegImage, jpeg_decode
 from preview_orientation import RasterFit, jpeg_orientation
 from preview_webp import webp_packet
 from preview_pdf import pdf_packet
-from preview_packet import PACKET_TEXT, PDF_EDGES, PREVIEW_EDGE, THUMB_EDGE, pixel_packet
+from preview_packet import ANIMATION_EDGE, ANIMATION_FRAMES, ANIMATION_PIXELS, PACKET_ANIMATION, PACKET_TEXT, PDF_EDGES, PREVIEW_EDGE, THUMB_EDGE, pixel_packet
 from preview_pipe import write_preview_packet
 from tigr_http._bytes import decode_all, utf8, utf8_valid
 
 MAX_SOURCE_PIXELS = 2000000
+MAX_ANIMATION_SOURCE_PIXELS = 16000000
 
 def native_preview_type(name: str) -> str:
     """Identify formats rendered as pixels in both native builds."""
@@ -57,16 +58,10 @@ def png_packet(data: list[int], bound: int) -> list[int]:
             result.append(png.pixel_a(sx, sy) >> shift)
     return result
 
-def gif_packet(data: list[int], bound: int) -> list[int]:
-    """Decode the first composited GIF frame only."""
-    gif: GifDecoder = GifDecoder(data, MAX_SOURCE_PIXELS)
+def append_gif_pixels(result: list[int], gif: GifDecoder, pixels: bytearray, size: list[int]) -> None:
+    """Sample a full composited GIF canvas as BGRA."""
     width: int = gif.info.width
     height: int = gif.info.height
-    pixels: bytearray = bytearray(width * height * 4)
-    if not gif.read_frame(data, pixels):
-        raise ValueError("Empty GIF")
-    size: list[int] = scaled_size(width, height, bound)
-    result: list[int] = pixel_packet(size[0], size[1])
     for y in range(size[1]):
         for x in range(size[0]):
             index: int = (y * height // size[1] * width + x * width // size[0]) * 4
@@ -74,7 +69,47 @@ def gif_packet(data: list[int], bound: int) -> list[int]:
             result.append(int(pixels[index + 1]))
             result.append(int(pixels[index]))
             result.append(int(pixels[index + 3]))
+
+def gif_packet(data: list[int], bound: int) -> list[int]:
+    """Decode the first composited GIF frame only."""
+    gif: GifDecoder = GifDecoder(data, MAX_SOURCE_PIXELS)
+    pixels: bytearray = bytearray(gif.info.width * gif.info.height * 4)
+    if not gif.read_frame(data, pixels):
+        raise ValueError("Empty GIF")
+    size: list[int] = scaled_size(gif.info.width, gif.info.height, bound)
+    result: list[int] = pixel_packet(size[0], size[1])
+    append_gif_pixels(result, gif, pixels, size)
     return result
+
+def gif_animation(data: list[int], bound: int) -> list[int]:
+    """Keep one complete, bounded cycle or fall back to its poster."""
+    gif: GifDecoder = GifDecoder(data, MAX_SOURCE_PIXELS)
+    width: int = gif.info.width
+    height: int = gif.info.height
+    pixels: bytearray = bytearray(width * height * 4)
+    if not gif.read_frame(data, pixels):
+        raise ValueError("Empty GIF")
+    size: list[int] = scaled_size(width, height, min(bound, ANIMATION_EDGE))
+    limit: int = min(ANIMATION_FRAMES, min(ANIMATION_PIXELS // (size[0] * size[1]), MAX_ANIMATION_SOURCE_PIXELS // (width * height)))
+    result: list[int] = [PACKET_ANIMATION, size[0] & 255, size[0] >> 8, size[1] & 255, size[1] >> 8, 0, 0, 0, 0, 0, 0]
+    for frame in range(1, limit + 1):
+        delay: int = max(20, gif.delay_cs * 10)
+        result.append(delay & 255)
+        result.append((delay >> 8) & 255)
+        result.append(delay >> 16)
+        result.append(0)
+        append_gif_pixels(result, gif, pixels, size)
+        if not gif.read_frame(data, pixels):
+            if frame == 1:
+                return gif_packet(data, bound)
+            plays: int = 0 if gif.repeat_count == 0 else max(1, gif.repeat_count + 1)
+            result[5] = frame & 255
+            result[6] = frame >> 8
+            result[7] = plays & 255
+            result[8] = (plays >> 8) & 255
+            result[9] = plays >> 16
+            return result
+    return gif_packet(data, bound)
 
 def tiff_packet(data: list[int], bound: int) -> list[int]:
     """Decode the first TIFF page and orient its bounded display raster."""
@@ -113,7 +148,7 @@ def text_packet(text: str) -> list[int]:
     header: list[int] = [PACKET_TEXT, 0, 0, 0, 0]
     return header + utf8(text)
 
-def load_preview(root: str, path: str, member: str, thumb: bool, page: int = 0, edge: int = PREVIEW_EDGE) -> list[int]:
+def load_preview(root: str, path: str, member: str, thumb: bool, page: int = 0, edge: int = PREVIEW_EDGE, animate: bool = False) -> list[int]:
     """Resolve a regular file or ZIP member and return a bounded preview."""
     selected: str = member if member != "" else path
     image_type: str = native_preview_type(selected)
@@ -137,6 +172,8 @@ def load_preview(root: str, path: str, member: str, thumb: bool, page: int = 0, 
         if image_type == "image/webp":
             return webp_packet(data, bound)
         if image_type == "image/gif":
+            if animate and not thumb:
+                return gif_animation(data, bound)
             return gif_packet(data, bound)
         return tiff_packet(data, bound)
     if preview_type(selected) != "application/octet-stream":
@@ -153,11 +190,11 @@ def load_preview(root: str, path: str, member: str, thumb: bool, page: int = 0, 
         text = text[0:12000] + "\n\nChỉ hiển thị phần đầu của tệp."
     return text_packet(text if text != "" else "(Tệp trống)")
 
-def run_preview(root: str, path: str, member: str, thumb: bool, page: int = 0, edge: int = PREVIEW_EDGE) -> None:
+def run_preview(root: str, path: str, member: str, thumb: bool, page: int = 0, edge: int = PREVIEW_EDGE, animate: bool = False) -> None:
     """Return either one valid packet or no bytes when a thumbnail is unavailable."""
     packet: list[int] = []
     try:
-        packet = load_preview(host.real_path(root), path, member, thumb, page, edge)
+        packet = load_preview(host.real_path(root), path, member, thumb, page, edge, animate)
     except Exception:
         if not thumb:
             packet = text_packet("Không thể đọc tệp hoặc tệp vượt giới hạn xem trước.")

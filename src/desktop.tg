@@ -63,7 +63,7 @@ def main() -> None:
     if len(args) in [5, 6, 7] and args[0] == "--preview-worker":
         page: int = int(args[5]) if len(args) >= 6 else 0
         edge: int = int(args[6]) if len(args) == 7 else PREVIEW_EDGE
-        run_preview(args[1], args[2], args[3], args[4] == "thumb", page, edge)
+        run_preview(args[1], args[2], args[3], args[4] == "thumb", page, edge, args[4] == "animation")
         return
     if len(args) == 5 and args[0] == "--shell-worker":
         run_shell(args[1], args[2], args[3], args[4])

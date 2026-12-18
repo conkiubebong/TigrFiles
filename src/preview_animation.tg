@@ -1,0 +1,112 @@
+"""Validate one animation cycle and advance the preview using a monotonic clock."""
+
+from preview_packet import ANIMATION_EDGE, ANIMATION_FRAMES, ANIMATION_HEADER, ANIMATION_PIXELS, PACKET_ANIMATION, preview_u32
+
+class PreviewAnimation:
+    """Playback state for a bounded sequence of composited BGRA frames."""
+
+    packet: list[int]
+    width: int
+    height: int
+    frames: int
+    frame: int
+    plays: int
+    completed: int
+    deadline: int
+    remaining: int
+    playing: bool
+    finished: bool
+
+    def __init__(self) -> None:
+        self.clear()
+
+    def clear(self) -> None:
+        """Discard a reply and its playback state."""
+        self.packet = []
+        self.width = 0
+        self.height = 0
+        self.frames = 0
+        self.frame = 0
+        self.plays = 0
+        self.completed = 0
+        self.deadline = 0
+        self.remaining = 0
+        self.playing = False
+        self.finished = False
+
+    def load(self, packet: list[int], now: int) -> bool:
+        """Validate exact dimensions, counts, byte length and frame durations."""
+        if len(packet) < ANIMATION_HEADER or packet[0] != PACKET_ANIMATION:
+            return False
+        width: int = packet[1] | packet[2] << 8
+        height: int = packet[3] | packet[4] << 8
+        frames: int = packet[5] | packet[6] << 8
+        plays: int = preview_u32(packet, 7)
+        if width < 1 or width > ANIMATION_EDGE or height < 1 or height > ANIMATION_EDGE:
+            return False
+        if frames < 2 or frames > ANIMATION_FRAMES or width * height * frames > ANIMATION_PIXELS or plays < 0 or plays > 65536:
+            return False
+        stride: int = (width * height + 1) * 4
+        if len(packet) != ANIMATION_HEADER + stride * frames:
+            return False
+        for offset in range(ANIMATION_HEADER, len(packet), stride):
+            delay: int = preview_u32(packet, offset)
+            if delay < 20 or delay > 655350:
+                return False
+        self.packet = packet
+        self.width = width
+        self.height = height
+        self.frames = frames
+        self.plays = plays
+        self.restart(now)
+        return True
+
+    def offset(self) -> int:
+        """Locate the delay field of the displayed frame."""
+        return ANIMATION_HEADER + self.frame * (self.width * self.height + 1) * 4
+
+    def pixels(self) -> list[int]:
+        """Materialize only the frame sent to the UI image registry."""
+        start: int = self.offset() + 4
+        packet: list[int] = self.packet
+        result: list[int] = []
+        for i in range(start, start + self.width * self.height * 4, 4):
+            result.append(preview_u32(packet, i))
+        return result
+
+    def restart(self, now: int) -> None:
+        """Begin from the first frame with the original loop count."""
+        self.frame = 0
+        self.completed = 0
+        self.finished = False
+        self.playing = True
+        self.deadline = now + preview_u32(self.packet, self.offset())
+
+    def toggle(self, now: int) -> bool:
+        """Pause and resume the current frame or replay a finished animation."""
+        if self.finished:
+            self.restart(now)
+            return True
+        if self.playing:
+            self.remaining = max(1, self.deadline - now)
+        else:
+            self.deadline = now + self.remaining
+        self.playing = not self.playing
+        return False
+
+    def advance(self, now: int) -> bool:
+        """Advance one visible frame when due, holding the last finite frame."""
+        if not self.playing or now < self.deadline:
+            return False
+        if self.frame + 1 == self.frames:
+            if self.plays > 0:
+                self.completed += 1
+                if self.completed == self.plays:
+                    self.playing = False
+                    self.finished = True
+                    return False
+            self.frame = 0
+        else:
+            self.frame += 1
+        self.deadline = now + preview_u32(self.packet, self.offset())
+        return True
