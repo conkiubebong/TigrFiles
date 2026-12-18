@@ -14,6 +14,7 @@ from daomaiui.debug.snapshot import dui_debug_snapshot, dui_debug_accessibility_
 from native_inspector import poll_inspector
 from file_worker import execute_file_operation
 from search_worker import build_search_index, query_search_index
+from folder_worker import run_folder_worker
 from preview_worker import run_preview
 from video_stage import run_video_stage
 from preview_packet import PREVIEW_EDGE
@@ -66,6 +67,9 @@ def main() -> None:
         return
     if len(args) >= 5 and args[0] == "--search-index-query":
         query_search_index([host.real_path(args[1])] + args[5:], host.real_path(args[2]), args[3], args[4])
+        return
+    if len(args) == 4 and args[0] == "--folder-worker" and args[3] in ["listing", "shortcuts"]:
+        run_folder_worker(args[1], args[2], args[3])
         return
     if len(args) in [5, 6, 7] and args[0] == "--preview-worker":
         page: int = int(args[5]) if len(args) >= 6 else 0
@@ -173,17 +177,6 @@ def main() -> None:
         drag_smoke.prepare(app)
     batch_smoke: BatchSmoke = BatchSmoke(args[2] if smoke_batch else "")
     history_smoke: HistorySmoke = HistorySmoke(args[2] if smoke_history else "", smoke_history and args[1] == "--smoke-history-read")
-    if smoke:
-        pane: DesktopPane = app.tabs[app.active]
-        for i in range(len(pane.rows)):
-            if pane.rows[i].entry.name == "sample.zip":
-                pane.toggle(i)
-                assert pane.rows[i + 1].entry.name == "Ghi chú"
-                pane.toggle(i + 1)
-                assert pane.rows[i + 2].entry.name == "hướng dẫn.txt"
-                pane.select(pane.rows[i + 2])
-                break
-        assert pane.preview_name == "hướng dẫn.txt"
     ui: Ui = Ui()
     if launch_search:
         app.open_launcher(ui)
@@ -218,15 +211,28 @@ def main() -> None:
     frame: UiInput = UiInput()
     pixels: UiFramebuffer = UiFramebuffer()
     count: int = 0
+    smoke_start: int = -1
     while window.poll(frame, 75):
-        if smoke and count == 1:
+        if smoke and smoke_start < 0 and app.tabs[app.active].rows_loaded:
+            pane: DesktopPane = app.tabs[app.active]
+            for i in range(len(pane.rows)):
+                if pane.rows[i].entry.name == "sample.zip":
+                    pane.toggle(i)
+                    assert pane.rows[i + 1].entry.name == "Ghi chú"
+                    pane.toggle(i + 1)
+                    assert pane.rows[i + 2].entry.name == "hướng dẫn.txt"
+                    pane.select(pane.rows[i + 2])
+                    break
+            assert pane.preview_name == "hướng dẫn.txt"
+            smoke_start = count
+        if smoke and smoke_start >= 0 and count == smoke_start + 1:
             plus: list[int] = locate(ui, "+")
             assert len(plus) == 2
             frame.pointer_move(plus[0], plus[1])
             frame.pointer_button(0, True)
-        if smoke and count == 2:
+        if smoke and smoke_start >= 0 and count == smoke_start + 2:
             frame.pointer_button(0, False)
-        if smoke and count == 4:
+        if smoke and smoke_start >= 0 and count == smoke_start + 4:
             assert len(app.tabs) == 2
             assert app.active == 1
             app.tabs[1].enter("Tài liệu")
@@ -297,6 +303,7 @@ def main() -> None:
                     if not folder:
                         next_app.reveal_in_pane(next_pane, item)
                 app.search.close()
+                app.close_folder_workers()
                 app.launcher_apps.close()
                 app.shell.stop()
                 app.media.close()
@@ -306,7 +313,7 @@ def main() -> None:
                 session = next_session
             except Exception as error:
                 app.files.notice = str(error)
-        if smoke_reveal:
+        if smoke_reveal and app.tabs[app.active].rows_loaded and app.tabs[app.active].pending_reveal == "":
             pane = app.tabs[app.active]
             assert pane.location == ""
             assert pane.selected_item() == launch_item
@@ -318,7 +325,7 @@ def main() -> None:
             host.write_text(args[3], app.session_state())
             print("DaoMaiUI native launch passed")
             break
-        if smoke_session:
+        if smoke_session and app.tabs[app.active].rows_loaded:
             break
         if smoke_layout and layout.verify(app, ui, pixels):
             break
@@ -338,13 +345,14 @@ def main() -> None:
             break
         if smoke and count > 180:
             assert False
-        if smoke and count >= 6 and "Nội dung trong ZIP" in app.media.preview_text:
+        if smoke and smoke_start >= 0 and count >= smoke_start + 6 and "Nội dung trong ZIP" in app.media.preview_text:
             host.write_text(args[2] + ".json", dui_debug_snapshot(ui))
             host.write_text(args[2] + ".a11y.json", dui_debug_accessibility_tree(ui))
             host.write_text(args[2] + ".ppm", dui_fb_to_ppm(pixels))
             print("DaoMaiUI native smoke passed")
             break
     app.search.close()
+    app.close_folder_workers()
     app.launcher_apps.close()
     app.shell.stop()
     app.media.close()

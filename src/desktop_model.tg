@@ -108,6 +108,8 @@ class DesktopPane:
     rows: list[DesktopRow]
     rows_loaded: bool
     rows_truncated: bool
+    load_version: int
+    pending_reveal: str
     grid_rows: list[DesktopRow]
     grid_valid: bool
     grid_query: str
@@ -171,6 +173,7 @@ class DesktopPane:
         self.detail_valid = False
         self.detail_query = ""
         self.detail_day = -1
+        self.load_version = 0
         self.refresh()
 
     def name(self) -> str:
@@ -185,6 +188,8 @@ class DesktopPane:
         self.rows = []
         self.rows_loaded = False
         self.rows_truncated = False
+        self.load_version += 1
+        self.pending_reveal = ""
         self.grid_rows = []
         self.grid_valid = False
         self.grid_query = ""
@@ -196,19 +201,16 @@ class DesktopPane:
         self.clear_selection()
         self.error = ""
 
-    def ensure_rows(self) -> None:
-        """Read this pane on demand after navigation or invalidation."""
-        if self.rows_loaded:
-            return
+    def load_rows(self, listing: BrowserListing, failed: bool) -> None:
+        """Publish a complete level using the pane's current sorting settings."""
         self.rows_loaded = True
-        try:
-            listing: BrowserListing = list_entries(resolve(self.root, self.location))
-            self.append_rows(listing, self.location, "", 0, False, self.rows)
-            self.rows_truncated = listing.truncated
-            if self.rows_truncated:
-                self.error = tr("Chỉ hiển thị tối đa 5.000 mục.")
-        except Exception:
+        if failed:
             self.error = tr("Không thể đọc thư mục.")
+            return
+        self.append_rows(listing, self.location, "", 0, False, self.rows)
+        self.rows_truncated = listing.truncated
+        if self.rows_truncated:
+            self.error = tr("Chỉ hiển thị tối đa 5.000 mục.")
 
     def grid_entries(self) -> list[DesktopRow]:
         """Reuse the filtered immediate children while scrolling and painting."""
@@ -275,7 +277,6 @@ class DesktopPane:
 
     def details(self, today: int) -> list[int]:
         """Build visible row indexes and group headers once per view change."""
-        self.ensure_rows()
         if self.detail_valid and self.detail_query == self.filter and self.detail_day == today:
             return self.detail_slots
         query: str = self.filter.lower()
@@ -478,14 +479,13 @@ class DesktopPane:
         """Select a direct child and scroll the details list to its row."""
         if parent_path(path) != self.location:
             raise ValueError(tr("Mục không nằm trong thư mục đang mở."))
-        self.ensure_rows()
-        absolute: str = resolve(self.root, path)
         found: bool = False
         for row in self.rows:
             if row.path == path and row.member == "":
                 found = True
                 break
         if not found:
+            absolute: str = resolve(self.root, path)
             entry: BrowserEntry = describe_entry(absolute, host.path_base(absolute))
             self.rows.append(DesktopRow(entry, path, "", 0))
             ordered: list[DesktopRow] = []
@@ -533,7 +533,6 @@ class DesktopPane:
         if kind == "leaf":
             return level
         if path == self.location and member == "" and kind == "folder":
-            self.ensure_rows()
             for row in self.rows:
                 if row.depth == 0:
                     level.rows.append(row)

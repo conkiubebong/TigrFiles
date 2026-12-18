@@ -1,0 +1,110 @@
+"""Read a visible directory or root shortcuts through a bounded child pipe."""
+
+import browser_host as host
+from browser_core import BrowserEntry, BrowserListing, ROW_LIMIT, decode_path, list_entries, resolve
+from browser_process import ProcChild, proc_spawn
+from hexcodec import bytes_to_hex
+from proc_command import ProcCommand, ProcResult
+from tigr_http._bytes import utf8
+
+SHORTCUT_LIMIT = 7
+FOLDER_REPLY_LIMIT = 8200000
+
+def run_folder_worker(root: str, path: str, mode: str) -> None:
+    """Emit one ordered listing; hex names keep tabs and newlines unambiguous."""
+    listing: BrowserListing = BrowserListing()
+    try:
+        if mode == "shortcuts":
+            for shortcut in host.read_dir(root):
+                if shortcut.kind == host.FILE_DIR:
+                    listing.entries.append(BrowserEntry(shortcut.name, "folder", 0, 0))
+                    if len(listing.entries) == SHORTCUT_LIMIT:
+                        break
+        else:
+            listing = list_entries(resolve(root, path))
+    except Exception:
+        print("error")
+        return
+    print("limited" if listing.truncated else "complete")
+    for entry in listing.entries:
+        print(entry.kind + "|" + str(entry.size) + "|" + str(entry.modified) + "|" + bytes_to_hex(utf8(entry.name)))
+
+def folder_reply(result: ProcResult) -> BrowserListing:
+    """Read an entire worker reply before making any part of it visible."""
+    if not result.success() or result.stdout_truncated:
+        raise ValueError("Incomplete folder reply")
+    lines: list[str] = result.out_text().replace("\r\n", "\n").split("\n")
+    if len(lines) < 2 or len(lines) > ROW_LIMIT + 2 or lines[0] not in ["complete", "limited"] or lines[-1] != "":
+        raise ValueError("Invalid folder reply")
+    listing: BrowserListing = BrowserListing()
+    listing.truncated = lines[0] == "limited"
+    for index in range(1, len(lines) - 1):
+        fields: list[str] = lines[index].split("|")
+        if len(fields) != 4 or fields[0] not in ["folder", "file", "zip", "special"]:
+            raise ValueError("Invalid folder entry")
+        name: str = decode_path(fields[3], 1024)
+        if name == "" or "/" in name or chr(0) in name:
+            raise ValueError("Invalid folder entry name")
+        listing.entries.append(BrowserEntry(name, fields[0], int(fields[1]), int(fields[2])))
+    return listing
+
+class FolderJob:
+    """Own a single process and ignore any result from a superseded request."""
+
+    child: ProcChild
+    key: str
+    running: bool
+    failed: bool
+    listing: BrowserListing
+
+    def __init__(self) -> None:
+        self.child = ProcChild()
+        self.key = ""
+        self.running = False
+        self.failed = False
+        self.listing = BrowserListing()
+
+    def cancel(self) -> None:
+        """Invalidate the request before asking its process to exit."""
+        if self.running and self.key != "":
+            self.key = ""
+            self.child.kill()
+
+    def close(self) -> None:
+        """Reap the owned worker when leaving a workspace."""
+        if self.running:
+            self.cancel()
+            self.child.wait()
+            self.running = False
+
+    def poll(self, key: str, root: str, path: str, mode: str) -> bool:
+        """Start or advance the requested listing without waiting for I/O."""
+        if self.running:
+            if self.key != key:
+                self.cancel()
+            if self.child.pump(0):
+                return False
+            self.running = False
+            if self.key != "" and self.key == key:
+                self.failed = False
+                self.listing = BrowserListing()
+                try:
+                    self.listing = folder_reply(self.child.result())
+                except Exception:
+                    self.failed = True
+                return True
+        if key == "":
+            return False
+        try:
+            command: ProcCommand = ProcCommand(host.module_path())
+            command.args = ["--folder-worker", root, path, mode]
+            command.timeout_ms = 30000
+            command.max_output = FOLDER_REPLY_LIMIT if mode == "listing" else 16384
+            self.child = proc_spawn(command)
+            self.key = key
+            self.running = True
+            return False
+        except Exception:
+            self.failed = True
+            self.listing = BrowserListing()
+            return True

@@ -32,7 +32,8 @@ from desktop_text_editor import EDIT_TEXT, TextEditor
 from text_revision import editable_name
 from workspace_settings import LAUNCHER_KEYS, SETTINGS, VIEW_LABELS, WorkspaceSettings, global_chord_from_event, global_chord_from_text, global_chord_label, global_key_name, GLOBAL_MODIFIERS
 import browser_host as host
-from browser_core import decode_path, resolve
+from browser_core import BrowserListing, decode_path, resolve
+from folder_worker import FolderJob, SHORTCUT_LIMIT
 from file_operations import nested_path, same_path
 from tigrfs.path import is_abs
 
@@ -273,6 +274,10 @@ class DesktopView:
     preview_lines: list[str]
     preview_layout_text: str
     preview_layout_width: int
+    folder_primary: FolderJob
+    folder_secondary: FolderJob
+    folder_shortcuts: FolderJob
+    shortcuts_ready: bool
 
     def __init__(self, root: str, font_id: int) -> None:
         self.root = root
@@ -352,6 +357,10 @@ class DesktopView:
         self.seen_secondary = ""
         self.shortcuts = []
         self.short_names = []
+        self.folder_primary = FolderJob()
+        self.folder_secondary = FolderJob()
+        self.folder_shortcuts = FolderJob()
+        self.shortcuts_ready = False
         self.preview_scroll = 0
         self.media = WorkspaceMedia()
         self.preview_lines = []
@@ -360,11 +369,6 @@ class DesktopView:
         self.font = dui_font_handle(font_id, 15) if font_id >= 0 else 16
         self.title_font = dui_font_handle(font_id, 25) if font_id >= 0 else 25
         self.small = dui_font_handle(font_id, 13) if font_id >= 0 else 13
-        self.tabs[0].ensure_rows()
-        for row in self.tabs[0].rows:
-            if row.entry.kind == "folder" and len(self.shortcuts) < 7:
-                self.shortcuts.append(row.path)
-                self.short_names.append(row.entry.name)
 
     def remember_location(self, path: str) -> None:
         """Move a visited folder to the front of the recent locations list."""
@@ -511,15 +515,9 @@ class DesktopView:
         self.reveal_in_pane(self.tabs[self.active], item)
 
     def reveal_in_pane(self, pane: DesktopPane, item: str) -> None:
-        """Apply the saved order before placing the target in view."""
-        try:
-            order: FolderOrder = FolderOrder()
-            if pane.location in self.orders:
-                order = self.orders[pane.location]
-            pane.apply_order(order)
-            pane.reveal_item(item, self.today() if pane.group == 1 else -1)
-        except Exception as error:
-            self.files.notice = str(error)
+        """Queue the item until the visible listing and its saved order are ready."""
+        pane.mode = 0
+        pane.pending_reveal = item
 
     def close_tab(self, index: int) -> None:
         """Close a tab and remember it for the reopen shortcut."""
@@ -1320,7 +1318,8 @@ class DesktopView:
             self.splits[id].pane.refresh()
         self.shortcuts = []
         self.short_names = []
-        self.read_shortcuts()
+        self.shortcuts_ready = False
+        self.folder_shortcuts.cancel()
 
     def apply_file_result(self) -> None:
         """Rebase bookmarks and clipboard as each successful move is reported."""
@@ -1382,16 +1381,36 @@ class DesktopView:
             for i in range(len(self.pins)):
                 self.pins[i] = rebase_path(self.pins[i], old, new)
 
-    def read_shortcuts(self) -> None:
-        """Reload the first shortcuts at the selected root."""
-        try:
-            listing = host.read_dir(self.root)
-            for item in listing:
-                if item.kind == host.FILE_DIR and len(self.shortcuts) < 7:
-                    self.shortcuts.append(item.name)
-                    self.short_names.append(item.name)
-        except Exception:
-            pass
+    def set_shortcuts(self, listing: BrowserListing) -> None:
+        """Use one completed root listing for the sidebar's directory links."""
+        self.shortcuts_ready = True
+        for item in listing.entries:
+            if item.kind == "folder" and len(self.shortcuts) < SHORTCUT_LIMIT:
+                self.shortcuts.append(item.name)
+                self.short_names.append(item.name)
+
+    def poll_folder(self, pane: DesktopPane, job: FolderJob) -> None:
+        """Resolve only the current visible request and any pending reveal."""
+        key: str = ""
+        if pane.mode != 3 and not pane.rows_loaded:
+            key = str(pane.tab_id) + "/" + str(pane.load_version)
+        if job.poll(key, self.root, pane.location, "listing"):
+            pane.load_rows(job.listing, job.failed)
+            if pane.location == "" and not self.shortcuts_ready:
+                self.set_shortcuts(job.listing)
+        if pane.mode != 3 and pane.rows_loaded and pane.pending_reveal != "":
+            item: str = pane.pending_reveal
+            pane.pending_reveal = ""
+            try:
+                pane.reveal_item(item, self.today() if pane.group == 1 else -1)
+            except Exception as error:
+                self.files.notice = str(error)
+
+    def close_folder_workers(self) -> None:
+        """Cancel and reap outstanding directory reads."""
+        self.folder_primary.close()
+        self.folder_secondary.close()
+        self.folder_shortcuts.close()
 
     def open_history(self, ui: Ui) -> None:
         """Open the workspace's recent file changes."""
@@ -1565,14 +1584,16 @@ class DesktopView:
         if pane.mode != 3:
             self.draw_order_menu(ui, pane, order, x, width)
             pane.apply_order(order)
-            pane.ensure_rows()
+        self.poll_folder(pane, self.folder_secondary if secondary else self.folder_primary)
         label(ui, x + 20, 169, width - (155 if pane.mode != 3 and width >= 220 else 36), path_label, self.small, MUTED)
         if pane.mode != 3:
             self.files_drag.target(pane.location, 1, x + 4, 192, width - 8, height - 228)
         count: int = 0
         density: int = order.density if order.density >= 0 else self.settings.density
         grid_size: int = order.grid_size if order.grid_size >= 0 else self.settings.grid_size
-        if pane.mode == 1:
+        if pane.mode != 3 and not pane.rows_loaded:
+            label(ui, x + 21, 208, width - 42, tr("Đang đọc thư mục…"), self.font, MUTED)
+        elif pane.mode == 1:
             count = self.draw_grid(ui, pane, x, width, height, secondary, grid_size)
         elif pane.mode == 2:
             count = self.draw_columns(ui, pane, x, width, height, secondary, density)
@@ -1581,7 +1602,7 @@ class DesktopView:
         else:
             count = self.draw_details(ui, pane, x, width, height, secondary, density)
         rect(ui, x, height - 34, width, 1, 0, LINE)
-        status: str = pane.error if pane.error != "" else str(count) + tr(" mục")
+        status: str = tr("Đang đọc thư mục…") if pane.mode != 3 and not pane.rows_loaded else pane.error if pane.error != "" else str(count) + tr(" mục")
         if len(pane.checked) > 1:
             status += tr("    ·    Đã chọn ") + str(len(pane.checked))
         if self.files.running:
@@ -2675,6 +2696,15 @@ class DesktopView:
         if dual:
             self.draw_listing(ui, second, sidebar + main_width, available - main_width, height, True, dual)
             rect(ui, sidebar + main_width, 114, 1, height - 114, 0, LINE)
+        else:
+            self.folder_secondary.poll("", self.root, "", "listing")
+        shortcuts_key: str = ""
+        primary_root: bool = pane.mode != 3 and pane.location == ""
+        secondary_root: bool = dual and second.mode != 3 and second.location == ""
+        if sidebar >= 100 and not self.shortcuts_ready and not primary_root and not secondary_root:
+            shortcuts_key = "root-shortcuts"
+        if self.folder_shortcuts.poll(shortcuts_key, self.root, "", "shortcuts"):
+            self.set_shortcuts(self.folder_shortcuts.listing)
         if pane.mode != 3 and pane.location != self.seen_primary:
             self.seen_primary = pane.location
             self.remember_location(pane.location)
