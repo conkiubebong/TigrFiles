@@ -7,12 +7,10 @@ import {promisify} from "node:util";
 import {crc32, deflateRawSync} from "node:zlib";
 
 const exec = promisify(execFile);
-const linux = process.argv[2] === "debian";
+const linux = process.platform === "linux";
 const binary = process.env.TIGR_NATIVE_BIN;
 assert(binary, "Set TIGR_NATIVE_BIN to the extracted native launcher");
-const local = await mkdtemp(absolute("out/ops-fixture-"));
-const distro = ["-d", "Debian", "--exec"];
-const wsl = async (args) => (await exec("wsl.exe", [...distro, ...args], {windowsHide: true})).stdout;
+const local = await mkdtemp(absolute(process.env.TIGR_TEST_VOLUME ?? "out", "ops-fixture-"));
 
 function zip(entries) {
   const items = [], directory = [];
@@ -76,30 +74,13 @@ badCrc.writeUInt32LE(0, second + 16);
 badCrc.writeUInt32LE(0, secondLocal + 14);
 await writeFile(join(local, "broken.zip"), badCrc);
 
-let root = local;
-let external;
-if (linux) {
-  root = (await wsl(["mktemp", "-d", "/tmp/tigr-files-ops-XXXXXX"])).trim();
-  const translated = (await wsl(["wslpath", "-a", local])).trim();
-  await wsl(["cp", "-a", translated + "/.", root]);
-  external = (await wsl(["mktemp", "-d", "/dev/shm/tigr-files-ops-XXXXXX"])).trim();
-  assert.notEqual(
-    (await wsl(["stat", "-c", "%d", root])).trim(),
-    (await wsl(["stat", "-c", "%d", external])).trim()
-  );
-} else {
-  external = await mkdtemp(join(tmpdir(), "tigr-files-ops-"));
-  assert.notEqual((await stat(root)).dev, (await stat(external)).dev);
-}
+const root = local;
+const external = await mkdtemp(join(linux ? "/dev/shm" : tmpdir(), "tigr-files-ops-"));
+assert.notEqual((await stat(root)).dev, (await stat(external)).dev, "The destination must be on another volume");
 
-function pathAt(base, relative) {
-  return linux ? base + "/" + relative : join(base, relative);
-}
 async function operation(verb, source, dest = "Nơi đến", name = "", policy = "ask") {
   const args = ["--file-op", root, verb, source, dest, name, policy];
-  const {stdout, stderr} = linux
-    ? await exec("wsl.exe", [...distro, binary, ...args], {windowsHide: true, timeout: 25000})
-    : await exec(binary, args, {windowsHide: true, timeout: 25000});
+  const {stdout, stderr} = await exec(binary, args, {windowsHide: true, timeout: 25000});
   assert.equal(stderr, "");
   const [code, target, detail] = stdout.replace(/\r\n/g, "\n").split("\n");
   return {code, target, detail};
@@ -110,17 +91,13 @@ async function expect(code, verb, source, dest, name, policy) {
   return result;
 }
 async function contents(relative, base = root) {
-  const full = pathAt(base, relative);
-  return linux ? wsl(["cat", "--", full]) : readFile(full, "utf8");
+  return readFile(join(base, relative), "utf8");
 }
 async function absent(relative, base = root) {
-  const full = pathAt(base, relative);
-  if (linux) await assert.rejects(wsl(["test", "-e", full]));
-  else await assert.rejects(stat(full), {code: "ENOENT"});
+  await assert.rejects(stat(join(base, relative)), {code: "ENOENT"});
 }
 async function names(relative, base = root) {
-  const full = pathAt(base, relative);
-  return linux ? (await wsl(["ls", "-A", "--", full])).trim().split("\n") : readdir(full);
+  return readdir(join(base, relative));
 }
 
 await expect("done", "mkdir", "", "Nơi đến", "Thư mục mới");

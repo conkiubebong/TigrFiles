@@ -5,7 +5,7 @@ import {join, resolve} from "node:path";
 import {promisify} from "node:util";
 
 const exec = promisify(execFile);
-const linux = process.argv[2] === "debian";
+const linux = process.platform === "linux";
 const binary = process.env.TIGR_NATIVE_BIN;
 assert(binary, "Set TIGR_NATIVE_BIN to the native launcher");
 const local = await mkdtemp(resolve("out/archive-fixture-"));
@@ -35,21 +35,13 @@ for (let i = 0; i < 240; i++) {
 }
 assert(Buffer.byteLength(longSelection.join(" ")) > 32767);
 
-const wsl = ["-d", "Debian", "--exec"];
 const options = {windowsHide: true, timeout: 55000};
-const translate = async (path) => (await exec("wsl.exe", [...wsl, "wslpath", "-a", path], options)).stdout.trim();
-let root = fixture;
-let capture = local;
-if (linux) {
-  root = (await exec("wsl.exe", [...wsl, "mktemp", "-d"], options)).stdout.trim();
-  await exec("wsl.exe", [...wsl, "cp", "-a", (await translate(fixture)) + "/.", root], options);
-  capture = await translate(local);
-}
+const root = fixture;
 function create(paths, directory, name, policy = "ask") {
   const args = ["--zip-create", root, directory, name, policy];
   const input = paths.map(path => Buffer.from(path).toString("hex")).join("\n");
   return new Promise((done, fail) => {
-    const child = linux ? spawn("wsl.exe", [...wsl, binary, ...args], options) : spawn(binary, args, options);
+    const child = spawn(binary, args, options);
     let stdout = "", stderr = "";
     child.stdout.setEncoding("utf8").on("data", value => { stdout += value; });
     child.stderr.setEncoding("utf8").on("data", value => { stderr += value; });
@@ -60,11 +52,10 @@ function create(paths, directory, name, policy = "ask") {
   });
 }
 async function read(path) {
-  if (linux) return (await exec("wsl.exe", [...wsl, "cat", root + "/" + path], options)).stdout;
   return readFile(join(root, path), "utf8");
 }
-const native = (args, gui = false) => linux
-  ? exec("wsl.exe", [...wsl, ...(gui ? ["xvfb-run", "-a"] : []), binary, ...args], options)
+const native = (args, gui = false) => linux && gui
+  ? exec("xvfb-run", ["-a", binary, ...args], options)
   : exec(binary, args, options);
 
 const selected = [
@@ -85,13 +76,12 @@ for (const [name, data] of [
 ]) {
   assert.equal(await read(directory + "/" + name), data);
 }
-if (linux) await exec("wsl.exe", [...wsl, "test", "-d", root + "/" + directory + "/Ảnh/Rỗng"], options);
-else assert.deepEqual(await readdir(join(root, directory, "Ảnh/Rỗng")), []);
+assert.deepEqual(await readdir(join(root, directory, "Ảnh/Rỗng")), []);
 
 assert.equal((await create(["Ảnh"], "Ảnh", "Vòng.zip")).state, "error");
 assert.equal((await create(["../outside"], "Đích", "Vượt.zip")).state, "error");
 assert.equal((await create(["Ảnh"], "Đích", "../Vượt.zip")).state, "error");
-if (!linux) assert.deepEqual((await readdir(join(root, "Đích"))).sort(), ["Bộ ZIP (2)", "Bộ ZIP (2).zip", "Bộ ZIP.zip"].sort());
+assert.deepEqual((await readdir(join(root, "Đích"))).sort(), ["Bộ ZIP (2)", "Bộ ZIP (2).zip", "Bộ ZIP.zip"].sort());
 
 const boundedInput = await create(longSelection, "Đích", "Danh sách.zip");
 assert.equal(boundedInput.state, "done");
@@ -105,7 +95,7 @@ assert.deepEqual(concurrent.map(x => x.state).sort(), ["conflict", "done"]);
 
 assert.equal((await create(["Luồng/01 - Ghi chú.txt"], "Luồng", "A - Nguồn.zip")).state, "done");
 assert.equal((await create(["Luồng/02 - Bản đồ.txt"], "Luồng", "B - Nguồn.zip")).state, "done");
-const replay = await native([root, "--smoke-archive", capture + "/archive"], true);
+const replay = await native([root, "--smoke-archive", join(local, "archive")], true);
 assert.match(replay.stdout, /archive selection, custom name, conflict and batch extraction passed/, replay.stderr);
 const guiArchive = await native(["--file-op", root, "extract", "Luồng/Bộ hồ sơ (2).zip", "Đích", "", "ask"]);
 assert.match(guiArchive.stdout, /^done/);

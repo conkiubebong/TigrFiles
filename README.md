@@ -127,7 +127,7 @@ Get-Content out/dist/SHA256SUMS-0.19.0
 
 Nếu checkout module nằm ở vị trí khác, truyền `-ModuleRoot` và `-HttpRepo`. Script kiểm SHA-256 của nguồn libwebp trước khi biên dịch bộ giải mã CPU đi kèm. Hai gói portable chứa bộ giải mã, tài sản giao diện, font DejaVu và thông báo giấy phép. Mỗi gói ghi phiên bản compiler, commit, target và thời điểm build trong `build.json`.
 
-Để kiểm hủy ZIP, trỏ `TIGR_NATIVE_BIN` vào `tigr-files.exe` trên Windows hoặc `tigr-files` trên Debian rồi chạy `node tests/archive_control.mjs` tại thư mục dự án. Debian cần `xvfb` và `xauth` để replay giao diện từ terminal.
+Để kiểm ZIP và thao tác tệp, trỏ `TIGR_NATIVE_BIN` vào `tigr-files.exe` trên Windows hoặc `tigr-files` trên Debian rồi chạy `node tests/archive.mjs`, `node tests/archive_control.mjs` và `node tests/operations.mjs` tại thư mục dự án. Debian cần `xvfb` và `xauth` để replay giao diện từ terminal. Khi kiểm một ổ ext4 đã gắn, đặt `TIGR_TEST_VOLUME` bằng đường dẫn vào ổ để `tests/operations.mjs` tạo thư mục thử ở đó.
 
 `tests/fixture.ps1` tạo dữ liệu mẫu. `tests/smoke.mjs` kiểm API trên Windows và Debian, và có thể dùng Playwright để kiểm dải tab, mở nhánh và bố cục hẹp của bản Web. `tests/operations.mjs` kiểm lỗi trùng tên, hai tác vụ đồng thời, ZIP lỗi và di chuyển qua phân vùng. "tests/media.mjs" kiểm gói ảnh trong pipe, thumbnail Lưới và tìm kiếm, lỗi giải mã và việc đổi ảnh đang chọn. Cửa sổ DaoMaiUI native có chế độ `--smoke OUTPUT_PREFIX` cho fixture, lưu ảnh framebuffer và JSON cây widget. `--smoke-ops OUTPUT_PREFIX` thao tác qua các nút thật của cửa sổ và kiểm tra kết quả trên ổ đĩa. Chạy chế độ này trên bản sao fixture riêng.
 
