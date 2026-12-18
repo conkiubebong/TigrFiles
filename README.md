@@ -133,9 +133,11 @@ Khi kéo trong cùng cửa sổ, thả để **di chuyển**, giữ **Ctrl** đ�
 
 ### Máy tính này
 
-Bung **This PC** ở thanh bên để mở các thư mục chuẩn, ổ đĩa đã gắn và các điểm gắn thư mục mạng. Windows dùng đường dẫn thư mục do Shell cấu hình và hiển thị nhãn của ổ cố định khi có. Debian dùng cấu hình XDG và bảng điểm gắn ổ hiện hành. Nút **↻** đọc lại danh sách khi cắm ổ hoặc đổi điểm gắn. Mục **Network** mở trình chọn vị trí để nhập đường dẫn đã biết. Mục **Linux · ext4 images** mở trình duyệt ảnh phân vùng trên cả hai hệ điều hành.
+Bung **This PC** ở thanh bên để mở các thư mục chuẩn, ổ đĩa đã gắn và các điểm gắn thư mục mạng. Windows dùng đường dẫn thư mục do Shell cấu hình và hiển thị nhãn của ổ cố định khi có. Debian dùng cấu hình XDG và bảng điểm gắn ổ hiện hành. Nút **↻** đọc lại danh sách khi cắm ổ hoặc đổi điểm gắn. Mục **Linux · ext4 images** mở trình duyệt ảnh phân vùng trên cả hai hệ điều hành.
 
 Bấm mũi tên cạnh từng vị trí để bung thư mục con ngay trong thanh bên. Bấm tên để mở thư mục, hoặc **Ctrl+bấm** để mở tab mới nếu thư mục nằm trong không gian hiện tại. Cây chỉ đọc nhánh đã bung, dùng lại các trang đã tải nếu dấu phiên bản thư mục còn khớp, và áp dụng tùy chọn **Show hidden items**. Dùng **Load more** khi một nhánh có nhiều thư mục con.
+
+Mở **Network** để tìm máy chủ SMB từ phiên desktop hoặc nhập tên máy chủ hay địa chỉ IPv4. Chọn máy chủ để xem tài nguyên chia sẻ dạng thư mục, rồi chọn thư mục để duyệt trong Tigr Files. Nếu đã biết địa chỉ, bạn có thể mở trực tiếp bằng đường dẫn UNC trên Windows hoặc URL `smb://` trên Debian. Windows dùng Windows Shell để phát hiện máy và phiên SMB hiện có để mở thư mục. Debian dùng GIO, cùng các gói `gvfs-backends` và `gvfs-fuse` để hiện điểm gắn cho Tigr Files. Bật **Sign in to SMB** trên Debian khi máy chủ yêu cầu tài khoản. Tigr Files chỉ dùng thông tin đăng nhập cho máy chủ đang chọn trong hộp thoại, rồi xóa các trường khi đóng hộp thoại hoặc chuyển máy chủ.
 
 ### Xem PDF
 
@@ -204,7 +206,7 @@ Bộ phát sử dụng libmpv nạp khi cần. Trên Debian 13, cài gói `libmp
 
 ```powershell
 pwsh -File ./build.ps1
-Get-Content out/dist/SHA256SUMS-0.60.0
+Get-Content out/dist/SHA256SUMS-0.61.0
 ```
 
 Nếu checkout module nằm ở vị trí khác, truyền `-ModuleRoot` và `-HttpRepo`. Script kiểm SHA-256 của nguồn libwebp trước khi biên dịch bộ giải mã CPU đi kèm. Hai gói portable chứa bộ giải mã, tài sản giao diện, font DejaVu và thông báo giấy phép. Mỗi gói ghi phiên bản compiler, commit, target và thời điểm build trong `build.json`.

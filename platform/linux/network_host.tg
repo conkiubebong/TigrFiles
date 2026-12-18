@@ -1,0 +1,17 @@
+"""Use GIO network discovery and GVfs filesystem paths."""
+
+from clipboard_data import read_packet
+
+@extern("C", dll="libtigr_shell.so")
+def tigr_network_request(uri: list[u8], open: i32, authenticate: i32, output: int, capacity: i32) -> i32:
+    pass
+
+def network_list(server: str, output: int, capacity: int, authenticate: bool) -> int:
+    """Read the GVfs network or SMB server directory."""
+    uri: str = "network:///" if server == "" else "smb://" + server + "/"
+    return int(tigr_network_request(uri.encode_utf8z(), i32(0), i32(int(authenticate)), output, i32(capacity)))
+
+def network_path(address: str, output: int, capacity: int, authenticate: bool) -> str:
+    """Open a mounted SMB share via the GVfs FUSE bridge."""
+    size: int = int(tigr_network_request(address.encode_utf8z(), i32(1), i32(int(authenticate)), output, i32(capacity)))
+    return read_packet(output, size) if 0 < size and size < capacity else ""

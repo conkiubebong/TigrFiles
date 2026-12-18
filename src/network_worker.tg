@@ -1,0 +1,214 @@
+"""Enumerate desktop network resources without blocking the native window."""
+
+import browser_host as host
+import mem
+from app_locale import tr
+from browser_core import decode_path
+from browser_process import ProcChild, proc_spawn
+from clipboard_data import read_packet
+from hexcodec import bytes_to_hex
+from network_host import network_list, network_path
+from proc_command import ProcCommand, ProcResult
+from tigr_http._bytes import utf8
+
+NETWORK_BUFFER = 262144
+
+def server_name(input: str) -> str:
+    """Accept an SMB server name or IPv4 address without user info or a share path."""
+    name: str = input.strip()
+    if name.startswith("smb://"):
+        name = name[6:]
+    elif name.startswith("\\\\"):
+        name = name[2:]
+    if name.endswith("/") or name.endswith("\\"):
+        name = name[:-1]
+    if name == "" or len(name) > 253 or name in [".", ".."]:
+        return ""
+    for ch in name:
+        if ch not in "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-._":
+            return ""
+    return name
+
+def share_address(address: str) -> bool:
+    """Accept only a single filesystem share from the system provider."""
+    if host.IS_WINDOWS:
+        if not address.startswith("\\\\"):
+            return False
+        fields: list[str] = address[2:].split("\\")
+        return len(fields) == 2 and server_name(fields[0]) != "" and fields[1] not in ["", ".", ".."] and ":" not in fields[1] and "/" not in fields[1]
+    if not address.startswith("smb://") or "?" in address or "#" in address:
+        return False
+    uri: str = address[6:]
+    if uri.endswith("/"):
+        uri = uri[:-1]
+    parts: list[str] = uri.split("/")
+    return len(parts) == 2 and server_name(parts[0]) != "" and parts[1] not in ["", ".", ".."]
+
+def share_server(address: str) -> str:
+    """Keep credentials and returned resources scoped to the requested SMB host."""
+    return address[2:].split("\\")[0] if host.IS_WINDOWS else address[6:].split("/")[0]
+
+def emit_network(command: str, value: str, block: int, authenticate: bool) -> None:
+    """Write hex records so Unicode names and delimiters remain unambiguous."""
+    if chr(0) in value:
+        raise ValueError(tr("Địa chỉ mạng không hợp lệ."))
+    if command == "network-open":
+        if not share_address(value):
+            raise ValueError(tr("Địa chỉ mạng không hợp lệ."))
+        path: str = network_path(value, block, NETWORK_BUFFER, authenticate)
+        if path == "" or not host.is_dir(path):
+            raise ValueError(tr("Không mở được thư mục chia sẻ."))
+        print(command)
+        print(bytes_to_hex(utf8(path)))
+        return
+    server: str = server_name(value)
+    if command == "network-shares" and server == "":
+        raise ValueError(tr("Địa chỉ mạng không hợp lệ."))
+    size: int = network_list(server, block, NETWORK_BUFFER, authenticate)
+    if size == -3 or (not host.IS_WINDOWS and size == -1 and command == "network-servers"):
+        raise ValueError(tr("Debian cần phiên GVfs để duyệt mạng."))
+    if size < 0 or size > NETWORK_BUFFER:
+        raise ValueError(tr("Không đọc được danh sách chia sẻ."))
+    lines: list[str] = []
+    seen: dict[str, bool] = {}
+    start: int = 0
+    name: str = ""
+    for index in range(size):
+        if mem.read_u8(block + index) != 0:
+            continue
+        field: str = read_packet(block + start, index - start)
+        start = index + 1
+        if name == "":
+            if field == "":
+                raise ValueError(tr("Địa chỉ mạng không hợp lệ."))
+            name = field
+            continue
+        key: str = server_name(field) if command == "network-servers" else field
+        if key != "" and key.lower() not in seen and (command == "network-servers" or (share_address(key) and share_server(key).lower() == server.lower())):
+            seen[key.lower()] = True
+            lines.append(bytes_to_hex(utf8(name)) + "|" + bytes_to_hex(utf8(key)))
+        name = ""
+    if start != size or name != "":
+        raise ValueError(tr("Không đọc được danh sách chia sẻ."))
+    print(command)
+    for line in lines:
+        print(line)
+
+def run_network(command: str, value: str, authenticate: bool) -> None:
+    """Run one OS operation in a worker process."""
+    block: int = mem.alloc(NETWORK_BUFFER)
+    try:
+        if block == 0:
+            raise ValueError(tr("Không đọc được danh sách chia sẻ."))
+        emit_network(command, value, block, authenticate)
+    except Exception as error:
+        print("error")
+        print(bytes_to_hex(utf8(str(error))))
+    finally:
+        if block != 0:
+            mem.free(block)
+
+class NetworkEntry:
+    name: str
+    address: str
+
+    def __init__(self, name: str, address: str) -> None:
+        self.name = name
+        self.address = address
+
+def network_order(entry: NetworkEntry) -> str:
+    return entry.name.lower()
+
+class NetworkJob:
+    """Track one discovery, listing or open operation and cache discovered hosts."""
+
+    child: ProcChild
+    command: str
+    running: bool
+    error: str
+    expires: int
+    servers: list[NetworkEntry]
+    shares: list[NetworkEntry]
+    selected: str
+    path: str
+
+    def __init__(self) -> None:
+        self.child = ProcChild()
+        self.command = ""
+        self.running = False
+        self.error = ""
+        self.expires = 0
+        self.servers = []
+        if host.IS_WINDOWS:
+            local: str = server_name(host.environment_value("COMPUTERNAME"))
+            if local != "":
+                self.servers.append(NetworkEntry(local, local))
+        self.shares = []
+        self.selected = ""
+        self.path = ""
+
+    def start(self, command: str, value: str = "", user: str = "", domain: str = "", password: str = "") -> None:
+        if self.running:
+            return
+        self.command = command
+        self.error = ""
+        self.path = ""
+        if command == "network-shares":
+            self.selected = value
+            self.shares = []
+        elif command == "network-servers":
+            self.selected = ""
+        try:
+            invocation: ProcCommand = ProcCommand(host.module_path())
+            authenticate: bool = not host.IS_WINDOWS and command != "network-servers" and user != ""
+            invocation.args = ["--shell-worker", "", value, command, "credentials" if authenticate else ""]
+            if authenticate:
+                invocation.input(utf8(user) + [0] + utf8(domain) + [0] + utf8(password) + [0])
+            invocation.timeout_ms = 6000 if command == "network-servers" else 15000
+            invocation.max_output = NETWORK_BUFFER * 2 + 1024
+            self.child = proc_spawn(invocation)
+            self.running = True
+        except Exception:
+            self.error = tr("Không đọc được danh sách chia sẻ.")
+
+    def poll(self) -> None:
+        if not self.running or self.child.pump(0):
+            return
+        self.running = False
+        result: ProcResult = self.child.result()
+        self.child = ProcChild()
+        lines: list[str] = result.out_text().replace("\r\n", "\n").split("\n")
+        try:
+            if not result.success() or result.stdout_truncated or len(lines) < 2:
+                raise ValueError(tr("Máy chủ mạng không phản hồi."))
+            if lines[0] == "error":
+                raise ValueError(decode_path(lines[1], 8192))
+            if lines[0] != self.command:
+                raise ValueError(tr("Không đọc được danh sách chia sẻ."))
+            if self.command == "network-open":
+                self.path = decode_path(lines[1], 32768)
+                return
+            entries: list[NetworkEntry] = []
+            for line in lines[1:-1]:
+                fields: list[str] = line.split("|")
+                if len(fields) == 2:
+                    entries.append(NetworkEntry(decode_path(fields[0], 1024), decode_path(fields[1], 4096)))
+            entries = sorted(entries, key=network_order)
+            if self.command == "network-servers":
+                self.servers = entries
+                self.expires = host.monotonic_millis() + 60000
+            else:
+                self.shares = entries
+        except Exception as error:
+            self.error = str(error)
+
+    def cancel(self) -> None:
+        """Stop discovery or mounting without waiting on the UI thread."""
+        if self.running:
+            self.child.kill()
+
+    def close(self) -> None:
+        if self.running:
+            self.cancel()
+            self.child.wait()
+            self.running = False

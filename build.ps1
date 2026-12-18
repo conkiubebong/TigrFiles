@@ -19,7 +19,7 @@ try {
     $toolchain = (& $compiler --version | Select-Object -First 1).Trim()
     if ($toolchain -ne $requested.toolchain) { throw "Cần $($requested.toolchain). Đang dùng $toolchain" }
 
-    $version = "0.60.0"
+    $version = "0.61.0"
     $output = (New-Item -ItemType Directory -Path out/dist -Force).FullName
     $stageRoot = (New-Item -ItemType Directory -Path "out/stage/$version" -Force).FullName
     $cache = (New-Item -ItemType Directory -Path out/sources -Force).FullName
@@ -173,7 +173,7 @@ try {
         if ($windows) {
             Copy-Item -LiteralPath (Join-Path $pdfSource "bin/pdfium.dll") -Destination $stage -Force
             x86_64-w64-mingw32-gcc -std=c11 -O2 -s -shared -I "$pdfSource/include" native/pdf/pdf_bridge.c "$pdfSource/lib/pdfium.dll.lib" -o "$stage/tigr_pdf.dll"
-            x86_64-w64-mingw32-gcc -std=c11 -O2 -s -shared native/shell/recycle_windows.c native/shell/clipboard_windows.c native/shell/apps_windows.c native/shell/hotkey_windows.c native/shell/drop_windows.c native/shell/places_windows.c -lcomctl32 -luser32 -lole32 -lshell32 -luuid -o "$stage/tigr_shell.dll"
+            x86_64-w64-mingw32-gcc -std=c11 -O2 -s -shared native/shell/recycle_windows.c native/shell/clipboard_windows.c native/shell/apps_windows.c native/shell/hotkey_windows.c native/shell/drop_windows.c native/shell/places_windows.c native/shell/network_windows.c -lcomctl32 -luser32 -lole32 -lshell32 -luuid -lnetapi32 -o "$stage/tigr_shell.dll"
             x86_64-w64-mingw32-gcc -std=c11 -O2 -s -shared -I $mpvInclude native/video/mpv_bridge.c -o "$stage/tigr_video.dll"
             Copy-Item -LiteralPath platform/windows/register-launcher.ps1 -Destination $stage
             $asset = Join-Path $output "tigr-files-$version-windows-x64.zip"
@@ -182,7 +182,7 @@ try {
             Copy-Item -LiteralPath (Join-Path $pdfSource "lib/libpdfium.so") -Destination $stage -Force
             cc -std=c11 -O2 -fPIC -shared -I "$pdfSource/include" native/pdf/pdf_bridge.c -L "$pdfSource/lib" -lpdfium -o "$stage/libtigr_pdf.so"
             $shimDirectory = Join-Path $sources["tigr_daomaiui"] "native/linux-x11"
-            cc -std=c11 -O2 -fPIC -shared native/shell/gio_bridge.c native/shell/clipboard_x11.c -ldl -lX11 -o "$stage/libtigr_shell.so"
+            cc -std=c11 -O2 -fPIC -shared native/shell/gio_bridge.c native/shell/clipboard_x11.c native/shell/network_linux.c -ldl -lX11 -o "$stage/libtigr_shell.so"
             $shim = Get-Content -Raw -LiteralPath (Join-Path $shimDirectory "daomaiui_x11.c")
             $wheelEvent = "count = record_event(events, capacity, count, DM_X11_WHEEL, 0, dy, 0, 0);"
             $nextEvent = "XNextEvent(state->display, &event);"

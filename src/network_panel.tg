@@ -1,0 +1,164 @@
+"""Native Network dialog shared by the desktop platforms."""
+
+from app_locale import tr
+import browser_host as host
+from daomaiui.core.context import Ui
+from daomaiui.inputs.constants import DIN_ECHO_PASSWORD
+from daomaiui.inputs.line_edit import DinLineOpts, din_line_edit
+from network_worker import NetworkEntry, NetworkJob, server_name, share_address, share_server
+
+NETWORK = "Mạng"
+NETWORK_PAGE = 6
+
+class NetworkPanel:
+    """Show reachable SMB hosts and navigate to a filesystem-backed share."""
+
+    job: NetworkJob
+    input: str
+    page: int
+    sign_in: bool
+    user: str
+    domain: str
+    password: str
+    credential_server: str
+
+    def __init__(self) -> None:
+        self.job = NetworkJob()
+        self.input = ""
+        self.page = 0
+        self.sign_in = False
+        self.user = ""
+        self.domain = ""
+        self.password = ""
+        self.credential_server = ""
+
+    def clear_sign_in(self) -> None:
+        self.user = ""
+        self.domain = ""
+        self.password = ""
+        self.credential_server = ""
+
+    def open(self, ui: Ui) -> None:
+        self.job.path = ""
+        if host.monotonic_millis() >= self.job.expires:
+            self.page = 0
+            self.job.start("network-servers")
+        ui.open_modal(tr(NETWORK))
+
+    def list_server(self, value: str) -> None:
+        server: str = server_name(value)
+        if server == "":
+            self.job.error = tr("Hãy nhập tên máy chủ SMB hoặc địa chỉ IPv4.")
+            return
+        self.input = server
+        self.page = 0
+        if self.sign_in and self.user != "":
+            self.credential_server = server
+            self.job.start("network-shares", server, self.user, self.domain, self.password)
+        else:
+            self.job.start("network-shares", server)
+
+    def open_share(self, address: str) -> None:
+        """Reuse typed credentials only for the selected server."""
+        server: str = share_server(address)
+        if self.sign_in and self.user != "" and (self.credential_server == "" or self.credential_server.lower() == server.lower()):
+            self.credential_server = server
+            self.job.start("network-open", address, self.user, self.domain, self.password)
+        else:
+            self.job.start("network-open", address)
+
+    def draw(self, ui: Ui) -> str:
+        """Return the selected share path only while the dialog is active."""
+        self.job.poll()
+        if not ui.begin_modal(tr(NETWORK), 584):
+            if not ui.modal_is_open(tr(NETWORK)):
+                self.job.cancel()
+                self.clear_sign_in()
+            return ""
+        options: DinLineOpts = DinLineOpts()
+        options.placeholder = tr("Tên máy chủ hoặc địa chỉ thư mục chia sẻ")
+        options.clear_button = True
+        options.width_pt = max(124, min(548, ui.screen_w * 1000 // max(1, ui.scale_permille) - 48))
+        self.input = din_line_edit(ui, "##network-server", self.input, options)
+        ui.inspect_label(ui.last.id, tr("Máy chủ SMB"))
+        address: str = self.input.strip()
+        direct: bool = share_address(address)
+        typed_server: str = share_server(address) if direct else server_name(address)
+        if self.credential_server != "" and typed_server.lower() != self.credential_server.lower():
+            self.clear_sign_in()
+        if not host.IS_WINDOWS:
+            self.sign_in = ui.checkbox(tr("Đăng nhập SMB"), self.sign_in)
+            if self.sign_in:
+                credentials: DinLineOpts = DinLineOpts()
+                credentials.width_pt = options.width_pt
+                credentials.placeholder = tr("Tên đăng nhập")
+                self.user = din_line_edit(ui, "##network-user", self.user, credentials)[:128]
+                ui.inspect_label(ui.last.id, tr("Tên đăng nhập"))
+                credentials.placeholder = tr("Miền (tùy chọn)")
+                self.domain = din_line_edit(ui, "##network-domain", self.domain, credentials)[:128]
+                ui.inspect_label(ui.last.id, tr("Miền (tùy chọn)"))
+                credentials.placeholder = tr("Mật khẩu")
+                credentials.echo = DIN_ECHO_PASSWORD
+                self.password = din_line_edit(ui, "##network-password", self.password, credentials)[:256]
+                ui.inspect_label(ui.last.id, tr("Mật khẩu"))
+            else:
+                self.clear_sign_in()
+        ui.begin_row()
+        ui.begin_disabled(self.job.running)
+        if ui.button(tr("Mở thư mục chia sẻ") if direct else tr("Xem thư mục chia sẻ")) or (options.submitted and not self.job.running):
+            if direct:
+                self.open_share(address)
+            else:
+                self.list_server(address)
+        if ui.button(tr("Tìm máy chủ")):
+            self.page = 0
+            self.clear_sign_in()
+            self.job.start("network-servers")
+        ui.end_disabled()
+        ui.end_row()
+        ui.separator()
+        browsing: bool = self.job.selected != ""
+        rows: list[NetworkEntry] = self.job.shares if browsing else self.job.servers
+        if browsing:
+            ui.label_fit(self.job.selected, 0)
+        if self.job.running:
+            ui.label(tr("Đang tìm trên mạng…"))
+        elif self.job.error != "":
+            ui.label_wrap(self.job.error, 0)
+        elif len(rows) == 0:
+            ui.label_wrap(tr("Không tìm thấy thư mục chia sẻ.") if browsing else tr("Không tìm thấy máy chủ. Bạn có thể nhập tên máy chủ."), 0)
+        first: int = self.page * NETWORK_PAGE
+        for index in range(first, min(first + NETWORK_PAGE, len(rows))):
+            item: NetworkEntry = rows[index]
+            ui.push_id_int(index)
+            ui.begin_disabled(self.job.running)
+            if ui.button(item.name):
+                if browsing:
+                    self.open_share(item.address)
+                else:
+                    self.clear_sign_in()
+                    self.list_server(item.address)
+            ui.end_disabled()
+            ui.pop_id()
+        ui.begin_row()
+        ui.begin_disabled(self.page == 0 or self.job.running)
+        if ui.button(tr("Trước")):
+            self.page -= 1
+        ui.end_disabled()
+        ui.begin_disabled(first + NETWORK_PAGE >= len(rows) or self.job.running)
+        if ui.button(tr("Sau")):
+            self.page += 1
+        ui.end_disabled()
+        closed: bool = ui.button(tr("Đóng mạng"))
+        ui.end_row()
+        path: str = self.job.path
+        self.job.path = ""
+        if closed:
+            self.job.cancel()
+            path = ""
+            self.clear_sign_in()
+            ui.close_modal()
+        elif path != "":
+            self.clear_sign_in()
+        ui.end_modal()
+        return path

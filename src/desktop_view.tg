@@ -18,6 +18,7 @@ from workspace_search import WorkspaceSearch
 from launcher_apps import LauncherApps
 from launcher_preferences import LauncherEntry, LauncherPreferences
 from machine_places import MachinePlace, MachinePlaces, MachineTreeRow
+from network_panel import NETWORK, NetworkPanel
 from file_drag import FileDrag
 from native_clipboard import NativeClipboard
 from native_drop import NativeDrop
@@ -265,6 +266,7 @@ class DesktopView:
     location_presets: list[str]
     location_page: int
     machine_places: MachinePlaces
+    network: NetworkPanel
     previous_root: str
     requested_root: str
     requested_item: str
@@ -361,6 +363,7 @@ class DesktopView:
         self.location_presets = []
         self.location_page = 0
         self.machine_places = MachinePlaces()
+        self.network = NetworkPanel()
         self.previous_root = ""
         self.requested_root = ""
         self.requested_item = ""
@@ -1449,7 +1452,7 @@ class DesktopView:
             x: int = 13 + min(row.level * 13, max(0, width - 124))
             if kind == "network-header":
                 if action(ui, "machine-network", tr("Mạng"), x, y, width - x - 14, 26, self.small):
-                    self.open_locations(ui)
+                    self.network.open(ui)
             elif kind == "ext4":
                 if action(ui, "machine-ext4", tr("Linux · Ảnh ext4"), x, y, width - x - 14, 26, self.small):
                     self.ext4.open(ui)
@@ -3185,6 +3188,14 @@ class DesktopView:
         self.ext4.draw_editor(ui)
         self.draw_settings(ui)
         self.draw_location_manager(ui, pane)
+        network_path: str = self.network.draw(ui)
+        if network_path != "":
+            if same_path(network_path, self.root):
+                pane.enter("")
+                pane.mode = 0
+                ui.close_modal()
+            elif self.request_workspace(network_path):
+                ui.close_modal()
         self.draw_history(ui)
         self.shell.draw_properties(ui)
         self.shell.draw_chooser(ui, self.root)

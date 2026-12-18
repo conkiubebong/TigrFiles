@@ -1,0 +1,16 @@
+"""Use Windows Network and its existing SMB credentials."""
+
+import browser_host as host
+from win32.text import wide
+
+@extern("C", dll="tigr_shell.dll")
+def tigr_network_list(server: list[u16], output: int, capacity: i32) -> i32:
+    pass
+
+def network_list(server: str, output: int, capacity: int, authenticate: bool) -> int:
+    """Discover computers or enumerate the selected server's disk shares."""
+    return int(tigr_network_list(wide(server), output, i32(capacity)))
+
+def network_path(address: str, output: int, capacity: int, authenticate: bool) -> str:
+    """Resolve a UNC disk share through the Windows filesystem."""
+    return host.real_path(address)
