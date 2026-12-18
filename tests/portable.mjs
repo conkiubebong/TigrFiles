@@ -9,7 +9,7 @@ assert(binary, "Set TIGR_NATIVE_BIN to the packaged executable");
 
 async function worker(operation, ...args) {
   const {stdout} = await exec(binary, ["--portable-worker", operation, ...args],
-    {windowsHide: true, timeout: 22000});
+    {windowsHide: true, timeout: 22000, env: {...process.env, TIGR_FILES_LANGUAGE: "en"}});
   const [header, ...lines] = stdout.trimEnd().split(/\r?\n/);
   if (header === "error") return {error: Buffer.from(lines[0], "hex").toString("utf8")};
   const [state, next] = header.split("|");
@@ -28,6 +28,11 @@ async function worker(operation, ...args) {
 const devices = await worker("devices");
 assert(!devices.error, devices.error);
 assert(devices.rows.every(row => row.kind === "device" && row.id && row.name));
+const rejectedUpload = await worker("upload", "unopened-device", "unopened-folder", "relative.txt", "stop");
+assert(rejectedUpload.error, "A relative local source was accepted");
+if (process.platform === "win32") {
+  assert.equal(rejectedUpload.error, "Choose an absolute path to a local file.");
+}
 if (match) {
   const device = devices.rows.find(row => row.name.toLowerCase().includes(match.toLowerCase()));
   assert(device, "The requested portable device was not listed");

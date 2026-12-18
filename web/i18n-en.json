@@ -672,5 +672,14 @@
   "Làm mới thiết bị": "Refresh devices",
   "Lên thư mục": "Up a folder",
   "Lưu bản sao từ thiết bị": "Save a copy from device",
-  "Đã lưu bản sao từ thiết bị.": "Saved a copy from the device."
+  "Đã lưu bản sao từ thiết bị.": "Saved a copy from the device.",
+  "Chép tệp vào đây…": "Copy a file here…",
+  "Đường dẫn tệp trên máy tính": "Local file path",
+  "Chép lên thiết bị": "Copy to device",
+  "Đang chép và xác minh tệp trên thiết bị…": "Copying and verifying on the device…",
+  "Đã chép và xác minh tệp trên thiết bị.": "Copied and verified on the device.",
+  "Chọn đường dẫn tuyệt đối đến một tệp trên máy tính.": "Choose an absolute path to a local file.",
+  "Không mở được tệp nguồn để đọc.": "Could not open the source file for reading.",
+  "Không xác minh được bản sao trên thiết bị. Hãy kiểm tra thư mục đích trước khi thử lại.": "Could not verify the copy on the device. Check the destination folder before retrying.",
+  "Không thể sao chép tệp lên thiết bị. Hãy kiểm tra quyền ghi và kết nối.": "Could not copy the file to the device. Check write access and the connection."
 }

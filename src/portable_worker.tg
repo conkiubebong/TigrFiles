@@ -6,9 +6,9 @@ from app_locale import tr
 from browser_core import decode_path
 from browser_process import ProcChild, proc_spawn
 from clipboard_data import read_packet
-from file_operations import clean_stage, held_name, publish, valid_name
+from file_operations import alternate_name, clean_stage, held_name, publish, valid_name
 from hexcodec import bytes_to_hex
-from portable_host import portable_request
+from portable_host import portable_request, portable_upload
 from proc_command import ProcCommand
 from tigr_http._bytes import utf8
 from tigrfs.path import is_abs
@@ -72,6 +72,29 @@ def save_portable(args: list[str], buffer: int, next: int) -> str:
         raise ValueError(issue + (" " if issue != "" and warning != "" else "") + warning)
     return path
 
+def send_portable(args: list[str]) -> str:
+    """Upload a local file under an unoccupied name and verify the bytes."""
+    source: str = args[2].strip()
+    name: str = host.path_base(source)
+    if not is_abs(source, host.IS_WINDOWS) or not valid_name(name):
+        raise ValueError(tr("Chọn đường dẫn tuyệt đối đến một tệp trên máy tính."))
+    for number in range(1, 1001):
+        candidate: str = name if number == 1 else alternate_name(name, False, number)
+        if not valid_name(candidate):
+            raise ValueError(tr("Tên đích quá dài hoặc chứa ký tự không hợp lệ."))
+        result: int = portable_upload(args[0], args[1], source, candidate)
+        if result == 0:
+            return candidate
+        if result == -4:
+            raise ValueError(tr("Không mở được tệp nguồn để đọc."))
+        if result == -3:
+            raise ValueError(tr("Không xác minh được bản sao trên thiết bị. Hãy kiểm tra thư mục đích trước khi thử lại."))
+        if result != -2:
+            raise ValueError(tr("Không thể sao chép tệp lên thiết bị. Hãy kiểm tra quyền ghi và kết nối."))
+        if args[3] != "keep":
+            break
+    raise ValueError(tr("Tên đích đã có. Hãy đổi tên hoặc chọn giữ cả hai."))
+
 def run_portable(command: str, args: list[str]) -> None:
     """Resolve one device operation and print an encoded result from the worker."""
     block: int = mem.alloc(PORTABLE_BYTES + 4)
@@ -87,6 +110,10 @@ def run_portable(command: str, args: list[str]) -> None:
             path: str = save_portable(args, block, next)
             print("saved")
             print(bytes_to_hex(utf8(path)))
+        elif command == "upload" and len(args) == 4 and host.IS_WINDOWS and args[0] != "" and args[1] != "":
+            name: str = send_portable(args)
+            print("uploaded")
+            print(bytes_to_hex(utf8(name)))
         elif command == "mount" and len(args) == 1 and not host.IS_WINDOWS and args[0].startswith("mtp://"):
             size: int = portable_request(args[0], "", "", 0, block, PORTABLE_BYTES, next)
             path: str = read_packet(block, size) if 0 < size and size < PORTABLE_BYTES else ""
@@ -150,7 +177,7 @@ class PortableJob:
         try:
             command: ProcCommand = ProcCommand(host.module_path())
             command.args = ["--portable-worker", operation] + args
-            command.timeout_ms = -1 if operation == "save" else 18000
+            command.timeout_ms = -1 if operation in ["save", "upload"] else 18000
             command.max_output = PORTABLE_BYTES * 2 + 1024
             self.child = proc_spawn(command)
             self.running = True
@@ -172,7 +199,7 @@ class PortableJob:
             header: list[str] = lines[0].split("|")
             if header[0] == "error":
                 raise ValueError(decode_path(lines[1], 32768))
-            if header[0] in ["saved", "mount"]:
+            if header[0] in ["saved", "uploaded", "mount"]:
                 self.path = decode_path(lines[1], 32768)
             elif header[0] == "rows" and len(header) == 2:
                 rows: list[PortableRow] = []

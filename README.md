@@ -141,7 +141,7 @@ Mở **Network** để tìm máy chủ SMB từ phiên desktop hoặc nhập tê
 
 ### Thiết bị di động
 
-Chọn **Portable devices** trong **This PC** hoặc trong menu tab. Mở khóa điện thoại và bật **File transfer** trước khi chọn thiết bị. Trên Windows, Tigr Files dùng Windows Portable Devices để duyệt bộ nhớ và lưu bản sao từng tệp vào một thư mục trên máy tính. **Keep both** giữ tệp đích hiện có. Trên Debian, Tigr Files mở bộ nhớ MTP qua phiên GVfs và chuyển tới điểm gắn FUSE để duyệt bằng giao diện tệp thông thường. Luồng Debian cần các gói `gvfs-backends` và `gvfs-fuse`.
+Chọn **Portable devices** trong **This PC** hoặc trong menu tab. Mở khóa điện thoại và bật **File transfer** trước khi chọn thiết bị. Trên Windows, Tigr Files dùng Windows Portable Devices để duyệt bộ nhớ và lưu bản sao từng tệp vào một thư mục trên máy tính. Trong bộ nhớ hoặc thư mục thiết bị, **Copy a file here…** nhận đường dẫn tuyệt đối tới tệp trên máy tính và đọc lại bản sao để đối chiếu nội dung. **Keep both** thêm hậu tố số khi trùng tên. Trên Debian, Tigr Files mở bộ nhớ MTP qua phiên GVfs và chuyển tới điểm gắn FUSE để duyệt bằng giao diện tệp thông thường. Luồng Debian cần các gói `gvfs-backends` và `gvfs-fuse`.
 
 ### Xem PDF
 
@@ -210,7 +210,7 @@ Bộ phát sử dụng libmpv nạp khi cần. Trên Debian 13, cài gói `libmp
 
 ```powershell
 pwsh -File ./build.ps1
-Get-Content out/dist/SHA256SUMS-0.63.0
+Get-Content out/dist/SHA256SUMS-0.64.0
 ```
 
 Nếu checkout module nằm ở vị trí khác, truyền `-ModuleRoot` và `-HttpRepo`. Script kiểm SHA-256 của nguồn libwebp trước khi biên dịch bộ giải mã CPU đi kèm. Hai gói portable chứa bộ giải mã, tài sản giao diện, font DejaVu và thông báo giấy phép. Mỗi gói ghi phiên bản compiler, commit, target và thời điểm build trong `build.json`.

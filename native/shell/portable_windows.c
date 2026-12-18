@@ -5,6 +5,7 @@
 #include <initguid.h>
 #include <portabledevice.h>
 #include <portabledeviceapi.h>
+#include <string.h>
 #include <wchar.h>
 
 #define RELEASE(object, type) do { if (object) type##_Release(object); } while (0)
@@ -55,12 +56,12 @@ static int list_devices(char *out, int capacity) {
     return used;
 }
 
-static HRESULT open_device(const wchar_t *id, IPortableDevice **device) {
+static HRESULT open_device(const wchar_t *id, DWORD access, IPortableDevice **device) {
     IPortableDeviceValues *client = NULL;
     HRESULT status = CoCreateInstance(&CLSID_PortableDeviceValues, NULL, CLSCTX_INPROC_SERVER,
                                       &IID_IPortableDeviceValues, (void **)&client);
     if (SUCCEEDED(status)) status = IPortableDeviceValues_SetStringValue(client, &WPD_CLIENT_NAME, L"Tigr Files");
-    if (SUCCEEDED(status)) status = IPortableDeviceValues_SetUnsignedIntegerValue(client, &WPD_CLIENT_DESIRED_ACCESS, GENERIC_READ);
+    if (SUCCEEDED(status)) status = IPortableDeviceValues_SetUnsignedIntegerValue(client, &WPD_CLIENT_DESIRED_ACCESS, access);
     if (SUCCEEDED(status)) status = CoCreateInstance(&CLSID_PortableDeviceFTM, NULL, CLSCTX_INPROC_SERVER,
                                                     &IID_IPortableDevice, (void **)device);
     if (SUCCEEDED(status)) status = IPortableDevice_Open(*device, id, client);
@@ -141,6 +142,163 @@ static int list_objects(IPortableDeviceContent *content, const wchar_t *parent, 
     return FAILED(status) ? -1 : used;
 }
 
+static int same_name(const wchar_t *first, const wchar_t *second) {
+    return first && *first && CompareStringOrdinal(first, -1, second, -1, TRUE) == CSTR_EQUAL;
+}
+
+static HRESULT check_upload_name(IPortableDeviceContent *content, const wchar_t *parent,
+                                 const wchar_t *name) {
+    IEnumPortableDeviceObjectIDs *objects = NULL;
+    IPortableDeviceProperties *props = NULL;
+    IPortableDeviceKeyCollection *keys = NULL;
+    HRESULT status = IPortableDeviceContent_Properties(content, &props);
+    if (SUCCEEDED(status)) status = object_keys(&keys);
+    IPortableDeviceValues *folder = NULL;
+    if (SUCCEEDED(status)) status = IPortableDeviceProperties_GetValues(props, parent, keys, &folder);
+    GUID type = {0}, category = {0};
+    if (SUCCEEDED(status)) status = IPortableDeviceValues_GetGuidValue(folder, &WPD_OBJECT_CONTENT_TYPE, &type);
+    if (SUCCEEDED(status) && !IsEqualGUID(&type, &WPD_CONTENT_TYPE_FOLDER)) {
+        status = IPortableDeviceValues_GetGuidValue(folder, &WPD_FUNCTIONAL_OBJECT_CATEGORY, &category);
+        if (SUCCEEDED(status) && !IsEqualGUID(&category, &WPD_FUNCTIONAL_CATEGORY_STORAGE)) status = E_INVALIDARG;
+    }
+    RELEASE(folder, IPortableDeviceValues);
+    if (SUCCEEDED(status)) status = IPortableDeviceContent_EnumObjects(content, 0, parent, NULL, &objects);
+    while (SUCCEEDED(status)) {
+        PWSTR batch[16] = {0};
+        DWORD count = 0;
+        HRESULT page = IEnumPortableDeviceObjectIDs_Next(objects, 16, batch, &count);
+        status = page;
+        for (DWORD i = 0; SUCCEEDED(status) && i < count; ++i) {
+            IPortableDeviceValues *values = NULL;
+            status = IPortableDeviceProperties_GetValues(props, batch[i], keys, &values);
+            if (SUCCEEDED(status)) {
+                PWSTR filename = NULL, display = NULL;
+                IPortableDeviceValues_GetStringValue(values, &WPD_OBJECT_ORIGINAL_FILE_NAME, &filename);
+                IPortableDeviceValues_GetStringValue(values, &WPD_OBJECT_NAME, &display);
+                if (same_name((filename && *filename) ? filename : display, name))
+                    status = HRESULT_FROM_WIN32(ERROR_ALREADY_EXISTS);
+                if ((!filename || !*filename) && (!display || !*display)) status = E_FAIL;
+                CoTaskMemFree(filename);
+                CoTaskMemFree(display);
+            }
+            RELEASE(values, IPortableDeviceValues);
+        }
+        for (DWORD i = 0; i < count; ++i) CoTaskMemFree(batch[i]);
+        if (!count || page == S_FALSE) break;
+    }
+    RELEASE(objects, IEnumPortableDeviceObjectIDs);
+    RELEASE(keys, IPortableDeviceKeyCollection);
+    RELEASE(props, IPortableDeviceProperties);
+    return status;
+}
+
+static HRESULT upload_properties(const wchar_t *parent, const wchar_t *name, ULONGLONG size,
+                                 IPortableDeviceValues **values) {
+    HRESULT status = CoCreateInstance(&CLSID_PortableDeviceValues, NULL, CLSCTX_INPROC_SERVER,
+                                      &IID_IPortableDeviceValues, (void **)values);
+    if (SUCCEEDED(status)) status = IPortableDeviceValues_SetStringValue(*values, &WPD_OBJECT_PARENT_ID, parent);
+    if (SUCCEEDED(status)) status = IPortableDeviceValues_SetStringValue(*values, &WPD_OBJECT_NAME, name);
+    if (SUCCEEDED(status)) status = IPortableDeviceValues_SetStringValue(*values, &WPD_OBJECT_ORIGINAL_FILE_NAME, name);
+    if (SUCCEEDED(status)) status = IPortableDeviceValues_SetUnsignedLargeIntegerValue(*values, &WPD_OBJECT_SIZE, size);
+    if (SUCCEEDED(status)) status = IPortableDeviceValues_SetGuidValue(*values, &WPD_OBJECT_CONTENT_TYPE, &WPD_CONTENT_TYPE_GENERIC_FILE);
+    if (SUCCEEDED(status)) status = IPortableDeviceValues_SetGuidValue(*values, &WPD_OBJECT_FORMAT, &WPD_OBJECT_FORMAT_UNSPECIFIED);
+    return status;
+}
+
+static int verify_upload(IPortableDeviceContent *content, const wchar_t *id, HANDLE file) {
+    LARGE_INTEGER start = {0};
+    if (!id || !*id || !SetFilePointerEx(file, start, NULL, FILE_BEGIN)) return 0;
+    IPortableDeviceResources *resources = NULL;
+    IStream *stream = NULL;
+    HRESULT status = IPortableDeviceContent_Transfer(content, &resources);
+    DWORD preferred = 0;
+    if (SUCCEEDED(status)) status = IPortableDeviceResources_GetStream(resources, id, &WPD_RESOURCE_DEFAULT,
+                                                                       STGM_READ, &preferred, &stream);
+    DWORD chunk = preferred > 32768 && preferred <= 1048576 ? preferred : 65536;
+    BYTE *buffers = HeapAlloc(GetProcessHeap(), 0, chunk * 2);
+    if (!buffers) status = E_OUTOFMEMORY;
+    int verified = 0;
+    while (SUCCEEDED(status)) {
+        ULONG received = 0;
+        DWORD expected = 0;
+        status = IStream_Read(stream, buffers, chunk, &received);
+        if (FAILED(status) || received > chunk) break;
+        DWORD request = received ? received : 1;
+        if (!ReadFile(file, buffers + chunk, request, &expected, NULL) ||
+            received != expected || memcmp(buffers, buffers + chunk, received)) break;
+        if (!received) {
+            verified = 1;
+            break;
+        }
+    }
+    if (buffers) HeapFree(GetProcessHeap(), 0, buffers);
+    RELEASE(stream, IStream);
+    RELEASE(resources, IPortableDeviceResources);
+    return verified;
+}
+
+static int upload_object(IPortableDeviceContent *content, const wchar_t *parent,
+                         const wchar_t *path, const wchar_t *name) {
+    HANDLE file = CreateFileW(path, GENERIC_READ, FILE_SHARE_READ, NULL, OPEN_EXISTING,
+                              FILE_FLAG_OPEN_REPARSE_POINT | FILE_FLAG_SEQUENTIAL_SCAN, NULL);
+    if (file == INVALID_HANDLE_VALUE) return -4;
+    BY_HANDLE_FILE_INFORMATION info;
+    if (GetFileType(file) != FILE_TYPE_DISK || !GetFileInformationByHandle(file, &info) ||
+        (info.dwFileAttributes & (FILE_ATTRIBUTE_DIRECTORY | FILE_ATTRIBUTE_REPARSE_POINT))) {
+        CloseHandle(file);
+        return -4;
+    }
+    IPortableDeviceValues *values = NULL;
+    IStream *stream = NULL;
+    IPortableDeviceDataStream *data = NULL;
+    ULONGLONG size = ((ULONGLONG)info.nFileSizeHigh << 32) | info.nFileSizeLow;
+    HRESULT status = check_upload_name(content, parent, name);
+    int result = status == HRESULT_FROM_WIN32(ERROR_ALREADY_EXISTS) ? -2 : -1;
+    if (SUCCEEDED(status)) status = upload_properties(parent, name, size, &values);
+    DWORD preferred = 0;
+    if (SUCCEEDED(status)) status = IPortableDeviceContent_CreateObjectWithPropertiesAndData(content, values,
+                                                                                             &stream, &preferred, NULL);
+    if (SUCCEEDED(status)) status = IStream_QueryInterface(stream, &IID_IPortableDeviceDataStream, (void **)&data);
+    if (SUCCEEDED(status)) {
+        DWORD chunk = preferred > 32768 && preferred <= 1048576 ? preferred : 65536;
+        BYTE *buffer = HeapAlloc(GetProcessHeap(), 0, chunk);
+        if (!buffer) status = E_OUTOFMEMORY;
+        ULONGLONG remaining = size;
+        while (SUCCEEDED(status) && remaining) {
+            DWORD request = remaining < chunk ? (DWORD)remaining : chunk;
+            DWORD received = 0;
+            ULONG written = 0;
+            if (!ReadFile(file, buffer, request, &received, NULL) || received != request) {
+                status = E_FAIL;
+                break;
+            }
+            status = IStream_Write(stream, buffer, received, &written);
+            if (written != received) status = E_FAIL;
+            remaining -= received;
+        }
+        if (buffer) HeapFree(GetProcessHeap(), 0, buffer);
+    }
+    if (SUCCEEDED(status)) {
+        status = IStream_Commit(stream, STGC_DEFAULT);
+        result = -3;
+        PWSTR id = NULL;
+        if (SUCCEEDED(status)) IPortableDeviceDataStream_GetObjectID(data, &id);
+        RELEASE(data, IPortableDeviceDataStream);
+        RELEASE(stream, IStream);
+        data = NULL;
+        stream = NULL;
+        if (verify_upload(content, id, file)) result = 0;
+        CoTaskMemFree(id);
+    } else if (stream) {
+        IStream_Revert(stream);
+    }
+    RELEASE(data, IPortableDeviceDataStream);
+    RELEASE(stream, IStream);
+    RELEASE(values, IPortableDeviceValues);
+    CloseHandle(file);
+    return result;
+}
+
 static int export_object(IPortableDeviceContent *content, const wchar_t *id, const wchar_t *path) {
     IPortableDeviceResources *resources = NULL;
     IStream *stream = NULL;
@@ -189,7 +347,7 @@ __declspec(dllexport) int tigr_portable_windows(const wchar_t *device_id, const 
     } else {
         IPortableDevice *device = NULL;
         IPortableDeviceContent *content = NULL;
-        HRESULT status = open_device(device_id, &device);
+        HRESULT status = open_device(device_id, GENERIC_READ, &device);
         if (SUCCEEDED(status)) status = IPortableDevice_Content(device, &content);
         if (SUCCEEDED(status)) {
             result = *output_file ? export_object(content, object_id, output_file)
@@ -199,6 +357,29 @@ __declspec(dllexport) int tigr_portable_windows(const wchar_t *device_id, const 
         if (device) IPortableDevice_Close(device);
         RELEASE(device, IPortableDevice);
     }
+    if (SUCCEEDED(apartment)) CoUninitialize();
+    return result;
+}
+
+__declspec(dllexport) int tigr_portable_upload(const wchar_t *device_id, const wchar_t *parent,
+                                              const wchar_t *path, const wchar_t *name) {
+    if (!device_id || !*device_id || !parent || !*parent || !path || !*path || !name || !*name ||
+        wcspbrk(name, L"\\/:*?\"<>|") || !wcscmp(name, L".") || !wcscmp(name, L"..")) return -1;
+    HRESULT apartment = CoInitializeEx(NULL, COINIT_MULTITHREADED);
+    if (FAILED(apartment) && apartment != RPC_E_CHANGED_MODE) return -1;
+    HANDLE mutex = CreateMutexW(NULL, FALSE, L"Local\\TigrFiles.WpdUpload");
+    DWORD wait = mutex ? WaitForSingleObject(mutex, INFINITE) : WAIT_FAILED;
+    IPortableDevice *device = NULL;
+    IPortableDeviceContent *content = NULL;
+    HRESULT status = wait == WAIT_OBJECT_0 || wait == WAIT_ABANDONED
+                         ? open_device(device_id, GENERIC_READ | GENERIC_WRITE, &device) : E_FAIL;
+    if (SUCCEEDED(status)) status = IPortableDevice_Content(device, &content);
+    int result = SUCCEEDED(status) ? upload_object(content, parent, path, name) : -1;
+    RELEASE(content, IPortableDeviceContent);
+    if (device) IPortableDevice_Close(device);
+    RELEASE(device, IPortableDevice);
+    if (wait == WAIT_OBJECT_0 || wait == WAIT_ABANDONED) ReleaseMutex(mutex);
+    if (mutex) CloseHandle(mutex);
     if (SUCCEEDED(apartment)) CoUninitialize();
     return result;
 }
