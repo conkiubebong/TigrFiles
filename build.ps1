@@ -12,8 +12,10 @@ try {
         throw 'Chạy script bằng PowerShell 7 trên Debian x64. Script dùng MinGW-w64 để tạo gói Windows.'
     }
     $requested = Get-Content -LiteralPath dependencies.json -Raw | ConvertFrom-Json -AsHashtable
-    # DaoMai 0.2.29 uses the invocation path to find its bundled rt directory.
-    $compiler = (Get-Command daomai -CommandType Application -ErrorAction Stop | Select-Object -First 1).Source
+    $compilerOnPath = (Get-Command daomai -CommandType Application -ErrorAction Stop | Select-Object -First 1).Source
+    $compiler = (realpath -- $compilerOnPath).Trim()
+    # DaoMai 0.2.29 can resolve support files from an explicit search path.
+    $compilerRoot = Split-Path -Parent $compiler
     $toolchain = (& $compiler --version | Select-Object -First 1).Trim()
     if ($toolchain -ne $requested.toolchain) { throw "Cần $($requested.toolchain). Đang dùng $toolchain" }
 
@@ -70,8 +72,8 @@ try {
             Set-Content -LiteralPath (Join-Path $stamp "build_info.tg") -Encoding utf8
         $webName = if ($windows) { "tigr-files-web.exe" } else { "tigr-files-web" }
         $desktopName = if ($windows) { "tigr-files.exe" } else { "tigr-files-bin" }
-        & $compiler build src/main.tg --target $target --path $selector --path $stamp @include -o (Join-Path $stage $webName)
-        & $compiler build src/desktop.tg --target $target --path $selector --path $stamp @include -o (Join-Path $stage $desktopName)
+        & $compiler build src/main.tg --target $target --path $compilerRoot --path $selector --path $stamp @include -o (Join-Path $stage $webName)
+        & $compiler build src/desktop.tg --target $target --path $compilerRoot --path $selector --path $stamp @include -o (Join-Path $stage $desktopName)
 
         sh "$PSScriptRoot/native/webp/build.sh" $webpArchive $webp.version $target $stage
 
