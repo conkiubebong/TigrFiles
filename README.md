@@ -71,6 +71,12 @@ Chọn một mục vật lý rồi mở menu **Thao tác**. **Mở** dùng ứng
 
 **Mở bằng…** gọi hộp thoại hệ thống trên Windows. Trên Debian, Tigr Files liệt kê các ứng dụng mà GIO đăng ký cho loại tệp và dùng lựa chọn đó cho lần mở hiện tại.
 
+### Clipboard tệp
+
+Dùng **Ctrl+C**, **Ctrl+X** và **Ctrl+V** hoặc menu **Thao tác** để chuyển tệp giữa Tigr Files và các ứng dụng quản lý tệp. Clipboard Windows dùng danh sách tệp Unicode và cờ sao chép/di chuyển của Shell. Trên Debian X11, clipboard dùng danh sách URI tệp cục bộ và định dạng hành động của GNOME/KDE. Giữ cửa sổ Tigr mở cho đến khi ứng dụng đích đọc xong clipboard trên X11.
+
+Dán dùng hàng đợi thao tác tệp hiện có, gồm xử lý từng mục trùng tên. Mỗi lượt nhận hoặc gửi tối đa 256 mục trong một gói đường dẫn có giới hạn. Clipboard tệp dùng đường dẫn tệp hoặc thư mục thật. Di chuyển vào những hệ thống tệp không hỗ trợ đổi tên an toàn có thể bị từ chối. Khi đang gõ trong ô tìm kiếm, lọc hoặc địa chỉ, các phím tắt vẫn dùng cho văn bản.
+
 ### Thùng rác
 
 Chọn một hoặc nhiều mục, mở **Thao tác → Chuyển vào Thùng rác…** hoặc nhấn **Delete** khi đang ở danh sách tệp, rồi xác nhận. Mỗi mục chuyển thành công được ghi vào **Lịch sử thao tác**. Nếu có lỗi giữa lô, bạn có thể thử lại mục đó, tiếp tục với mục sau hoặc dừng.
@@ -104,7 +110,7 @@ Chế độ Lưới và kết quả tìm kiếm hiện ảnh thu nhỏ PNG, JPEG
 
 ```powershell
 ./build.ps1
-Get-Content out/dist/SHA256SUMS-0.14.0
+Get-Content out/dist/SHA256SUMS-0.15.0
 ```
 
 Nếu checkout module nằm ở vị trí khác, truyền `-ModuleRoot` và `-HttpRepo`. Script kiểm SHA-256 của nguồn libwebp trước khi biên dịch bộ giải mã CPU đi kèm. Hai gói portable chứa bộ giải mã, tài sản giao diện, font DejaVu và thông báo giấy phép. Mỗi gói ghi phiên bản compiler, commit, target và thời điểm build trong `build.json`.

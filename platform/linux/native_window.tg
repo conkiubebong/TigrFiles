@@ -12,3 +12,7 @@ def present(window: UiWindow, buffer: UiFramebuffer, draw: UiDrawList, images: U
             buffer.resize(width, height)
         dui_render_images(buffer, draw, images)
         window.present(buffer)
+
+def clipboard_window(window: UiWindow) -> int:
+    """Return the clipboard owner handle when the platform requires one."""
+    return 0

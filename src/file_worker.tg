@@ -4,6 +4,7 @@ import browser_host as host
 from file_operations import FileResult, perform
 from browser_core import resolve
 from browser_shell import finish_shell_worker, trash_path
+from tigrfs.path import is_abs
 from hexcodec import bytes_to_hex
 from tigr_http._bytes import utf8
 
@@ -21,6 +22,13 @@ def execute_file_operation(args: list[str]) -> None:
                 path: str = resolve(root, args[3])
                 trash_path(path)
                 result = FileResult("done", "", "Đã chuyển vào Thùng rác • " + host.path_base(path))
+            elif args[2] in ["copy", "move"] and args[5] == "clipboard-absolute" and framed:
+                if not is_abs(args[3], host.IS_WINDOWS) or chr(0) in args[3]:
+                    raise ValueError("Clipboard không có đường dẫn tệp hợp lệ.")
+                source_root: str = host.real_path(host.path_dir(args[3]))
+                source_name: str = host.path_base(args[3])
+                destination: str = resolve(root, args[4])
+                result = perform(source_root, args[2], source_name, "absolute:" + destination, "", args[6] == "keep")
             else:
                 result = perform(root, args[2], args[3], args[4], args[5], args[6] == "keep", framed)
     except ValueError as error:

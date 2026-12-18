@@ -3,7 +3,8 @@
 import sys
 from build_info import BUILD_INFO
 import browser_host as host
-from native_window import UiWindow, present
+from native_window import UiWindow, clipboard_window, present
+from native_clipboard import clipboard_worker
 from daomaiui.core.context import Ui
 from daomaiui.core.types import UiInput
 from daomaiui.render.raster import UiFramebuffer, dui_fb_to_ppm
@@ -25,12 +26,16 @@ from workspace_session import SessionStore, workspace_state_directory
 from session_smoke import prepare_session_smoke
 from media_smoke import MediaSmoke
 from batch_smoke import BatchSmoke
+from clipboard_smoke import ClipboardSmoke
 from history_smoke import HistorySmoke
 from desktop_view import DesktopView, ACCENT, ACTIVE, BG, INK, LINE, MUTED, SURFACE
 
 def main() -> None:
     """Open the platform window and render the shared DaoMaiUI workspace."""
     args: list[str] = sys.argv[1:] if host.IS_WINDOWS else sys.argv
+    if len(args) == 1 and args[0] == "--clipboard-read":
+        clipboard_worker()
+        return
     if len(args) > 0 and args[0] in ["--file-op", "--file-op-framed"]:
         execute_file_operation(args)
         return
@@ -67,9 +72,13 @@ def main() -> None:
     smoke_trash: bool = len(args) == 4 and args[1] == "--smoke-trash"
     smoke_layout: bool = smoke_locations or smoke_trash or (len(args) == 3 and args[1] in ["--smoke-layout", "--smoke-choose-app"])
     smoke_media: bool = len(args) == 3 and args[1] == "--smoke-media"
+    smoke_clipboard: bool = len(args) == 3 and args[1] == "--smoke-clipboard"
     smoke_batch: bool = len(args) == 3 and args[1] == "--smoke-batch"
     smoke_history: bool = len(args) == 4 and args[1] in ["--smoke-history-write", "--smoke-history-read"]
-    persistent: bool = not (smoke or smoke_ops or smoke_layout or smoke_media or smoke_batch or smoke_history)
+    persistent: bool = not (smoke or smoke_ops or smoke_layout or smoke_media or smoke_batch or smoke_clipboard or smoke_history)
+    app.clipboard_native = persistent or smoke_clipboard
+    if app.clipboard_native:
+        app.clipboard.open(clipboard_window(window))
     smoke_session: bool = len(args) == 3 and args[1] in ["--smoke-session-write", "--smoke-session-read"]
     directory: str = args[2] if smoke_session else args[4] if smoke_locations else args[3] if smoke_history or smoke_trash else workspace_state_directory() if persistent else ""
     session: SessionStore = SessionStore(root, directory)
@@ -88,6 +97,7 @@ def main() -> None:
         layout.check_trash()
     ops: OperationSmoke = OperationSmoke(args[2] if smoke_ops else "")
     media_smoke: MediaSmoke = MediaSmoke(args[2] if smoke_media else "")
+    clip_smoke: ClipboardSmoke = ClipboardSmoke(args[2] if smoke_clipboard else "")
     batch_smoke: BatchSmoke = BatchSmoke(args[2] if smoke_batch else "")
     history_smoke: HistorySmoke = HistorySmoke(args[2] if smoke_history else "", smoke_history and args[1] == "--smoke-history-read")
     if smoke:
@@ -111,7 +121,7 @@ def main() -> None:
         random: list[int] = host.os_random_bytes(24)
         token = bytes_to_hex(random)
         print("Inspector port " + str(server.port) + " token " + token)
-    ui.inspect = smoke or smoke_ops or smoke_layout or smoke_media or smoke_batch or smoke_history or server.fd >= 0
+    ui.inspect = smoke or smoke_ops or smoke_layout or smoke_media or smoke_batch or smoke_clipboard or smoke_history or server.fd >= 0
     if font_id >= 0:
         ui.style.font_id = font_id
     ui.style.col_field = BG
@@ -152,6 +162,8 @@ def main() -> None:
             layout.feed(frame, ui, app)
         if smoke_media:
             media_smoke.feed(frame, ui)
+        if smoke_clipboard:
+            clip_smoke.feed(frame, ui, app)
         if smoke_batch:
             batch_smoke.feed(frame, ui)
         if smoke_history:
@@ -185,6 +197,9 @@ def main() -> None:
                 next_app.restore_session(next_session.load())
                 next_app.history.load(next_session)
                 next_app.previous_root = app.root
+                next_app.clipboard_native = app.clipboard_native
+                next_app.clipboard = app.clipboard
+                next_app.clipboard_offer = app.clipboard_offer
                 if item != "":
                     next_pane: DesktopPane = next_app.tabs[next_app.active]
                     next_pane.enter(location)
@@ -207,6 +222,8 @@ def main() -> None:
         if smoke_layout and layout.verify(app, ui, pixels):
             break
         if smoke_media and media_smoke.verify(app, ui, pixels):
+            break
+        if smoke_clipboard and clip_smoke.verify(app, ui):
             break
         if smoke_batch and batch_smoke.verify(app, ui, pixels):
             break
@@ -236,6 +253,8 @@ def main() -> None:
         assert saved and count > 0
         print("DaoMaiUI session " + args[1].split("-")[-1] + " passed")
     server.close()
+    if app.clipboard_native:
+        app.clipboard.close()
     window.close()
 
 main()

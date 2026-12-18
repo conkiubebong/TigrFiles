@@ -6,3 +6,7 @@ from daomaiui.render.images import UiImages
 def present(window: UiWindow, buffer: UiFramebuffer, draw: UiDrawList, images: UiImages) -> None:
     """Present a Win32 framebuffer with registered preview images."""
     window.render_images_and_present(buffer, draw, images)
+
+def clipboard_window(window: UiWindow) -> int:
+    """Return the clipboard owner handle when the platform requires one."""
+    return window.hwnd()

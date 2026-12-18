@@ -1,0 +1,136 @@
+"""Native CF_HDROP transport using the current application window."""
+
+import mem
+import browser_host as host
+from browser_process import ProcChild, proc_spawn
+from proc_command import ProcCommand, ProcResult
+from hexcodec import bytes_to_hex, hex_to_bytes
+from tigr_http._bytes import decode_all, utf8, utf8_valid
+from clipboard_data import CLIP_BYTES, native_packet, packet_bytes
+
+@extern("C", dll="tigr_shell.dll")
+def tigr_clip_sequence() -> u32:
+    pass
+
+@extern("C", dll="tigr_shell.dll")
+def tigr_clip_write(owner: int, packet: int, length: i32, cut: i32, guard: i32, ticket: u32) -> i32:
+    pass
+
+@extern("C", dll="tigr_shell.dll")
+def tigr_clip_read(owner: int, packet: int, length: i32, cut: int) -> i32:
+    pass
+
+def clipboard_worker() -> None:
+    """Read delayed-rendered Windows formats outside the native frame loop."""
+    buffer: int = mem.alloc(CLIP_BYTES + 8)
+    if buffer == 0:
+        print("error")
+        return
+    try:
+        size: int = int(tigr_clip_read(0, buffer, i32(CLIP_BYTES), buffer + CLIP_BYTES))
+        if size < 0:
+            print("error")
+        elif size == 0:
+            print("empty")
+        else:
+            print("move" if mem.read_u32(buffer + CLIP_BYTES) != 0 else "copy")
+            print(bytes_to_hex(packet_bytes(buffer, size)))
+    except Exception:
+        print("error")
+    finally:
+        mem.free(buffer)
+
+class NativeClipboard:
+    """Exchange bounded Windows file lists and track changes to our own offer."""
+
+    handle: int
+    ticket: int
+    requested: bool
+    child: ProcChild
+    cut: bool
+    paths: list[str]
+
+    def __init__(self) -> None:
+        self.handle = 0
+        self.ticket = -1
+        self.requested = False
+        self.child = ProcChild()
+        self.cut = False
+        self.paths = []
+
+    def open(self, window: int) -> None:
+        """Bind writes to the actual native HWND."""
+        self.handle = window
+
+    def close(self) -> None:
+        """Windows retains the eager payload after the window closes."""
+        self.handle = 0
+        if self.requested:
+            self.child.kill()
+            self.child.wait()
+            self.requested = False
+
+    def owned(self) -> bool:
+        """Check that the payload we last wrote is still current."""
+        return self.ticket >= 0 and self.ticket == int(tigr_clip_sequence())
+
+    def publish(self, paths: list[str], cut: bool, guard: bool = False) -> bool:
+        """Replace the clipboard with a Shell file list."""
+        wire: list[int] = []
+        for path in paths:
+            wire += utf8(path)
+            wire.append(0)
+        packet: list[int] = native_packet(wire)
+        if self.handle == 0 or packet[0] == 0:
+            return False
+        result: i32 = tigr_clip_write(self.handle, packet[0], i32(packet[1]), i32(int(cut)), i32(int(guard)), u32(max(0, self.ticket)))
+        mem.free(packet[0])
+        self.ticket = int(tigr_clip_sequence()) if result != i32(0) else -1
+        return result != i32(0)
+
+    def request(self) -> bool:
+        """Start a bounded read of the current desktop's file clipboard."""
+        if self.requested or self.handle == 0:
+            return False
+        try:
+            cmd: ProcCommand = ProcCommand(host.module_path())
+            cmd.args = ["--clipboard-read"]
+            cmd.max_output = CLIP_BYTES * 2 + 64
+            cmd.timeout_ms = 2400
+            self.child = proc_spawn(cmd)
+            self.requested = True
+            return True
+        except Exception:
+            return False
+
+    def poll(self, waiting: bool) -> int:
+        """Reap the Windows worker and decode only complete replies."""
+        if not self.requested:
+            return 0
+        if self.child.pump(0):
+            return -2
+        self.requested = False
+        if not waiting:
+            return 0
+        result: ProcResult = self.child.result()
+        if not result.success() or result.stdout_truncated:
+            return -1
+        self.paths = []
+        lines: list[str] = result.out_text().replace("\r\n", "\n").split("\n")
+        if lines[0] == "empty":
+            return 0
+        if len(lines) < 2 or lines[0] not in ["move", "copy"]:
+            return -1
+        try:
+            raw: list[int] = hex_to_bytes(lines[1])
+            if not utf8_valid(raw, 0, len(raw)):
+                return -1
+            start: int = 0
+            for i in range(len(raw)):
+                if raw[i] == 0 and i > start:
+                    self.paths.append(decode_all(raw[start:i]))
+                    start = i + 1
+            self.cut = lines[0] == "move"
+            return len(self.paths)
+        except Exception:
+            return -1

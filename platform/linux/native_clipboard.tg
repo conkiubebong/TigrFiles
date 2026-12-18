@@ -1,0 +1,107 @@
+"""X11 clipboard selections, including GNOME and KDE file-transfer targets."""
+
+import mem
+from tigr_http._bytes import utf8
+from clipboard_data import CLIP_BYTES, CLIP_ITEMS, file_uri, native_packet, read_packet, uri_path
+
+@extern("C", dll="libtigr_shell.so")
+def tigr_clip_open() -> int:
+    pass
+
+@extern("C", dll="libtigr_shell.so")
+def tigr_clip_close(handle: int) -> None:
+    pass
+
+@extern("C", dll="libtigr_shell.so")
+def tigr_clip_owned(handle: int) -> i32:
+    pass
+
+@extern("C", dll="libtigr_shell.so")
+def tigr_clip_write(handle: int, packet: int, length: i32, cut: i32, guard: i32, ticket: u32) -> i32:
+    pass
+
+@extern("C", dll="libtigr_shell.so")
+def tigr_clip_request(handle: int) -> i32:
+    pass
+
+@extern("C", dll="libtigr_shell.so")
+def tigr_clip_poll(handle: int, packet: int, capacity: i32, cut: int) -> i32:
+    pass
+
+def clipboard_worker() -> None:
+    """X11 services selections through its display connection."""
+    print("error")
+
+class NativeClipboard:
+    """Serve the X selection while the desktop frame loop runs."""
+
+    handle: int
+    buffer: int
+    cut: bool
+    paths: list[str]
+
+    def __init__(self) -> None:
+        self.handle = 0
+        self.buffer = 0
+        self.cut = False
+        self.paths = []
+
+    def open(self, window: int) -> None:
+        """Use a private X connection to avoid taking DaoMaiUI's key events."""
+        self.buffer = mem.alloc(CLIP_BYTES + 8)
+        if self.buffer != 0:
+            self.handle = tigr_clip_open()
+
+    def close(self) -> None:
+        """Release the selection and its private connection."""
+        tigr_clip_close(self.handle)
+        self.handle = 0
+        if self.buffer != 0:
+            mem.free(self.buffer)
+            self.buffer = 0
+
+    def owned(self) -> bool:
+        """Check whether Tigr still owns the X clipboard selection."""
+        return tigr_clip_owned(self.handle) != i32(0)
+
+    def publish(self, paths: list[str], cut: bool, guard: bool = False) -> bool:
+        """Publish the URI list and copy or cut hint."""
+        uris: list[str] = []
+        for path in paths:
+            uris.append(file_uri(path))
+        wire: str = "\r\n".join(uris) + "\r\n" if len(uris) else ""
+        packet: list[int] = native_packet(utf8(wire))
+        if packet[0] == 0:
+            return False
+        try:
+            return tigr_clip_write(self.handle, packet[0], i32(packet[1]), i32(int(cut)), i32(int(guard)), u32(0)) != i32(0)
+        finally:
+            mem.free(packet[0])
+
+    def request(self) -> bool:
+        """Request supported file formats asynchronously from the current owner."""
+        return tigr_clip_request(self.handle) != i32(0)
+
+    def poll(self, waiting: bool) -> int:
+        """Serve offers and decode inbound local file URIs."""
+        if self.handle == 0:
+            return 0
+        size: int = int(tigr_clip_poll(self.handle, self.buffer, i32(CLIP_BYTES if waiting else 0), self.buffer + CLIP_BYTES))
+        if not waiting or size <= 0:
+            return size
+        try:
+            lines: list[str] = read_packet(self.buffer, size).replace("\r\n", "\n").replace(chr(0), "\n").split("\n")
+            files: list[str] = []
+            for line in lines:
+                if line == "" or line.startswith("#"):
+                    continue
+                path: str = uri_path(line)
+                if path != "":
+                    files.append(path)
+                if len(files) > CLIP_ITEMS:
+                    return -1
+            self.paths = files
+            self.cut = mem.read_u32(self.buffer + CLIP_BYTES) != 0
+            return len(files)
+        except Exception:
+            return -1

@@ -12,6 +12,8 @@ from daomaiui.views.columns import DvwColumns, dvw_columns_begin, dvw_columns_le
 from file_dialog import FileDialog, MODAL_NAME, verb_label
 from workspace_history import HistoryEntry, WorkspaceHistory
 from workspace_search import WorkspaceSearch
+from native_clipboard import NativeClipboard
+from clipboard_data import CLIP_ITEMS
 from search_worker import SEARCH_PLACES
 from tigr_http._bytes import utf8
 from folder_order import DATE_GROUPS, GROUP_LABELS, SORT_LABELS, TYPE_GROUPS, FolderOrder, calendar_day, modified_text
@@ -192,6 +194,12 @@ class DesktopView:
     clipboard_paths: list[str]
     clipboard_mode: str
     clipboard_running: bool
+    clipboard_native: bool
+    clipboard: NativeClipboard
+    clipboard_offer: list[str]
+    clipboard_pasting: int
+    paste_to: str
+    paste_tab: int
     search: WorkspaceSearch
     search_id: int
     search_locations: list[str]
@@ -250,6 +258,12 @@ class DesktopView:
         self.clipboard_paths = []
         self.clipboard_mode = ""
         self.clipboard_running = False
+        self.clipboard_native = False
+        self.clipboard = NativeClipboard()
+        self.clipboard_offer = []
+        self.clipboard_pasting = 0
+        self.paste_to = ""
+        self.paste_tab = -1
         self.search = WorkspaceSearch()
         self.search_id = 0
         self.search_locations = []
@@ -421,6 +435,20 @@ class DesktopView:
         paths: list[str] = pane.chosen()
         if len(paths) == 0:
             return
+        if self.clipboard_native:
+            if len(paths) > CLIP_ITEMS:
+                self.files.notice = "Clipboard hỗ trợ tối đa " + str(CLIP_ITEMS) + " mục."
+                return
+            absolute: list[str] = []
+            try:
+                for path in paths:
+                    absolute.append(resolve(self.root, path))
+                if not self.clipboard.publish(absolute, cut):
+                    raise ValueError("Không thể cập nhật clipboard hệ điều hành.")
+            except Exception as error:
+                self.files.notice = str(error)
+                return
+            self.clipboard_offer = absolute
         self.clipboard_paths = paths
         self.clipboard_mode = "move" if cut else "copy"
         self.clipboard_running = False
@@ -428,12 +456,64 @@ class DesktopView:
         self.files.notice = ("Đã cắt " if cut else "Đã sao chép ") + description
 
     def paste_selection(self, ui: Ui, pane: DesktopPane) -> None:
-        """Paste selections with the same per-item collision handling."""
-        if len(self.clipboard_paths) == 0 or self.files.running or self.files.continuing:
+        """Request the desktop's current file list, then reuse the transfer queue."""
+        if self.files.running or self.files.continuing or self.clipboard_pasting > 0:
             return
-        self.files.open_items(ui, self.clipboard_mode, self.clipboard_paths, pane.location)
+        if self.clipboard_native:
+            if self.clipboard.request():
+                self.paste_to = pane.location
+                self.paste_tab = self.tabs[self.active].tab_id
+                self.clipboard_pasting = host.monotonic_millis() + 3000
+                self.files.notice = "Đang đọc clipboard hệ điều hành…"
+            else:
+                self.files.notice = "Không thể đọc clipboard hệ điều hành."
+            return
+        if len(self.clipboard_paths) > 0:
+            self.start_paste(ui, self.clipboard_paths, pane.location, self.clipboard_mode)
+
+    def start_paste(self, ui: Ui, paths: list[str], destination: str, verb: str) -> None:
+        """Use the same worker, history and conflict handling as ordinary transfers."""
+        self.files.open_items(ui, verb, paths, destination)
+        self.files.clipboard_batch = True
         self.clipboard_running = True
         self.files.start(False)
+
+    def poll_clipboard(self, ui: Ui) -> None:
+        """Serve system clipboard requests and accept replies only for this tab."""
+        if not self.clipboard_native:
+            return
+        waiting: bool = self.clipboard_pasting > 0
+        status: int = self.clipboard.poll(waiting)
+        if not waiting:
+            return
+        if status == -2 and host.monotonic_millis() < self.clipboard_pasting:
+            return
+        self.clipboard_pasting = 0
+        if self.files.running or self.files.continuing or self.tabs[self.active].tab_id != self.paste_tab or self.requested_root != "" or ui.modal_is_open(MODAL_NAME):
+            self.files.notice = "Đã hủy lượt dán clipboard."
+            return
+        paths: list[str] = []
+        if status > 0:
+            sources: list[str] = []
+            for path in self.clipboard.paths:
+                if is_abs(path, host.IS_WINDOWS) and chr(0) not in path:
+                    sources.append(path)
+            for path in sources:
+                covered: bool = False
+                for parent in sources:
+                    if not same_path(parent, path) and nested_path(parent, path):
+                        covered = True
+                        break
+                if covered:
+                    continue
+                prefix: str = self.root if self.root.endswith(host.SEP) else self.root + host.SEP
+                item: str = path[len(prefix):].replace(host.SEP, "/") if nested_path(self.root, path) and not same_path(path, self.root) else path
+                if item not in paths and not same_path(path, self.root):
+                    paths.append(item)
+        if len(paths) == 0:
+            self.files.notice = "Clipboard không có tệp để dán." if status >= 0 else "Không thể đọc danh sách tệp từ clipboard."
+            return
+        self.start_paste(ui, paths, self.paste_to, "move" if self.clipboard.cut else "copy")
 
     def tab_keys(self, ui: Ui) -> None:
         """Read Chrome-like shortcuts from the platform-independent key events."""
@@ -913,6 +993,15 @@ class DesktopView:
             if not (self.clipboard_running and self.clipboard_mode == "move" and self.files.moved and path == old):
                 updated_clipboard.append(rebase_path(path, old, new) if new != "" else path)
         self.clipboard_paths = updated_clipboard
+        if self.clipboard_native and self.clipboard_running and self.files.moved and self.clipboard.owned():
+            source: str = old if is_abs(old, host.IS_WINDOWS) else host.path_join(self.root, old)
+            pending: list[str] = []
+            for offered in self.clipboard_offer:
+                if not same_path(offered, source):
+                    pending.append(offered)
+            if len(pending) != len(self.clipboard_offer):
+                self.clipboard.publish(pending, True, True)
+                self.clipboard_offer = pending
         self.files.moved = False
         if recycled:
             for pane in self.tabs:
@@ -1058,7 +1147,7 @@ class DesktopView:
                 clipboard_action = 1
             if ui.menu_item_enabled("Cắt    Ctrl+X", any_item):
                 clipboard_action = 2
-            if ui.menu_item_enabled("Dán    Ctrl+V", len(self.clipboard_paths) > 0 and not self.files.running):
+            if ui.menu_item_enabled("Dán    Ctrl+V", (self.clipboard_native or len(self.clipboard_paths) > 0) and not self.files.running):
                 clipboard_action = 3
             ui.menu_separator()
             if ui.menu_item_enabled("Sao chép đến…", any_item and not self.files.running):
@@ -1623,6 +1712,7 @@ class DesktopView:
         self.media.begin()
         self.search.poll()
         self.shell.poll()
+        self.poll_clipboard(ui)
         if self.pending_properties != "":
             self.desktop_action(ui, self.pending_properties, "properties")
             self.pending_properties = ""

@@ -91,6 +91,7 @@ class FileDialog:
     stopping: bool
     partial: bool
     batch_started: bool
+    clipboard_batch: bool
 
     def __init__(self, root: str) -> None:
         self.root = root
@@ -124,6 +125,7 @@ class FileDialog:
         self.stopping = False
         self.partial = False
         self.batch_started = False
+        self.clipboard_batch = False
 
     def open(self, ui: Ui, verb: str, source: str, destination: str) -> None:
         """Capture the selected item and read the default destination."""
@@ -138,6 +140,7 @@ class FileDialog:
         self.stopping = False
         self.partial = False
         self.batch_started = False
+        self.clipboard_batch = False
         self.undo_id = ""
         self.verb = verb
         self.source = source
@@ -226,7 +229,8 @@ class FileDialog:
             if self.external and not is_abs(self.external_path, host.IS_WINDOWS):
                 self.error = "Hãy nhập đường dẫn tuyệt đối đến thư mục đích."
                 return
-            cmd.args = ["--file-op-framed", self.root, self.verb, self.source, to, self.name, "keep" if keep_both else "ask"]
+            name: str = "clipboard-absolute" if self.clipboard_batch and is_abs(self.source, host.IS_WINDOWS) else self.name
+            cmd.args = ["--file-op-framed", self.root, self.verb, self.source, to, name, "keep" if keep_both else "ask"]
             self.child = proc_spawn(cmd)
             self.running = True
             self.batch_started = True

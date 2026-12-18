@@ -1,0 +1,72 @@
+"""Bounded file-list payloads shared by the desktop clipboard adapters."""
+
+import mem
+from hexcodec import hex_to_bytes
+from tigr_http._bytes import decode_all, utf8, utf8_valid
+
+CLIP_BYTES = 131072
+CLIP_ITEMS = 256
+
+def packet_bytes(address: int, size: int) -> list[int]:
+    """Read a native packet without passing separators through a string."""
+    data: list[int] = []
+    for i in range(size):
+        data.append(mem.read_u8(address + i))
+    return data
+
+def read_packet(address: int, size: int) -> str:
+    """Read a textual clipboard reply as UTF-8."""
+    data: list[int] = packet_bytes(address, size)
+    if not utf8_valid(data, 0, len(data)):
+        raise ValueError("Clipboard path encoding")
+    return decode_all(data)
+
+def native_packet(data: list[int]) -> list[int]:
+    """Allocate only a bounded request and append a C string terminator."""
+    if len(data) > CLIP_BYTES - 8:
+        return [0, 0]
+    block: int = mem.alloc(len(data) + 1)
+    if block == 0:
+        return [0, 0]
+    for i in range(len(data)):
+        mem.write_u8(block + i, data[i])
+    mem.write_u8(block + len(data), 0)
+    return [block, len(data)]
+
+def file_uri(path: str) -> str:
+    """Percent-encode the bytes of an absolute Linux path for file transfers."""
+    digits: str = "0123456789ABCDEF"
+    result: str = "file://"
+    for byte in utf8(path):
+        if byte < 128 and chr(byte) in "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-._~/":
+            result += chr(byte)
+        else:
+            result += "%" + digits[byte // 16] + digits[byte % 16]
+    return result
+
+def uri_path(uri: str) -> str:
+    """Accept only file URIs with an empty or localhost authority."""
+    relative: str = uri[7:] if uri.startswith("file://") else ""
+    if relative.startswith("localhost/"):
+        relative = relative[9:]
+    if not relative.startswith("/") or relative.startswith("//"):
+        return ""
+    data: list[int] = []
+    offset: int = 0
+    while offset < len(relative):
+        value: str = relative[offset]
+        if value == "%":
+            digits: str = relative[offset + 1:offset + 3]
+            if len(digits) != 2 or digits[0] not in "0123456789abcdefABCDEF" or digits[1] not in "0123456789abcdefABCDEF":
+                return ""
+            data.append(hex_to_bytes(digits.lower())[0])
+            offset += 3
+        else:
+            if value in ["?", "#"]:
+                return ""
+            data += utf8(value)
+            offset += 1
+    if 0 in data or not utf8_valid(data, 0, len(data)):
+        return ""
+    return decode_all(data)
+
