@@ -1,0 +1,184 @@
+"""Exercise the packaged desktop's views and top strip in a real frame loop."""
+
+import browser_host as host
+from daomaiui.core.context import Ui
+from daomaiui.core.types import UiInput, DUI_KEY_TAB, DUI_MOD_CTRL, DUI_MOD_SHIFT
+from daomaiui.debug.snapshot import dui_debug_snapshot
+from daomaiui.render.raster import UiFramebuffer, dui_fb_to_ppm
+from desktop_model import ColumnRows, DesktopPane
+from desktop_ops_smoke import locate
+from desktop_view import DesktopView
+
+def column_point(pane: DesktopPane, level: int, name: str) -> list[int]:
+    """Find a named item's center in the measured DaoMaiUI column geometry."""
+    cv = pane.columns
+    if level >= cv.n_levels or level >= len(cv.scrolls):
+        return []
+    path: str = pane.location
+    member: str = ""
+    kind: str = "folder"
+    title: str = pane.name()
+    for i in range(level + 1):
+        folder: ColumnRows = pane.column_rows(path, member, kind, title)
+        if i == level:
+            for index in range(len(folder.rows)):
+                if folder.rows[index].entry.name == name:
+                    x: int = cv.x + i * cv.col_w - cv.scroll_x + cv.col_w // 2
+                    y: int = cv.y + index * cv.row_h - cv.scrolls[i] + cv.row_h // 2
+                    return [x, y]
+        elif i < len(cv.path) and cv.path[i] < len(folder.rows):
+            row = folder.rows[cv.path[i]]
+            path = row.path
+            member = row.member
+            kind = row.entry.kind
+            title = row.entry.name
+        else:
+            return []
+    return []
+
+class WorkspaceSmoke:
+    """Replay a three-level branch and browser-style tab actions."""
+
+    prefix: str
+    steps: list[str]
+    stage: int
+    pressed: bool
+    count: int
+    saved: bool
+    drag_step: int
+    drag_x: int
+    drag_y: int
+    anchor_x: int
+    anchor_y: int
+    stable: int
+
+    def __init__(self, prefix: str) -> None:
+        self.prefix = prefix
+        self.steps = [
+            "Cột", "0:Tài liệu", "1:Ghi chú", "2:thiết kế.md", "@preview",
+            "+", "@second", "@previous", "@retained", "@next", "@close", "@reopen", "@returned", "Lưới", "@grid",
+            "Danh sách", "Trang chủ", "@home", "Duyệt thư mục gốc", "@details",
+            "Cột", "0:README.md", "Thao tác ›", "Sao chép đến…", "Sao chép", "Giữ cả hai", "@copied", "@drag", "@reordered"
+        ]
+        self.stage = 0
+        self.pressed = False
+        self.count = 0
+        self.saved = False
+        self.drag_step = 0
+        self.drag_x = 0
+        self.drag_y = 0
+        self.anchor_x = -1
+        self.anchor_y = -1
+        self.stable = 0
+
+    def shortcut(self, input: UiInput, key: int, mods: int) -> None:
+        """Feed a platform-independent key chord to DaoMaiUI."""
+        input.modifiers = mods
+        input.key(key, True)
+        input.key(key, False)
+        input.modifiers = 0
+
+    def drag_tab(self, frame: UiInput, ui: Ui) -> bool:
+        """Drag the second tab over the first using measured tab hit regions."""
+        if self.drag_step == 0:
+            points: list[int] = []
+            for i in range(0, len(ui.hits), 6):
+                widget: int = ui.hits[i]
+                for j in range(len(ui.kind_ids)):
+                    if ui.kind_ids[j] == widget and ui.kinds[j] == "tab":
+                        points.append(ui.hits[i + 1] + ui.hits[i + 3] // 2)
+                        points.append(ui.hits[i + 2] + ui.hits[i + 4] // 2)
+            if len(points) != 4:
+                return False
+            self.drag_x = points[0]
+            self.drag_y = points[1]
+            frame.pointer_move(points[2], points[3])
+            frame.pointer_button(0, True)
+            self.drag_step = 1
+            return False
+        if self.drag_step == 1:
+            frame.pointer_move(self.drag_x, self.drag_y)
+            self.drag_step = 2
+            return False
+        frame.pointer_button(0, False)
+        return True
+    def feed(self, frame: UiInput, ui: Ui, app: DesktopView) -> None:
+        """Move one step when its target widget is present."""
+        if self.stage >= len(self.steps):
+            return
+        if self.pressed:
+            frame.pointer_button(0, False)
+            self.pressed = False
+            self.stable = 0
+            self.stage += 1
+            return
+        action: str = self.steps[self.stage]
+        pane: DesktopPane = app.tabs[app.active]
+        if action.startswith("@"):
+            ready: bool = False
+            if action == "@preview":
+                ready = pane.preview_name == "thiết kế.md" and self.saved
+            elif action == "@second" or action == "@returned":
+                ready = len(app.tabs) == 2 and app.active == 1
+            elif action == "@previous":
+                self.shortcut(frame, DUI_KEY_TAB, DUI_MOD_CTRL | DUI_MOD_SHIFT)
+                ready = True
+            elif action == "@retained":
+                ready = app.active == 0 and len(pane.columns.path) == 3 and pane.preview_name == "thiết kế.md"
+            elif action == "@next":
+                self.shortcut(frame, DUI_KEY_TAB, DUI_MOD_CTRL)
+                ready = True
+            elif action == "@close" and app.active == 1:
+                self.shortcut(frame, ord("W"), DUI_MOD_CTRL)
+                ready = True
+            elif action == "@reopen" and len(app.tabs) == 1:
+                self.shortcut(frame, ord("T"), DUI_MOD_CTRL | DUI_MOD_SHIFT)
+                ready = True
+            elif action == "@grid":
+                ready = pane.mode == 1
+            elif action == "@home":
+                ready = pane.mode == 3
+            elif action == "@details":
+                ready = pane.mode == 0 and pane.location == ""
+            elif action == "@copied":
+                ready = not app.files.running and host.is_file(host.path_join(app.root, "README (2).md"))
+            elif action == "@drag":
+                ready = self.drag_tab(frame, ui)
+            elif action == "@reordered":
+                ready = app.tabs[1].tab_id == 0 and app.active == 0
+            if ready:
+                self.stage += 1
+            return
+        point: list[int] = column_point(pane, int(action[0]), action[2:]) if len(action) > 2 and action[1] == ":" else locate(ui, action)
+        if len(point) != 2:
+            self.stable = 0
+            return
+        if point[0] != self.anchor_x or point[1] != self.anchor_y:
+            self.anchor_x = point[0]
+            self.anchor_y = point[1]
+            self.stable = 0
+            return
+        self.stable += 1
+        if self.stable >= 2:
+            frame.pointer_move(point[0], point[1])
+            frame.pointer_button(0, True)
+            self.pressed = True
+
+    def verify(self, app: DesktopView, ui: Ui, pixels: UiFramebuffer) -> bool:
+        """Save a frame showing Miller columns and assert the replay completed."""
+        self.count += 1
+        if self.count > 300:
+            host.write_text(self.prefix + ".failed.json", dui_debug_snapshot(ui))
+            print("Workspace replay stopped at " + str(self.stage))
+            assert False
+        if not self.saved and self.stage == 4 and app.tabs[app.active].preview_name == "thiết kế.md":
+            assert "Thiết kế" in app.tabs[app.active].preview_text
+            host.write_text(self.prefix + ".json", dui_debug_snapshot(ui))
+            host.write_text(self.prefix + ".ppm", dui_fb_to_ppm(pixels))
+            self.saved = True
+        if self.stage < len(self.steps):
+            return False
+        assert self.saved
+        assert host.read_text(host.path_join(app.root, "README.md")) == host.read_text(host.path_join(app.root, "README (2).md"))
+        print("DaoMaiUI columns, grid, home, file action and tab reorder passed")
+        return True

@@ -38,3 +38,15 @@ Thêm nút **Thao tác** trong đầu danh sách và menu chuột phải tại h
 Khi đích trùng tên, giữ nguyên mục hiện có và mở hộp thoại với lựa chọn **Giữ cả hai** hoặc **Bỏ qua**. Bản sao dùng hậu tố `(2)`, `(3)` trước phần mở rộng. Thao tác ghi qua vùng tạm, sau đó chuyển vào vị trí đích bằng lệnh hệ điều hành từ chối ghi đè. ZIP bung vào một thư mục mới và kiểm tổng dung lượng, số mục, tên đường dẫn, mục đặc biệt và nội dung trước khi đưa thư mục ra danh sách.
 
 Mốc bàn giao là thử từ gói giải nén trên Windows và Debian, gồm tệp, thư mục, Unicode, trùng tên, đích con, lỗi giải nén và di chuyển qua phân vùng khi môi trường kiểm thử có hai phân vùng.
+
+## Hướng bản 0.3
+
+[Filesmash](https://www.filesmash.app/) là tham chiếu cho cách duyệt theo cột Miller, xem trước theo mục đang chọn và mở song song hai vị trí. Dùng những hành vi đó trong hệ giao diện DaoMaiUI hiện tại.
+
+- **Duyệt theo cột.** Thêm nút **Danh sách · Cột** trong thanh điều hướng. Ở chế độ cột, chọn thư mục sẽ hiện cấp tiếp theo bên phải. Đổi lựa chọn ở một cấp làm mới các cột bên phải. Mỗi tab lưu chế độ xem, lựa chọn và vị trí cuộn riêng. DaoMaiUI đã có widget `DvwColumns` để thử nghiệm.
+- **Xem trước liền mạch.** Chọn tệp trong chế độ cột đưa nội dung sang khung xem trước hiện tại. Đưa việc đọc thư mục và tạo preview ra khỏi vòng vẽ, hủy yêu cầu cũ khi người dùng chuyển tab hoặc chọn mục khác. Kết quả trả về chỉ cập nhật đúng tab và mục đã yêu cầu.
+- **Bố cục nhất quán.** Giữ dải tab trên cùng, nút bung nhánh ở chế độ danh sách, khung hai vị trí và màu tím của Tigr. Cho phép thu gọn thanh vị trí để nhường chiều ngang cho cột. Dùng cùng quy tắc viền, bo góc và trạng thái focus cho cả hai chế độ.
+
+Mốc nghiệm thu trên Windows x64 và Debian x64 gồm duyệt ít nhất ba cấp thư mục, chuyển tab mà vẫn giữ cột đang mở, chọn liên tiếp nhiều mục và chỉ thấy preview của mục cuối, cùng kiểm tra thao tác tệp 0.2 từ cả hai chế độ. Chạy lại smoke UI trên hai gói giải nén. Các bộ đo so sánh với ứng dụng khác thuộc repo phối hợp.
+
+Bố cục 0.3 thêm Trang chủ, ba chế độ xem, dải vị trí thu gọn, hai bảng màu và điều khiển bằng bàn phím ở dải tab. Chế độ Lưới dùng biểu tượng và phần xem trước bên cạnh. Gói thử nghiệm chưa có bộ lập chỉ mục toàn ổ hoặc các tích hợp riêng của Windows Shell. Cột cache theo tab và nhánh. Việc chuyển phần đọc preview sang worker vẫn là một mốc hiệu năng riêng.

@@ -3,6 +3,7 @@
 import browser_host as host
 from browser_core import BrowserEntry, BrowserListing, archive_entries, list_entries, preview_data, preview_type, resolve
 from tigr_http._bytes import decode_all, utf8_valid
+from daomaiui.views.columns import DvwColumns
 
 def parent_path(path: str) -> str:
     """Return the relative parent of a file or directory."""
@@ -39,11 +40,29 @@ class DesktopRow:
         """Whether the row can show children inline."""
         return self.entry.kind in ["folder", "zip", "zip-folder"]
 
+class ColumnRows:
+    """One cached location in the Miller browser."""
+
+    rows: list[DesktopRow]
+    name: str
+    message: str
+
+    def __init__(self, name: str) -> None:
+        self.rows = []
+        self.name = name
+        self.message = ""
+
 class DesktopPane:
     """Independent navigation history, cached branches and selection."""
 
     root: str
     location: str
+    tab_id: int
+    mode: int
+    grid_scroll: int
+    columns: DvwColumns
+    column_cache: dict[str, ColumnRows]
+    column_filter: str
     back_stack: list[str]
     forward_stack: list[str]
     rows: list[DesktopRow]
@@ -51,6 +70,7 @@ class DesktopPane:
     selection: str
     disk_selection: str
     preview_name: str
+    preview_path: str
     preview_text: str
     preview_png: list[int]
     error: str
@@ -58,14 +78,25 @@ class DesktopPane:
 
     def __init__(self, root: str, location: str) -> None:
         self.root = root
+        self.tab_id = 0
+        self.mode = 0
+        self.grid_scroll = 0
+        self.columns = DvwColumns()
+        self.column_cache = {}
+        self.column_filter = ""
         self.location = location
         self.back_stack = []
         self.forward_stack = []
         self.rows = []
         self.scroll = 0
+        self.grid_scroll = 0
+        self.columns = DvwColumns()
+        self.column_cache = {}
+        self.column_filter = self.filter
         self.selection = ""
         self.disk_selection = ""
         self.preview_name = ""
+        self.preview_path = ""
         self.preview_text = ""
         self.preview_png = []
         self.error = ""
@@ -82,9 +113,14 @@ class DesktopPane:
         """Reload the current directory and reset its visible rows."""
         self.rows = []
         self.scroll = 0
+        self.grid_scroll = 0
+        self.columns = DvwColumns()
+        self.column_cache = {}
+        self.column_filter = self.filter
         self.selection = ""
         self.disk_selection = ""
         self.preview_name = ""
+        self.preview_path = ""
         self.preview_text = ""
         self.preview_png = []
         self.error = ""
@@ -166,6 +202,7 @@ class DesktopPane:
         self.selection = row.path + chr(0) + row.member
         self.disk_selection = row.path if row.member == "" and row.entry.kind != "special" else ""
         self.preview_name = row.entry.name
+        self.preview_path = row.path if row.member == "" else row.path + "  ›  " + row.member
         self.preview_text = ""
         self.preview_png = []
         if row.expandable():
@@ -207,3 +244,33 @@ class DesktopPane:
             self.back_stack[i] = rebase_path(self.back_stack[i], source, target)
         for i in range(len(self.forward_stack)):
             self.forward_stack[i] = rebase_path(self.forward_stack[i], source, target)
+
+
+    def column_rows(self, path: str, member: str, kind: str, title: str) -> ColumnRows:
+        """Read a branch once, returning only this level to the widget."""
+        if self.column_filter != self.filter:
+            self.column_cache = {}
+            self.column_filter = self.filter
+        key: str = path + chr(0) + member + chr(0) + kind
+        if key in self.column_cache:
+            return self.column_cache[key]
+        level: ColumnRows = ColumnRows(title)
+        if kind == "leaf":
+            return level
+        try:
+            path_abs: str = resolve(self.root, path)
+            listing: BrowserListing = list_entries(path_abs) if kind == "folder" else archive_entries(path_abs, member)
+            self.append_rows(listing, path, member, 0, kind != "folder", level.rows)
+            if self.filter != "":
+                keep: list[DesktopRow] = []
+                query: str = self.filter.lower()
+                for row in level.rows:
+                    if row.expandable() or query in row.entry.name.lower():
+                        keep.append(row)
+                level.rows = keep
+            if listing.truncated:
+                level.message = "Tối đa 5.000 mục"
+        except Exception:
+            level.message = "Không thể đọc thư mục"
+        self.column_cache[key] = level
+        return level

@@ -22,6 +22,13 @@ Bản Web in URL phiên ra terminal. Mở nguyên URL, gồm cả phần sau d�
 
 Bấm dấu mũi tên để bung hoặc thu thư mục ngay tại hàng. Bấm đúp tên thư mục để chuyển vị trí tab. Bấm `+` để mở tab mới. Nút **Hai khung** mở danh sách thứ hai có điều hướng riêng. Dùng **Ghim / bỏ ghim** để lưu đường dẫn trong phiên. Nút **Xem trước** bật hoặc tắt khung bên phải.
 
+## Không gian làm việc 0.3
+
+Thanh trên cùng có tab với nút mở, đóng, kéo đổi thứ tự và danh sách tab thu gọn. Dùng Ctrl+T để mở tab, Ctrl+W để đóng, Ctrl+Shift+T để khôi phục và Ctrl+Tab để chuyển tab. Ctrl+L mở ô nhập đường dẫn trong thư mục gốc.
+
+Chọn **Danh sách**, **Lưới** hoặc **Cột** ở đầu khung tệp. Danh sách vẫn bung thư mục ngay trong bảng. Chế độ Cột mở từng cấp sang bên phải và giữ đường đang xem khi chuyển tab. Lưới hiển thị biểu tượng theo loại tệp. **Trang chủ** mở thư mục gốc và các vị trí ghim. Có thể thu thanh vị trí thành dải hẹp, hoặc chọn nền sáng/tối trong menu tab. Bản Web dùng giao diện dự phòng chỉ đọc.
+
+`--smoke-layout OUTPUT_PREFIX` kiểm điều hướng ba cấp bằng cột Miller, giữ cột khi chuyển tab, đóng và khôi phục tab, Lưới, Trang chủ, thao tác tệp từ chế độ Cột và kéo đổi thứ tự tab. Chạy trên bản sao fixture vì kiểm thử tạo một bản sao tệp.
 ## Sao chép, di chuyển, đổi tên và giải nén
 
 Chọn một hàng rồi mở **Thao tác** hoặc bấm chuột phải. Chọn **Sao chép đến…**, **Di chuyển đến…**, **Đổi tên…** hoặc **Giải nén ZIP…**. Với hai khung đang mở, thao tác sao chép hoặc di chuyển đề xuất thư mục ở khung còn lại.
@@ -42,7 +49,7 @@ Chọn thư mục đích trong hộp thoại hoặc nhập đường dẫn tuy�
 
 ```powershell
 ./build.ps1
-Get-Content out/dist/SHA256SUMS-0.2.0
+Get-Content out/dist/SHA256SUMS-0.3.0
 ```
 
 Nếu checkout module nằm ở vị trí khác, truyền `-ModuleRoot` và `-HttpRepo`. Script tạo hai gói portable, kèm tài sản giao diện, font DejaVu và thông báo giấy phép. Mỗi gói ghi phiên bản compiler, commit, target và thời điểm build trong `build.json`.

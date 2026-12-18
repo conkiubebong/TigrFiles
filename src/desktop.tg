@@ -14,7 +14,8 @@ from file_worker import execute_file_operation
 from tigr_http.loopback import Loopback
 from hexcodec import bytes_to_hex
 from desktop_model import DesktopPane
-from desktop_ops_smoke import OperationSmoke
+from desktop_ops_smoke import OperationSmoke, locate
+from workspace_smoke import WorkspaceSmoke
 from desktop_view import DesktopView, ACCENT, ACTIVE, BG, INK, LINE, MUTED, SURFACE
 
 def main() -> None:
@@ -25,7 +26,7 @@ def main() -> None:
         return
     if len(args) < 1 or args[0] in ["--help", "--version"]:
         print("Tigr Files " + BUILD_INFO)
-        print("Usage: tigr-files ROOT [--inspect PORT | --smoke OUTPUT_PREFIX | --smoke-ops OUTPUT_PREFIX]")
+        print("Usage: tigr-files ROOT [--inspect PORT | --smoke OUTPUT_PREFIX | --smoke-ops OUTPUT_PREFIX | --smoke-layout OUTPUT_PREFIX]")
         return
     if not host.is_dir(args[0]):
         print("Choose an existing folder")
@@ -40,6 +41,8 @@ def main() -> None:
     app: DesktopView = DesktopView(root, font_id)
     smoke: bool = len(args) == 3 and args[1] == "--smoke"
     smoke_ops: bool = len(args) == 3 and args[1] == "--smoke-ops"
+    smoke_layout: bool = len(args) == 3 and args[1] == "--smoke-layout"
+    layout: WorkspaceSmoke = WorkspaceSmoke(args[2] if smoke_layout else "")
     ops: OperationSmoke = OperationSmoke(args[2] if smoke_ops else "")
     if smoke:
         pane: DesktopPane = app.tabs[app.active]
@@ -63,7 +66,7 @@ def main() -> None:
         random: list[int] = host.os_random_bytes(24)
         token = bytes_to_hex(random)
         print("Inspector port " + str(server.port) + " token " + token)
-    ui.inspect = smoke or smoke_ops or server.fd >= 0
+    ui.inspect = smoke or smoke_ops or smoke_layout or server.fd >= 0
     if font_id >= 0:
         ui.style.font_id = font_id
     ui.style.col_field = BG
@@ -84,7 +87,9 @@ def main() -> None:
     count: int = 0
     while window.poll(frame, 75):
         if smoke and count == 1:
-            frame.pointer_move(301, 34)
+            plus: list[int] = locate(ui, "+")
+            assert len(plus) == 2
+            frame.pointer_move(plus[0], plus[1])
             frame.pointer_button(0, True)
         if smoke and count == 2:
             frame.pointer_button(0, False)
@@ -98,6 +103,8 @@ def main() -> None:
             frame.pointer_move(0, 0)
         if smoke_ops:
             ops.feed(frame, ui, app)
+        if smoke_layout:
+            layout.feed(frame, ui, app)
         app.poll_files()
         ui.begin_frame(frame)
         app.draw(ui)
@@ -107,6 +114,8 @@ def main() -> None:
         count += 1
         if server.fd >= 0:
             poll_inspector(server, token, ui, pixels)
+        if smoke_layout and layout.verify(app, ui, pixels):
+            break
         if smoke_ops and ops.verify(app, ui, pixels):
             break
         if smoke and count >= 6:
