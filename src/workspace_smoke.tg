@@ -309,7 +309,7 @@ class WorkspaceSmoke:
                 if "" in app.orders and app.orders[""].density == 1:
                     first: list[int] = locate(ui, "Hình ảnh", 195, 231)
                     second: list[int] = locate(ui, "Mã nguồn", 195, 231)
-                    ready = len(first) == 2 and len(second) == 2 and second[1] - first[1] == 31
+                    ready = len(first) == 2 and len(second) == 2 and second[1] - first[1] == 28
             elif action == "@compact-columns":
                 ready = pane.mode == 2 and pane.columns.row_h == 28
             elif action == "@home":

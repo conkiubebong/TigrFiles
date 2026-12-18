@@ -120,12 +120,17 @@ def branch_button(ui: Ui, row: DesktopRow, id: str, x: int, y: int) -> bool:
     """Paint a compact chevron with a full accessible and keyboard hit area."""
     key: int = ui.make_id(id)
     ui.interact(key, x, y, 24, 24, DUI_SENSE_CLICK | DUI_SENSE_HOVER | DUI_SENSE_FOCUS, "button")
-    ui.inspect_label(key, (tr("Thu gọn ") if row.expanded else tr("Bung ")) + row.entry.name)
-    ui.inspect_bool(key, "expanded", row.expanded)
+    pending: bool = row.branch_request != 0
+    ui.inspect_label(key, (tr("Thu gọn ") if row.expanded or pending else tr("Bung ")) + row.entry.name)
+    ui.inspect_bool(key, "expanded", row.expanded or pending)
+    ui.inspect_bool(key, "busy", pending)
     if ui.last.hovered or ui.last.focused:
         rect(ui, x + 1, y + 1, 21, 22, 6, ACTIVE)
     y -= 2
-    if row.expanded:
+    if pending:
+        for dot in range(3):
+            rect(ui, x + 6 + dot * 5, y + 13, 2, 2, 1, ACCENT)
+    elif row.expanded:
         ui.paint_line((x + 7) * 256, (y + 12) * 256, (x + 12) * 256, (y + 17) * 256, 336, 1, ACCENT)
         ui.paint_line((x + 12) * 256, (y + 17) * 256, (x + 17) * 256, (y + 12) * 256, 336, 1, ACCENT)
     else:
@@ -277,6 +282,8 @@ class DesktopView:
     folder_primary: FolderJob
     folder_secondary: FolderJob
     folder_shortcuts: FolderJob
+    branch_primary: FolderJob
+    branch_secondary: FolderJob
     shortcuts_ready: bool
 
     def __init__(self, root: str, font_id: int) -> None:
@@ -360,6 +367,8 @@ class DesktopView:
         self.folder_primary = FolderJob()
         self.folder_secondary = FolderJob()
         self.folder_shortcuts = FolderJob()
+        self.branch_primary = FolderJob()
+        self.branch_secondary = FolderJob()
         self.shortcuts_ready = False
         self.preview_scroll = 0
         self.media = WorkspaceMedia()
@@ -1411,6 +1420,22 @@ class DesktopView:
         self.folder_primary.close()
         self.folder_secondary.close()
         self.folder_shortcuts.close()
+        self.branch_primary.close()
+        self.branch_secondary.close()
+
+    def poll_inline(self, pane: DesktopPane, job: FolderJob) -> None:
+        """Advance the first visible pane's queued inline expansion."""
+        while len(pane.branch_queue) > 0 and pane.branch_queue[0].branch_request == 0:
+            pane.branch_queue = pane.branch_queue[1:]
+        if len(pane.branch_queue) == 0:
+            job.poll("", self.root, "", "listing")
+            return
+        row: DesktopRow = pane.branch_queue[0]
+        request: int = row.branch_request
+        key: str = str(pane.tab_id) + "/branch/" + str(request)
+        if job.poll(key, self.root, row.path, "listing" if row.entry.kind == "folder" else "archive", row.member):
+            pane.load_branch(request, job.listing, job.failed)
+            pane.branch_queue = pane.branch_queue[1:]
 
     def open_history(self, ui: Ui) -> None:
         """Open the workspace's recent file changes."""
@@ -1585,6 +1610,11 @@ class DesktopView:
             self.draw_order_menu(ui, pane, order, x, width)
             pane.apply_order(order)
         self.poll_folder(pane, self.folder_secondary if secondary else self.folder_primary)
+        branch_job: FolderJob = self.branch_secondary if secondary else self.branch_primary
+        if pane.rows_loaded and pane.mode == 0:
+            self.poll_inline(pane, branch_job)
+        elif not pane.rows_loaded or pane.mode != 2:
+            branch_job.poll("", self.root, "", "listing")
         label(ui, x + 20, 169, width - (155 if pane.mode != 3 and width >= 220 else 36), path_label, self.small, MUTED)
         if pane.mode != 3:
             self.files_drag.target(pane.location, 1, x + 4, 192, width - 8, height - 228)
@@ -1596,7 +1626,7 @@ class DesktopView:
         elif pane.mode == 1:
             count = self.draw_grid(ui, pane, x, width, height, secondary, grid_size)
         elif pane.mode == 2:
-            count = self.draw_columns(ui, pane, x, width, height, secondary, density)
+            count = self.draw_columns(ui, pane, x, width, height, secondary, density, branch_job)
         elif pane.mode == 3:
             count = self.draw_home(ui, pane, x, width, height, secondary)
         else:
@@ -1722,7 +1752,7 @@ class DesktopView:
             side: int = 18 if density == 1 else 20
             text_x: int = left + 48
             name_w: int = x + width - text_x - (193 if show_date else 84 if width > 275 else 16)
-            key: int = ui.make_id("entry-" + row.path + chr(0) + row.member)
+            key: int = ui.make_id("###entry-" + row.path + chr(0) + row.member)
             ui.interact(key, x + 12, y, width - 24, row_h, DUI_SENSE_CLICK_DRAG | DUI_SENSE_HOVER | DUI_SENSE_FOCUS, "button")
             ui.inspect_label(key, row.entry.name)
             ui.inspect_bool(key, "selected", selected)
@@ -1751,7 +1781,7 @@ class DesktopView:
                     pane.pick(row, rows, ui.mod_ctrl(), ui.mod_shift(), False)
                     self.preview_second = secondary
                     self.preview_scroll = 0
-            if row.expandable() and branch_button(ui, row, "branch-" + str(number), left, y + (row_h - 24) // 2):
+            if row.expandable() and branch_button(ui, row, "###branch-" + row.path + chr(0) + row.member, left, y + (row_h - 24) // 2):
                 pane.toggle(number)
                 break
             file_icon(ui, left + 26, y + (row_h - side) // 2, row.entry.kind, side)
@@ -1877,10 +1907,13 @@ class DesktopView:
             kind = row.entry.kind
             title = row.entry.name
         return len(cv.path) + 1
-    def draw_columns(self, ui: Ui, pane: DesktopPane, x: int, width: int, height: int, secondary: bool, density: int) -> int:
+    def draw_columns(self, ui: Ui, pane: DesktopPane, x: int, width: int, height: int, secondary: bool, density: int, job: FolderJob) -> int:
         """Draw a Miller view using the DaoMaiUI column widget and cached children."""
         if width < 80 or height < 262:
+            job.poll("", self.root, "", "listing")
             return 0
+        revision: int = pane.load_version
+        request: ColumnRows = ColumnRows("")
         col_w: int = max(150, min(236, (width - 24) // 3))
         cv: DvwColumns = pane.columns
         top: int = 231
@@ -1905,12 +1938,17 @@ class DesktopView:
             lv: int = cv.level
             column: ColumnRows = pane.column_rows(path, member, kind, title)
             levels.append(column)
+            if column.pending:
+                request = column
             shown = len(column.rows) if kind != "leaf" else shown
             col_x: int = cv.x + lv * cv.col_w - cv.scroll_x
             clipped_x: int = max(col_x, cv.x)
             clipped_w: int = min(col_x + cv.col_w, cv.x + cv.w) - clipped_x
             self.files_drag.target(path if kind == "folder" else chr(0), 2, clipped_x, 195, clipped_w, area_h + top - 195)
             dvw_columns_count(ui, cv, len(column.rows))
+            if column.pending or column.message != "":
+                message: str = tr("Đang đọc thư mục…") if column.pending else column.message
+                label(ui, col_x + 11, top + 10, cv.col_w - 22, message, self.small, MUTED)
             while dvw_columns_next(ui, cv):
                 row: DesktopRow = column.rows[cv.item]
                 hit_x: int = max(cv.cell_x, cv.x)
@@ -1946,11 +1984,9 @@ class DesktopView:
         ui.push_clip(x + 12, 195, width - 24, 31)
         for lv in range(len(levels)):
             cx: int = cv.x + lv * cv.col_w - cv.scroll_x
-            if levels[lv].name != "" and (lv == 0 or len(levels[lv].rows) > 0 or lv < len(cv.path)):
+            if levels[lv].name != "":
                 outlined(ui, cx, 195, cv.col_w - 3, 31, 8, BG, SOFT_LINE)
                 label(ui, cx + 10, 202, cv.col_w - 21, levels[lv].name, self.small, MUTED)
-            if levels[lv].message != "":
-                label(ui, cx + 8, 202, cv.col_w - 16, levels[lv].message, self.small, MUTED)
         ui.pop_clip()
         if right_click and cv.hover_level >= 0 and cv.hover_level < len(levels) and cv.hover_item >= 0 and cv.hover_item < len(levels[cv.hover_level].rows):
             item: DesktopRow = levels[cv.hover_level].rows[cv.hover_item]
@@ -1972,6 +2008,12 @@ class DesktopView:
                     pane.pick(item, levels[level].rows, ui.mod_ctrl(), ui.mod_shift(), False)
                     self.preview_second = secondary
                     self.preview_scroll = 0
+        if request.pending and revision == pane.load_version:
+            key: str = str(pane.tab_id) + "/column/" + str(revision) + "/" + request.path + chr(0) + request.member
+            if job.poll(key, self.root, request.path, "listing" if request.kind == "folder" else "archive", request.member):
+                pane.load_column(request, job.listing, job.failed)
+        else:
+            job.poll("", self.root, "", "listing")
         return shown
 
     def draw_home(self, ui: Ui, pane: DesktopPane, x: int, width: int, height: int, secondary: bool) -> int:
@@ -2698,6 +2740,7 @@ class DesktopView:
             rect(ui, sidebar + main_width, 114, 1, height - 114, 0, LINE)
         else:
             self.folder_secondary.poll("", self.root, "", "listing")
+            self.branch_secondary.poll("", self.root, "", "listing")
         shortcuts_key: str = ""
         primary_root: bool = pane.mode != 3 and pane.location == ""
         secondary_root: bool = dual and second.mode != 3 and second.location == ""

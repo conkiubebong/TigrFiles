@@ -1,7 +1,7 @@
 """Read a visible directory or root shortcuts through a bounded child pipe."""
 
 import browser_host as host
-from browser_core import BrowserEntry, BrowserListing, ROW_LIMIT, decode_path, list_entries, resolve
+from browser_core import BrowserEntry, BrowserListing, ROW_LIMIT, archive_entries, decode_path, list_entries, resolve
 from browser_process import ProcChild, proc_spawn
 from hexcodec import bytes_to_hex
 from proc_command import ProcCommand, ProcResult
@@ -10,7 +10,7 @@ from tigr_http._bytes import utf8
 SHORTCUT_LIMIT = 7
 FOLDER_REPLY_LIMIT = 8200000
 
-def run_folder_worker(root: str, path: str, mode: str) -> None:
+def run_folder_worker(root: str, path: str, mode: str, member: str) -> None:
     """Emit one ordered listing; hex names keep tabs and newlines unambiguous."""
     listing: BrowserListing = BrowserListing()
     try:
@@ -20,6 +20,8 @@ def run_folder_worker(root: str, path: str, mode: str) -> None:
                     listing.entries.append(BrowserEntry(shortcut.name, "folder", 0, 0))
                     if len(listing.entries) == SHORTCUT_LIMIT:
                         break
+        elif mode == "archive":
+            listing = archive_entries(resolve(root, path), member)
         else:
             listing = list_entries(resolve(root, path))
     except Exception:
@@ -40,9 +42,10 @@ def folder_reply(result: ProcResult) -> BrowserListing:
     listing.truncated = lines[0] == "limited"
     for index in range(1, len(lines) - 1):
         fields: list[str] = lines[index].split("|")
-        if len(fields) != 4 or fields[0] not in ["folder", "file", "zip", "special"]:
+        if len(fields) != 4 or fields[0] not in ["folder", "file", "zip", "special", "zip-folder", "zip-file"]:
             raise ValueError("Invalid folder entry")
-        name: str = decode_path(fields[3], 1024)
+        archive_member: bool = fields[0] in ["zip-folder", "zip-file"]
+        name: str = decode_path(fields[3], 196605 if archive_member else 1024)
         if name == "" or "/" in name or chr(0) in name:
             raise ValueError("Invalid folder entry name")
         listing.entries.append(BrowserEntry(name, fields[0], int(fields[1]), int(fields[2])))
@@ -77,7 +80,7 @@ class FolderJob:
             self.child.wait()
             self.running = False
 
-    def poll(self, key: str, root: str, path: str, mode: str) -> bool:
+    def poll(self, key: str, root: str, path: str, mode: str, member: str = "") -> bool:
         """Start or advance the requested listing without waiting for I/O."""
         if self.running:
             if self.key != key:
@@ -97,9 +100,9 @@ class FolderJob:
             return False
         try:
             command: ProcCommand = ProcCommand(host.module_path())
-            command.args = ["--folder-worker", root, path, mode]
+            command.args = ["--folder-worker", root, path, mode, member]
             command.timeout_ms = 30000
-            command.max_output = FOLDER_REPLY_LIMIT if mode == "listing" else 16384
+            command.max_output = 16384 if mode == "shortcuts" else FOLDER_REPLY_LIMIT
             self.child = proc_spawn(command)
             self.key = key
             self.running = True
