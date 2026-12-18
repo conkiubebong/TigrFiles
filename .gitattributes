@@ -1,0 +1,3 @@
+platform/linux/tigr-files text eol=lf
+*.ttf binary
+*.png binary

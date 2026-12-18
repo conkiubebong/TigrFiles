@@ -1,0 +1,58 @@
+"""ZIP file I/O sharing tigr_fs's Linux file operations."""
+
+from tigrfs_linux import _open, _read_fd, _write_fd, __close, create_dir, is_dir
+
+@extern("C", dll="libc.so.6")
+def lseek64(fd: i32, offset: int, whence: i32) -> int:
+    pass
+
+SYS_NAME: str = "linux"
+
+def sys_open_read(path: str) -> int:
+    """Open an existing archive."""
+    try:
+        return _open(path, 0, 0, "open ZIP")
+    except Exception:
+        return -1
+
+def sys_create(path: str) -> int:
+    """Create a file for writing."""
+    try:
+        return _open(path, 577, 420, "create ZIP")
+    except Exception:
+        return -1
+
+def sys_size(handle: int) -> int:
+    """Return the open file size."""
+    return lseek64(i32(handle), 0, i32(2))
+
+def sys_read_at(handle: int, offset: int, count: int) -> list[int]:
+    """Read from an open file without adjusting its file position."""
+    out: list[int] = []
+    _read_fd(handle, "ZIP archive", offset, count, out)
+    return out
+
+def sys_write(handle: int, data: list[int]) -> bool:
+    """Write at the open file's current offset."""
+    try:
+        _write_fd(handle, "ZIP archive", 0, data, False)
+        return True
+    except Exception:
+        return False
+
+def sys_close(handle: int) -> None:
+    """Release the Linux file descriptor."""
+    if handle >= 0:
+        __close(i32(handle))
+
+def sys_mkdir(path: str) -> bool:
+    """Make one directory."""
+    try:
+        create_dir(path)
+        return True
+    except Exception:
+        return False
+
+def sys_is_dir(path: str) -> bool:
+    """Check an existing directory."""
+    return is_dir(path)

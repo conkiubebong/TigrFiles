@@ -1,0 +1,373 @@
+"""DaoMaiUI native workspace shared by Win32 and X11."""
+
+from daomaiui.core.context import Ui, DUI_DIR_VERTICAL, DUI_SENSE_CLICK, DUI_SENSE_FOCUS, DUI_SENSE_HOVER
+from daomaiui.inputs.line_edit import DinLineOpts, din_line_edit
+from daomaiui.text.labels import dui_font_handle, dui_text_width
+from daomaiui.text.layout import dui_text_ellipsis, dui_text_wrap
+from daomaiui.render.images import UiImages
+from daomaiui.render.images_png import dui_image_load_png_bytes
+from image import PngInfo, probe_png
+from desktop_model import DesktopPane, DesktopRow, parent_path
+
+SURFACE = 0xFFFFFFFF
+BG = 0xFFF7F7FB
+CHROME = 0xFFE9E8F4
+LINE = 0xFFE5E5EF
+INK = 0xFF252537
+MUTED = 0xFF60647B
+ACCENT = 0xFF5141AC
+ACTIVE = 0xFFEEEBFE
+FOLDER_BG = 0xFFF9EDCE
+FOLDER_INK = 0xFF79521C
+ROW_H = 37
+
+def rect(ui: Ui, x: int, y: int, w: int, h: int, radius: int, ink: int) -> None:
+    """Paint a rounded rectangle in screen pixels."""
+    if w > 0 and h > 0:
+        ui.paint_rrect(x * 256, y * 256, w * 256, h * 256, radius * 256, ink)
+
+def label(ui: Ui, x: int, y: int, w: int, text: str, font: int, color: int) -> None:
+    """Paint one ellipsized label in an allocated region."""
+    if w > 0:
+        ui.paint_text(x, y, dui_text_ellipsis(text, font, w), font, color)
+
+def action(ui: Ui, key: str, title: str, x: int, y: int, w: int, h: int, font: int, selected: bool = False, enabled: bool = True) -> bool:
+    """Paint and register one keyboard-focusable accessible action."""
+    id: int = ui.make_id(key)
+    if enabled:
+        ui.interact(id, x, y, w, h, DUI_SENSE_CLICK | DUI_SENSE_HOVER | DUI_SENSE_FOCUS, "button")
+        ui.inspect_label(id, title)
+        if ui.last.hovered or ui.last.focused or selected:
+            rect(ui, x, y, w, h, 7, ACTIVE)
+    label(ui, x + 8, y + (h - 16) // 2, w - 13, title, font, ACCENT if selected else INK if enabled else MUTED)
+    return enabled and ui.last.clicked
+
+def size_text(size: int) -> str:
+    """Format a file size without platform dependencies."""
+    if size < 1024:
+        return str(size) + " B"
+    if size < 1048576:
+        return str(size // 1024) + " KB"
+    if size < 1073741824:
+        return str(size // 1048576) + " MB"
+    return str(size // 1073741824) + " GB"
+
+class DesktopView:
+    """Tabs, bookmark locations, main and secondary listings, and preview."""
+
+    root: str
+    tabs: list[DesktopPane]
+    active: int
+    tab_first: int
+    second: DesktopPane
+    dual: bool
+    show_preview: bool
+    preview_second: bool
+    pins: list[str]
+    shortcuts: list[str]
+    short_names: list[str]
+    font: int
+    title_font: int
+    small: int
+    preview_scroll: int
+    images: UiImages
+    image_key: str
+    image_id: int
+
+    def __init__(self, root: str, font_id: int) -> None:
+        self.root = root
+        self.tabs = [DesktopPane(root, "")]
+        self.active = 0
+        self.tab_first = 0
+        self.second = DesktopPane(root, "")
+        self.dual = False
+        self.show_preview = True
+        self.preview_second = False
+        self.pins = []
+        self.shortcuts = []
+        self.short_names = []
+        self.preview_scroll = 0
+        self.images = UiImages()
+        self.image_key = ""
+        self.image_id = 0
+        self.font = dui_font_handle(font_id, 15) if font_id >= 0 else 16
+        self.title_font = dui_font_handle(font_id, 25) if font_id >= 0 else 25
+        self.small = dui_font_handle(font_id, 13) if font_id >= 0 else 13
+        for row in self.tabs[0].rows:
+            if row.entry.kind == "folder" and len(self.shortcuts) < 7:
+                self.shortcuts.append(row.path)
+                self.short_names.append(row.entry.name)
+
+    def add_tab(self, path: str) -> None:
+        """Open an independent view in a new tab."""
+        self.tabs.append(DesktopPane(self.root, path))
+        self.active = len(self.tabs) - 1
+        self.preview_second = False
+        self.preview_scroll = 0
+
+    def close_tab(self, index: int) -> None:
+        """Close a tab while keeping a root tab available."""
+        self.tabs = self.tabs[0:index] + self.tabs[index + 1:]
+        if len(self.tabs) == 0:
+            self.tabs.append(DesktopPane(self.root, ""))
+        if self.active > index:
+            self.active -= 1
+        self.active = min(self.active, len(self.tabs) - 1)
+        self.preview_second = False
+
+    def draw_tabs(self, ui: Ui, width: int) -> None:
+        """Paint the top tab strip and its overflow navigation."""
+        rect(ui, 0, 0, width, 58, 0, CHROME)
+        rect(ui, 17, 17, 25, 25, 7, ACCENT)
+        label(ui, 24, 19, 16, "T", self.font, SURFACE)
+        label(ui, 51, 20, 83, "Tigr Files", self.font, INK)
+        slots: int = max(1, (width - 225) // 143)
+        self.tab_first = min(self.tab_first, max(0, len(self.tabs) - slots))
+        if self.active < self.tab_first:
+            self.tab_first = self.active
+        if self.active >= self.tab_first + slots:
+            self.tab_first = self.active - slots + 1
+        i: int = self.tab_first
+        while i < min(len(self.tabs), self.tab_first + slots):
+            x: int = 142 + (i - self.tab_first) * 143
+            current: bool = i == self.active
+            if current:
+                ui.paint_rrect4(x * 256, 13 * 256, 140 * 256, 45 * 256, 10 * 256, 10 * 256, 0, 0, SURFACE)
+            if action(ui, "tab-" + str(i), self.tabs[i].name(), x + 3, 18, 108, 34, self.font, current):
+                self.active = i
+                self.preview_second = False
+                self.preview_scroll = 0
+            if action(ui, "close-tab-" + str(i), "×", x + 111, 19, 27, 33, self.font):
+                self.close_tab(i)
+                return
+            i += 1
+        plus: int = min(width - 80, 145 + (i - self.tab_first) * 143)
+        if action(ui, "new-tab", "+", plus, 17, 32, 34, self.font):
+            self.add_tab(self.tabs[self.active].location)
+        if len(self.tabs) > slots:
+            if action(ui, "previous-tab", "‹", width - 68, 17, 27, 34, self.font, False, self.active > 0):
+                self.active -= 1
+            if action(ui, "next-tab", "›", width - 37, 17, 27, 34, self.font, False, self.active < len(self.tabs) - 1):
+                self.active += 1
+
+    def draw_toolbar(self, ui: Ui, pane: DesktopPane, width: int) -> None:
+        """Draw history, breadcrumbs, filter and view switches."""
+        rect(ui, 0, 58, width, 56, 0, SURFACE)
+        rect(ui, 0, 113, width, 1, 0, LINE)
+        if action(ui, "back", "←", 12, 70, 33, 33, self.font, False, len(pane.back_stack) > 0):
+            pane.back()
+        if action(ui, "forward", "→", 48, 70, 33, 33, self.font, False, len(pane.forward_stack) > 0):
+            pane.forward()
+        if action(ui, "parent", "↑", 84, 70, 33, 33, self.font, False, pane.location != ""):
+            pane.enter(parent_path(pane.location))
+        if action(ui, "reload", "↻", 120, 70, 33, 33, self.font):
+            pane.refresh()
+        path_end: int = max(276, width - 359)
+        rect(ui, 161, 69, path_end - 161, 34, 8, BG)
+        root_w: int = min(dui_text_width("Gốc", self.font) + 19, path_end - 172)
+        if action(ui, "path-root", "Gốc", 167, 70, root_w, 32, self.font, pane.location == ""):
+            pane.enter("")
+        if pane.location != "":
+            parts: list[str] = pane.location.split("/")
+            path: str = ""
+            position: int = 167 + root_w
+            for i in range(len(parts)):
+                part: str = parts[i]
+                path = part if path == "" else path + "/" + part
+                label(ui, position, 78, 14, "›", self.small, MUTED)
+                position += 13
+                available: int = path_end - position - 4
+                part_w: int = min(dui_text_width(part, self.font) + 18, available)
+                if part_w < 20:
+                    break
+                if action(ui, "crumb-" + str(i), part, position, 70, part_w, 32, self.font, i == len(parts) - 1):
+                    pane.enter(path)
+                    break
+                position += part_w
+        if width >= 810:
+            opts: DinLineOpts = DinLineOpts()
+            opts.width_pt = 139
+            opts.placeholder = "Lọc theo tên"
+            ui.push_id_int(self.active)
+            ui.push_layout_at(DUI_DIR_VERTICAL, width - 346, 71, width - 201)
+            pane.filter = din_line_edit(ui, "Lọc theo tên", pane.filter, opts)
+            ui.pop_layout_measure()
+            ui.pop_id()
+        if action(ui, "dual-pane", "Hai khung", width - 197, 70, 88, 32, self.small, self.dual):
+            self.dual = not self.dual
+            self.preview_second = False
+        if action(ui, "preview-pane", "Xem trước", width - 105, 70, 92, 32, self.small, self.show_preview):
+            self.show_preview = not self.show_preview
+
+    def draw_places(self, ui: Ui, pane: DesktopPane, height: int, width: int) -> None:
+        """Show root, bookmarks and root-directory shortcuts."""
+        rect(ui, 0, 114, width, height - 114, 0, BG)
+        rect(ui, width - 1, 114, 1, height - 114, 0, LINE)
+        if width < 100:
+            return
+        label(ui, 20, 136, width - 32, "VỊ TRÍ", self.small, MUTED)
+        if action(ui, "root-location", "Thư mục gốc", 12, 159, width - 24, 33, self.font, pane.location == ""):
+            pane.enter("")
+        label(ui, 20, 208, width - 35, "ĐÃ GHIM", self.small, MUTED)
+        if action(ui, "pin", "Ghim / bỏ ghim", 12, 229, width - 24, 31, self.small, pane.location in self.pins, pane.location != ""):
+            if pane.location in self.pins:
+                keep: list[str] = []
+                for pin in self.pins:
+                    if pin != pane.location:
+                        keep.append(pin)
+                self.pins = keep
+            elif len(self.pins) < 7:
+                self.pins.append(pane.location)
+        y: int = 265
+        i: int = 0
+        for pin in self.pins:
+            if action(ui, "pinned-" + str(i), pin, 12, y, width - 24, 29, self.small, pane.location == pin):
+                pane.enter(pin)
+            i += 1
+            y += 31
+        label(ui, 20, y + 16, width - 32, "THƯ MỤC", self.small, MUTED)
+        y += 41
+        for j in range(len(self.shortcuts)):
+            if y + 30 > height:
+                break
+            if action(ui, "shortcut-" + str(j), self.short_names[j], 12, y, width - 24, 29, self.small, pane.location == self.shortcuts[j]):
+                pane.enter(self.shortcuts[j])
+            y += 31
+
+    def draw_listing(self, ui: Ui, pane: DesktopPane, x: int, width: int, height: int, secondary: bool) -> None:
+        """Paint only rows in view and submit stable interactions for them."""
+        ui.push_id_str("second" if secondary else "primary")
+        ui.push_clip(x, 114, width, height - 114)
+        rect(ui, x, 114, width, height - 114, 0, SURFACE)
+        if secondary:
+            if action(ui, "secondary-up", "↑", x + 13, 128, 34, 34, self.font, False, pane.location != ""):
+                pane.enter(parent_path(pane.location))
+        label(ui, x + (54 if secondary else 20), 132, width - 67, pane.name(), self.title_font, INK)
+        path_label: str = self.root if pane.location == "" else pane.location
+        label(ui, x + 20, 169, width - 36, path_label, self.small, MUTED)
+        rect(ui, x + 12, 195, width - 24, 33, 7, BG)
+        label(ui, x + 46, 204, width - 100, "Tên", self.small, MUTED)
+        if width > 275:
+            label(ui, x + width - 95, 204, 77, "Dung lượng", self.small, MUTED)
+        visible: list[int] = []
+        pattern: str = pane.filter.lower()
+        for idx in range(len(pane.rows)):
+            if pattern == "" or pattern in pane.rows[idx].entry.name.lower():
+                visible.append(idx)
+        body_top: int = 231
+        body_end: int = height - 34
+        slots: int = max(1, (body_end - body_top) // ROW_H)
+        if ui.pointer_x >= x and ui.pointer_x < x + width and ui.pointer_y >= body_top and ui.pointer_y < body_end:
+            if ui.wheel_y != 0:
+                pane.scroll -= ui.wheel_y // max(1, abs(ui.wheel_y)) * 3
+        pane.scroll = max(0, min(pane.scroll, max(0, len(visible) - slots)))
+        ui.push_clip(x, body_top, width, max(1, body_end - body_top))
+        y: int = body_top
+        i: int = pane.scroll
+        while i < min(len(visible), pane.scroll + slots + 1):
+            number: int = visible[i]
+            row: DesktopRow = pane.rows[number]
+            left: int = x + 12 + min(7, row.depth) * 17
+            selected: bool = pane.selection == row.path + chr(0) + row.member
+            if selected:
+                rect(ui, x + 12, y, width - 24, ROW_H - 2, 6, ACTIVE)
+            if row.expandable() and action(ui, "branch-" + str(number), "⌄" if row.expanded else "›", left, y + 3, 23, 30, self.font):
+                pane.toggle(number)
+                break
+            symbol: str = "D" if row.entry.kind in ["folder", "zip-folder"] else "Z" if row.entry.kind == "zip" else "F"
+            rect(ui, left + 25, y + 9, 19, 19, 5, FOLDER_BG if symbol == "D" else ACTIVE)
+            label(ui, left + 29, y + 10, 13, symbol, self.small, FOLDER_INK if symbol == "D" else ACCENT)
+            text_x: int = left + 48
+            name_w: int = x + width - text_x - (84 if width > 275 else 16)
+            if name_w > 15:
+                clicked: bool = action(ui, "entry-" + str(number), row.entry.name, text_x, y + 2, name_w, 31, self.font, selected)
+                if ui.last.double_clicked and row.entry.kind == "folder":
+                    pane.enter(row.path)
+                    break
+                if clicked:
+                    pane.select(row)
+                    self.preview_second = secondary
+                    self.preview_scroll = 0
+            if width > 275 and row.entry.kind not in ["folder", "zip-folder", "special"]:
+                label(ui, x + width - 95, y + 11, 75, size_text(row.entry.size), self.small, MUTED)
+            rect(ui, x + 14, y + ROW_H - 1, width - 28, 1, 0, BG)
+            y += ROW_H
+            i += 1
+        if len(visible) == 0:
+            label(ui, x + 21, body_top + 14, width - 43, "Không có mục để hiển thị.", self.font, MUTED)
+        ui.pop_clip()
+        rect(ui, x, height - 34, width, 1, 0, LINE)
+        status: str = pane.error if pane.error != "" else str(len(visible)) + " mục    ·    Chỉ đọc"
+        label(ui, x + 20, height - 24, width - 39, status, self.small, MUTED)
+        ui.pop_clip()
+        ui.pop_id()
+
+    def draw_preview(self, ui: Ui, pane: DesktopPane, x: int, width: int, height: int) -> None:
+        """Show the selected member without opening another window."""
+        rect(ui, x, 114, width, height - 114, 0, BG)
+        rect(ui, x, 114, 1, height - 114, 0, LINE)
+        label(ui, x + 18, 136, width - 35, "Xem trước", self.font, INK)
+        rect(ui, x + 1, 163, width - 1, 1, 0, LINE)
+        if pane.preview_name == "":
+            label(ui, x + 18, 194, width - 38, "Chọn một tệp", self.font, INK)
+            label(ui, x + 18, 224, width - 38, "Văn bản và nội dung ZIP", self.small, MUTED)
+            return
+        label(ui, x + 18, 181, width - 38, pane.preview_name, self.font, INK)
+        rect(ui, x + 16, 213, width - 32, height - 229, 8, SURFACE)
+        if len(pane.preview_png) > 0:
+            if self.image_key != pane.selection:
+                self.images = UiImages()
+                self.image_key = pane.selection
+                self.image_id = 0
+                try:
+                    info: PngInfo = probe_png(pane.preview_png)
+                    if info.width > 0 and info.height > 0 and info.width <= 2000000 // info.height:
+                        self.image_id = dui_image_load_png_bytes(self.images, pane.preview_png)
+                except ValueError:
+                    pass
+            if self.image_id > 0:
+                iw: int = self.images.width(self.image_id)
+                ih: int = self.images.height(self.image_id)
+                scale: int = min(min((width - 46) * 1024 // iw, max(1, height - 244) * 1024 // ih), 2048)
+                draw_w: int = max(1, iw * scale // 1024)
+                draw_h: int = max(1, ih * scale // 1024)
+                ui.paint_image(self.image_id, (x + (width - draw_w) // 2) * 256, 221 * 256, draw_w * 256, draw_h * 256, 4 * 256, 0xFFFFFFFF, 1)
+                return
+        elif self.image_key != "":
+            self.images = UiImages()
+            self.image_key = ""
+            self.image_id = 0
+        if ui.pointer_x >= x and ui.pointer_y > 213 and ui.wheel_y != 0:
+            self.preview_scroll = max(0, self.preview_scroll - ui.wheel_y // max(1, abs(ui.wheel_y)) * 3)
+        ui.push_clip(x + 21, 221, width - 43, max(1, height - 237))
+        lines: list[str] = dui_text_wrap(pane.preview_text, self.small, width - 49)
+        last: int = min(len(lines), self.preview_scroll + max(1, (height - 232) // 20))
+        self.preview_scroll = min(self.preview_scroll, max(0, len(lines) - 1))
+        y: int = 226
+        for i in range(self.preview_scroll, last):
+            label(ui, x + 24, y, width - 49, lines[i], self.small, INK)
+            y += 20
+        ui.pop_clip()
+
+    def draw(self, ui: Ui) -> None:
+        """Render one desktop frame for either native back end."""
+        width: int = ui.screen_w
+        height: int = ui.screen_h
+        rect(ui, 0, 0, width, height, 0, SURFACE)
+        self.draw_tabs(ui, width)
+        pane: DesktopPane = self.tabs[self.active]
+        self.draw_toolbar(ui, pane, width)
+        sidebar: int = 175 if width >= 840 else 138 if width >= 620 else 0
+        preview: int = min(305, width // 4) if self.show_preview and width >= 720 else 0
+        if sidebar > 0:
+            self.draw_places(ui, pane, height, sidebar)
+        available: int = max(1, width - sidebar - preview)
+        dual: bool = self.dual and available >= 450
+        main_width: int = available // 2 if dual else available
+        self.draw_listing(ui, pane, sidebar, main_width, height, False)
+        if dual:
+            self.draw_listing(ui, self.second, sidebar + main_width, available - main_width, height, True)
+            rect(ui, sidebar + main_width, 114, 1, height - 114, 0, LINE)
+        if preview > 0:
+            shown: DesktopPane = self.second if dual and self.preview_second else pane
+            self.draw_preview(ui, shown, width - preview, preview, height)

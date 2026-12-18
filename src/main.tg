@@ -1,0 +1,91 @@
+"""Loopback-only HTTP entry point for the Tigr file browser."""
+
+import sys
+from build_info import BUILD_INFO
+import browser_host as host
+from hexcodec import bytes_to_hex
+from browser_core import archive_entries, decode_path, list_entries, preview_data, preview_type, quote_json, resolve
+from tigr_http.message import Request, Response, bytes_response, text_response
+from tigr_http.loopback import Loopback, read_request, reply
+
+def json_response(status: int, data: str) -> Response:
+    """Send a UTF-8 JSON response."""
+    return text_response(status, data, "application/json; charset=utf-8")
+
+def problem(status: int, message: str) -> Response:
+    """Send a structured error message without rendering it as HTML."""
+    return json_response(status, '{"error":' + quote_json(message) + '}')
+
+def handle(request: Request, root: str, web: str, authority: str, token: str) -> Response:
+    """Serve named assets and authenticated, read-only browser operations."""
+    if request.headers.get("Host") != authority:
+        return problem(403, "Open the printed localhost address")
+    if request.method != "GET":
+        return problem(405, "Only GET is supported")
+    path: str = request.path()
+    if path == "/":
+        return text_response(200, host.read_text(host.path_join(web, "index.html")), "text/html; charset=utf-8")
+    if path == "/app.js":
+        return text_response(200, host.read_text(host.path_join(web, "app.js")), "text/javascript; charset=utf-8")
+    if path == "/icon.png":
+        return bytes_response(200, "image/png", host.read_file(host.path_join(web, "icon.png")))
+    if path == "/app.css":
+        return text_response(200, host.read_text(host.path_join(web, "app.css")), "text/css; charset=utf-8")
+    if request.headers.get("X-Browser-Key") != token:
+        return problem(403, "Open the full address printed by the application")
+    if path == "/api/root":
+        return json_response(200, '{"root":' + quote_json(root) + '}')
+    relative: str = decode_path(request.headers.get("X-Browser-Path"))
+    resolved: str = resolve(root, relative)
+    if path == "/api/list":
+        return json_response(200, list_entries(resolved).json())
+    member: str = decode_path(request.headers.get("X-Browser-Member"))
+    if path == "/api/zip":
+        return json_response(200, archive_entries(resolved, member).json())
+    if path == "/api/preview":
+        mime: str = preview_type(relative if member == "" else member)
+        data: list[int] = preview_data(resolved, member, mime)
+        return bytes_response(200, mime, data)
+    return problem(404, "Page not found")
+
+def main() -> None:
+    """Start the browser on a private port and print its session URL."""
+    args: list[str] = sys.argv[1:] if host.IS_WINDOWS else sys.argv
+    if len(args) < 1 or len(args) > 2 or args[0] == "--help" or args[0] == "--version":
+        print("Usage: tigr-file-browser ROOT [PORT]")
+        print("Tigr Files Web " + BUILD_INFO)
+        return
+
+    if not host.is_dir(args[0]):
+        print("Choose an existing root folder")
+        return
+    root: str = host.real_path(args[0])
+    web: str = host.path_join(host.path_dir(host.module_path()), "web")
+    if not host.is_file(host.path_join(web, "index.html")):
+        print("The web directory must be beside the executable")
+        return
+    port: int = 0 if len(args) == 1 else int(args[1])
+    server: Loopback = Loopback(port)
+    if server.fd < 0:
+        print("Cannot open the requested port")
+        return
+    authority: str = "127.0.0.1:" + str(server.port)
+    token: str = bytes_to_hex(host.os_random_bytes(24))
+    print("http://" + authority + "/#" + token)
+    while server.fd >= 0:
+        fd: int = server.accept(100)
+        if fd >= 0:
+            response: Response = Response(500)
+            try:
+                response = handle(read_request(fd), root, web, authority, token)
+            except ValueError as err:
+                response = problem(400, str(err))
+            except Exception:
+                response = problem(422, "Unable to read this item")
+            response.headers.add("Cache-Control", "no-store")
+            response.headers.add("X-Content-Type-Options", "nosniff")
+            response.headers.add("Referrer-Policy", "no-referrer")
+            response.headers.add("Content-Security-Policy", "default-src 'self'; img-src 'self' blob:; object-src 'none'; frame-ancestors 'none'; base-uri 'none'")
+            reply(fd, response)
+
+main()

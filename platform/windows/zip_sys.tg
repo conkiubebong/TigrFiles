@@ -1,0 +1,45 @@
+"""ZIP file I/O sharing tigr_win32's declarations with tigr_fs."""
+
+from win32.file import File, open_read, create, is_dir, make_dir
+
+SYS_NAME: str = "windows"
+
+def sys_open_read(path: str) -> int:
+    """Open an archive and return its handle."""
+    file: File = open_read(path)
+    return file.handle
+
+def sys_create(path: str) -> int:
+    """Create a file and return its handle."""
+    file: File = create(path)
+    return file.handle
+
+def sys_size(handle: int) -> int:
+    """Return the open file size."""
+    file: File = File(handle, "", 0)
+    return file.size()
+
+def sys_read_at(handle: int, offset: int, count: int) -> list[int]:
+    """Read from an open file at the given offset."""
+    file: File = File(handle, "", 0)
+    if not file.seek(offset, 0):
+        return []
+    return file.read(count)
+
+def sys_write(handle: int, data: list[int]) -> bool:
+    """Write at the open file's current offset."""
+    file: File = File(handle, "", 0)
+    return file.write(data)
+
+def sys_close(handle: int) -> None:
+    """Release the Windows file handle."""
+    file: File = File(handle, "", 0)
+    file.close()
+
+def sys_mkdir(path: str) -> bool:
+    """Make one directory."""
+    return make_dir(path) == 0
+
+def sys_is_dir(path: str) -> bool:
+    """Check an existing directory."""
+    return is_dir(path)

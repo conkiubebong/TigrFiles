@@ -1,0 +1,70 @@
+"""Native launcher for Tigr Files."""
+
+import sys
+from build_info import BUILD_INFO
+import browser_host as host
+from native_window import UiWindow, present
+from daomaiui.core.context import Ui
+from daomaiui.core.types import UiInput
+from daomaiui.render.raster import UiFramebuffer, dui_fb_to_ppm
+from daomaiui.text.font_registry import dui_fonts_load_file
+from daomaiui.debug.snapshot import dui_debug_snapshot
+from desktop_model import DesktopPane
+from desktop_view import DesktopView
+
+def main() -> None:
+    """Open the platform window and render the shared DaoMaiUI workspace."""
+    args: list[str] = sys.argv[1:] if host.IS_WINDOWS else sys.argv
+    if len(args) < 1 or args[0] in ["--help", "--version"]:
+        print("Tigr Files " + BUILD_INFO)
+        print("Usage: tigr-files ROOT [--smoke OUTPUT_PREFIX]")
+        return
+    if not host.is_dir(args[0]):
+        print("Choose an existing folder")
+        return
+    root: str = host.real_path(args[0])
+    window: UiWindow = UiWindow()
+    if not window.open("Tigr Files", 1240, 780):
+        print("No native display. Run the Web launcher instead.")
+        return
+    font_path: str = host.path_join(host.path_dir(host.module_path()), "assets/DejaVuSans.ttf")
+    font_id: int = dui_fonts_load_file(font_path) if host.is_file(font_path) else -1
+    app: DesktopView = DesktopView(root, font_id)
+    smoke: bool = len(args) == 3 and args[1] == "--smoke"
+    if smoke:
+        app.add_tab("")
+        app.active = 0
+        pane: DesktopPane = app.tabs[app.active]
+        for i in range(len(pane.rows)):
+            if pane.rows[i].entry.name == "sample.zip":
+                pane.toggle(i)
+                assert pane.rows[i + 1].entry.name == "Ghi chú"
+                pane.toggle(i + 1)
+                assert pane.rows[i + 2].entry.name == "hướng dẫn.txt"
+                pane.select(pane.rows[i + 2])
+                assert "Nội dung trong ZIP" in pane.preview_text
+                break
+        assert len(app.tabs) == 2
+        assert pane.preview_name == "hướng dẫn.txt"
+    ui: Ui = Ui()
+    ui.inspect = smoke
+    if font_id >= 0:
+        ui.style.font_id = font_id
+    frame: UiInput = UiInput()
+    pixels: UiFramebuffer = UiFramebuffer()
+    count: int = 0
+    while window.poll(frame, 75):
+        ui.begin_frame(frame)
+        app.draw(ui)
+        ui.end_frame()
+        frame.frame_done()
+        present(window, pixels, ui.draw, app.images)
+        count += 1
+        if smoke and count >= 2:
+            host.write_text(args[2] + ".json", dui_debug_snapshot(ui))
+            host.write_text(args[2] + ".ppm", dui_fb_to_ppm(pixels))
+            print("DaoMaiUI native smoke passed")
+            break
+    window.close()
+
+main()

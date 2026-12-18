@@ -1,0 +1,16 @@
+{
+  "toolchain": "DaoMai 0.2.29",
+  "dependencies": {
+    "tigr_http": "1be9fb18da7ecf49b7a4e738fd7d8a4ddcd3d725",
+    "tigr_net": "5ee19f8c7780fe63fc2577a080db5ca00bc33db1",
+    "tigr_fs": "81af58a9c1e4bc1482766cacfc1f3eb47d6f7504",
+    "tigr_win32": "f44c378bb84373ffd9333499c328e96e42c2ec6d",
+    "tigr_zip": "14c8342843d2341a48005e56dbed3876a14a925d",
+    "tigr_deflate": "6aff459c39a95114b27a8200eafb774e1a4601fc",
+    "tigr_checksums": "d15eb7c91c2bf5602e4fef9296c68fcc702425ae",
+    "tigr_bytesutil": "cbfa0da85ff382ae563d6d1a60ffe368808ab6f9",
+    "tigr_random": "1734623b08f27b9efaa0feb20b9215ac8e9e0837",
+    "tigr_daomaiui": "7a5dda07848ff863f760314bc8f8a426bbd3116a",
+    "tigr_image": "7d91b54e9229a9a9de19709dcb1c34e66851faac"
+  }
+}

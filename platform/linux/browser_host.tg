@@ -1,0 +1,6 @@
+from tigrfs_linux import *
+from rand.rand_os_linux import os_random_bytes
+
+def module_path() -> str:
+    """Resolve the running executable on Linux."""
+    return real_path("/proc/self/exe")

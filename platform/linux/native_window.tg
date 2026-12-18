@@ -1,0 +1,14 @@
+from daomaiui.platform.linux_x11 import UiWindow
+from daomaiui.core.types import UiDrawList
+from daomaiui.render.raster import UiFramebuffer, dui_render_images
+from daomaiui.render.images import UiImages
+
+def present(window: UiWindow, buffer: UiFramebuffer, draw: UiDrawList, images: UiImages) -> None:
+    """Present a DaoMaiUI framebuffer through the X11 shim."""
+    width: int = window.client_w()
+    height: int = window.client_h()
+    if width > 0 and height > 0:
+        if buffer.w != width or buffer.h != height:
+            buffer.resize(width, height)
+        dui_render_images(buffer, draw, images)
+        window.present(buffer)

@@ -1,0 +1,201 @@
+"""Read-only filesystem and ZIP operations shared by both host builds."""
+
+import browser_host as host
+from hexcodec import bytes_to_hex, hex_to_bytes
+from tigr_http._bytes import decode_all, utf8_valid
+from zip_file import ZipFile, ZipFileEntry
+
+PREVIEW_LIMIT: int = 8388608
+TEXT_LIMIT: int = 262144
+ROW_LIMIT: int = 5000
+
+def quote_json(value: str) -> str:
+    """Quote file names and paths for the browser's JSON decoder."""
+    out: str = '"'
+    digits: str = "0123456789abcdef"
+    for ch in value:
+        code: int = ord(ch)
+        if ch == '"' or ch == "\\":
+            out += "\\" + ch
+        elif code < 32:
+            out += "\\u00" + digits[code // 16] + digits[code % 16]
+        else:
+            out += ch
+    return out + '"'
+
+def decode_path(encoded: str) -> str:
+    """Decode the UTF-8 path supplied in an ASCII-only request header."""
+    if len(encoded) > 8192 or len(encoded) % 2 != 0:
+        raise ValueError("Invalid path encoding")
+    for ch in encoded:
+        if ch not in "0123456789abcdefABCDEF":
+            raise ValueError("Invalid path encoding")
+    data: list[int] = hex_to_bytes(encoded)
+    if not utf8_valid(data, 0, len(data)):
+        raise ValueError("Invalid path encoding")
+    return decode_all(data)
+
+def resolve(root: str, relative: str) -> str:
+    """Resolve a relative path under the selected root without following links."""
+    path: str = root
+    if relative == "":
+        return path
+    for part in relative.split("/"):
+        if part == "" or part == "." or part == ".." or "\\" in part or ":" in part or chr(0) in part:
+            raise ValueError("Invalid path component")
+        if host.IS_WINDOWS and (part.endswith(".") or part.endswith(" ")):
+            raise ValueError("Invalid Windows path component")
+        path = host.path_join(path, part)
+        kind: int = host.lstat(path).kind
+        if kind != host.FILE_DIR and kind != host.FILE_REGULAR:
+            raise ValueError("Links and special files cannot be opened")
+    actual: str = host.real_path(path)
+    prefix: str = root if root.endswith(host.SEP) else root + host.SEP
+    if host.IS_WINDOWS:
+        if not actual.lower().startswith(prefix.lower()):
+            raise ValueError("Path is outside the selected folder")
+    elif not actual.startswith(prefix):
+        raise ValueError("Path is outside the selected folder")
+    return actual
+
+class BrowserEntry:
+    """A filesystem or ZIP row and its display metadata."""
+
+    name: str
+    kind: str
+    size: int
+    modified: int
+
+    def __init__(self, name: str, kind: str, size: int, modified: int) -> None:
+        self.name = name
+        self.kind = kind
+        self.size = size
+        self.modified = modified
+
+class BrowserListing:
+    """One bounded folder level, shared by the desktop and Web interfaces."""
+
+    entries: list[BrowserEntry]
+    truncated: bool
+
+    def __init__(self) -> None:
+        self.entries = []
+        self.truncated = False
+
+    def json(self) -> str:
+        """Serialize this listing to the local Web API."""
+        rows: list[str] = []
+        for item in self.entries:
+            rows.append('{"name":' + quote_json(item.name) + ',"kind":' + quote_json(item.kind) + ',"size":' + str(item.size) + ',"modified":' + str(item.modified) + '}')
+        flag: str = "true" if self.truncated else "false"
+        return '{"entries":[' + ",".join(rows) + '],"truncated":' + flag + '}'
+
+def list_entries(path: str) -> BrowserListing:
+    """List one folder level without following directory links."""
+    if not host.is_dir(path):
+        raise ValueError("Select a folder")
+    result: BrowserListing = BrowserListing()
+    entries = host.read_dir(path)
+    for item in entries:
+        if len(result.entries) >= ROW_LIMIT:
+            result.truncated = True
+            break
+        if item.kind == host.FILE_DIR:
+            result.entries.append(BrowserEntry(item.name, "folder", 0, 0))
+        elif item.kind == host.FILE_REGULAR:
+            try:
+                info = host.lstat(host.path_join(path, item.name))
+                kind: str = "zip" if item.name.lower().endswith(".zip") else "file"
+                result.entries.append(BrowserEntry(item.name, kind, info.size, info.mtime_sec))
+            except Exception:
+                pass
+        else:
+            result.entries.append(BrowserEntry(item.name, "special", 0, 0))
+    return result
+
+
+def safe_member(name: str) -> bool:
+    """Accept regular ZIP member paths without absolute or parent segments."""
+    if name == "" or "\\" in name or ":" in name or chr(0) in name:
+        return False
+    for part in name.split("/"):
+        if part == "" or part == "." or part == "..":
+            return False
+    return True
+
+def archive_entries(path: str, folder: str) -> BrowserListing:
+    """List the immediate children of a virtual folder inside a ZIP."""
+    if folder != "" and not safe_member(folder):
+        raise ValueError("Invalid ZIP member path")
+    if not host.is_file(path) or not path.lower().endswith(".zip"):
+        raise ValueError("Select a ZIP archive")
+    archive: ZipFile = ZipFile(path)
+    try:
+        result: BrowserListing = BrowserListing()
+        names: dict[str, bool] = {}
+        prefix: str = "" if folder == "" else folder + "/"
+        for entry in archive.entries:
+            entry_name: str = entry.name
+            if entry.is_dir() and entry_name.endswith("/"):
+                entry_name = entry_name[0:len(entry_name) - 1]
+            if entry.is_symlink() or not safe_member(entry_name) or not entry_name.startswith(prefix):
+                continue
+            tail: str = entry_name[len(prefix):]
+            if tail == "":
+                continue
+            parts: list[str] = tail.split("/")
+            name: str = parts[0]
+            directory: bool = len(parts) > 1 or entry.is_dir()
+            key: str = ("d/" if directory else "f/") + name
+            if key in names:
+                continue
+            if len(result.entries) >= ROW_LIMIT:
+                result.truncated = True
+                break
+            names[key] = True
+            if directory:
+                result.entries.append(BrowserEntry(name, "zip-folder", 0, 0))
+            elif entry.is_regular():
+                result.entries.append(BrowserEntry(name, "zip-file", entry.size, entry.mtime))
+        return result
+    finally:
+        archive.close()
+
+def preview_type(name: str) -> str:
+    """Map known image formats to safe inline MIME types."""
+    ext: str = host.path_ext(name).lower()
+    if ext == ".png":
+        return "image/png"
+    if ext == ".jpg" or ext == ".jpeg":
+        return "image/jpeg"
+    if ext == ".gif":
+        return "image/gif"
+    if ext == ".webp":
+        return "image/webp"
+    return "application/octet-stream"
+
+def preview_data(path: str, member: str, mime: str) -> list[int]:
+    """Read one bounded image or a text prefix without extracting to disk."""
+    limit: int = TEXT_LIMIT if mime == "application/octet-stream" else PREVIEW_LIMIT
+    if member == "":
+        info = host.lstat(path)
+        if not info.is_file():
+            raise ValueError("Select a regular file")
+        if mime != "application/octet-stream" and info.size > limit:
+            raise ValueError("Image exceeds the 8 MiB preview limit")
+        return host.read_range(path, 0, limit)
+    if not safe_member(member) or not path.lower().endswith(".zip"):
+        raise ValueError("Invalid ZIP member path")
+    archive: ZipFile = ZipFile(path)
+    try:
+        index: int = archive.find(member)
+        if index < 0:
+            raise ValueError("ZIP member was not found")
+        entry: ZipFileEntry = archive.entries[index]
+        if not entry.is_regular() or entry.is_symlink():
+            raise ValueError("Select a regular ZIP member")
+        if entry.size > limit:
+            raise ValueError("ZIP member exceeds the preview limit")
+        return archive.read(index, limit)
+    finally:
+        archive.close()

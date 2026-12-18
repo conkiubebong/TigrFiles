@@ -1,0 +1,8 @@
+from daomaiui.platform.win32 import UiWindow
+from daomaiui.core.types import UiDrawList
+from daomaiui.render.raster import UiFramebuffer
+from daomaiui.render.images import UiImages
+
+def present(window: UiWindow, buffer: UiFramebuffer, draw: UiDrawList, images: UiImages) -> None:
+    """Present a Win32 framebuffer with registered preview images."""
+    window.render_images_and_present(buffer, draw, images)
