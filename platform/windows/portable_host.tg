@@ -16,9 +16,9 @@ def portable_request(device: str, object_id: str, file: str, skip: int,
                                      output, i32(capacity), next))
 
 @extern("C", dll="tigr_shell.dll")
-def tigr_portable_upload(device: list[u16], parent: list[u16], file: list[u16], name: list[u16]) -> i32:
+def tigr_portable_write(device: list[u16], parent: list[u16], file: list[u16], name: list[u16]) -> i32:
     pass
 
-def portable_upload(device: str, parent: str, file: str, name: str) -> int:
-    """Create and verify one file via Windows Portable Devices."""
-    return int(tigr_portable_upload(wide(device), wide(parent), wide(_ext(file)), wide(name)))
+def portable_write(device: str, parent: str, file: str, name: str) -> int:
+    """Create a WPD folder or upload one file and verify its bytes."""
+    return int(tigr_portable_write(wide(device), wide(parent), wide(_ext(file) if file != "" else ""), wide(name)))

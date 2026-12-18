@@ -25,8 +25,9 @@ class PortablePanel:
     folder: str
     filename: str
     keep: bool
-    upload_form: bool
+    write_form: str
     upload_source: str
+    new_folder: str
     notice: str
     saved: bool
 
@@ -44,8 +45,9 @@ class PortablePanel:
         self.folder = ""
         self.filename = ""
         self.keep = True
-        self.upload_form = False
+        self.write_form = ""
         self.upload_source = ""
+        self.new_folder = ""
         self.notice = ""
         self.saved = False
 
@@ -94,16 +96,20 @@ class PortablePanel:
                 self.rows = self.job.rows
                 self.trail = self.requested
                 self.page = 0
-                self.upload_form = False
+                self.write_form = ""
             self.selected = -1
             self.next = self.job.next
         elif self.operation == "save":
             self.notice = tr("Đã lưu bản sao từ thiết bị.") + " " + self.job.path
             self.saved = True
-        elif self.operation == "upload":
-            message: str = tr("Đã chép và xác minh tệp trên thiết bị.") + " " + self.job.path
-            self.upload_source = ""
-            self.upload_form = False
+        elif self.operation in ["upload", "mkdir"]:
+            message: str = tr("Đã tạo thư mục trên thiết bị.") if self.operation == "mkdir" else tr("Đã chép và xác minh tệp trên thiết bị.")
+            message += " " + self.job.path
+            if self.operation == "mkdir":
+                self.new_folder = ""
+            else:
+                self.upload_source = ""
+            self.write_form = ""
             self.read_folder(self.trail)
             self.notice = message
         elif self.operation == "mount":
@@ -117,6 +123,8 @@ class PortablePanel:
         if self.job.running:
             if self.operation == "upload":
                 ui.label(tr("Đang chép và xác minh tệp trên thiết bị…"))
+            elif self.operation == "mkdir":
+                ui.label(tr("Đang tạo thư mục trên thiết bị…"))
             elif self.operation == "save":
                 ui.label(tr("Đang sao chép từ thiết bị…"))
             else:
@@ -154,7 +162,7 @@ class PortablePanel:
                 else:
                     self.selected = index
                     self.filename = row.name
-                    self.upload_form = False
+                    self.write_form = ""
             ui.inspect_label(ui.last.id, row.name)
             ui.pop_id()
         ui.begin_row()
@@ -170,23 +178,31 @@ class PortablePanel:
                 self.read_folder(self.trail, True)
         ui.end_disabled()
         if browsing and len(self.trail) > 0 and ui.button(tr("Chép tệp vào đây…")):
-            self.upload_form = not self.upload_form
+            self.write_form = "" if self.write_form == "upload" else "upload"
+            self.selected = -1
+        if browsing and len(self.trail) > 0 and ui.button(tr("Tạo thư mục…")):
+            self.write_form = "" if self.write_form == "mkdir" else "mkdir"
             self.selected = -1
         ui.end_row()
-        if browsing and len(self.trail) > 0 and self.upload_form:
+        if browsing and len(self.trail) > 0 and self.write_form != "":
             ui.separator()
-            upload_options: DinLineOpts = DinLineOpts()
-            upload_options.placeholder = tr("Đường dẫn tệp trên máy tính")
-            upload_options.width_pt = max(135, min(584, ui.screen_w * 1000 // max(1, ui.scale_permille) - 48))
-            self.upload_source = din_line_edit(ui, "##portable-upload-source", self.upload_source, upload_options)
-            ui.inspect_label(ui.last.id, tr("Đường dẫn tệp trên máy tính"))
+            creating: bool = self.write_form == "mkdir"
+            write_options: DinLineOpts = DinLineOpts()
+            write_options.placeholder = tr("Tên thư mục") if creating else tr("Đường dẫn tệp trên máy tính")
+            write_options.width_pt = max(135, min(584, ui.screen_w * 1000 // max(1, ui.scale_permille) - 48))
+            if creating:
+                self.new_folder = din_line_edit(ui, "##portable-new-folder", self.new_folder, write_options)
+            else:
+                self.upload_source = din_line_edit(ui, "##portable-upload-source", self.upload_source, write_options)
+            ui.inspect_label(ui.last.id, write_options.placeholder)
+            value: str = self.new_folder if creating else self.upload_source
             ui.begin_row()
             self.keep = ui.checkbox(tr("Giữ cả hai"), self.keep)
-            ui.begin_disabled(self.upload_source.strip() == "")
-            if ui.button(tr("Chép lên thiết bị")) and self.job.start("upload", [
-                self.device.id, self.trail[-1].id, self.upload_source, "keep" if self.keep else "stop"
+            ui.begin_disabled(value.strip() == "")
+            if ui.button(tr("Tạo thư mục") if creating else tr("Chép lên thiết bị")) and self.job.start(self.write_form, [
+                self.device.id, self.trail[-1].id, value, "keep" if self.keep else "stop"
             ]):
-                self.operation = "upload"
+                self.operation = self.write_form
                 self.notice = ""
             ui.end_disabled()
             ui.end_row()
@@ -214,4 +230,4 @@ class PortablePanel:
         return path
 
     def close(self) -> None:
-        self.job.close(self.operation in ["save", "upload"])
+        self.job.close(self.operation in ["save", "upload", "mkdir"])

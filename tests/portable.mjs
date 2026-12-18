@@ -32,6 +32,8 @@ const rejectedUpload = await worker("upload", "unopened-device", "unopened-folde
 assert(rejectedUpload.error, "A relative local source was accepted");
 if (process.platform === "win32") {
   assert.equal(rejectedUpload.error, "Choose an absolute path to a local file.");
+  const invalidFolder = await worker("mkdir", "unopened-device", "unopened-folder", "../outside", "stop");
+  assert.equal(invalidFolder.error, "The destination name is too long or contains invalid characters.");
 }
 if (match) {
   const device = devices.rows.find(row => row.name.toLowerCase().includes(match.toLowerCase()));

@@ -205,6 +205,27 @@ static HRESULT upload_properties(const wchar_t *parent, const wchar_t *name, ULO
     return status;
 }
 
+static int create_folder(IPortableDeviceContent *content, const wchar_t *parent, const wchar_t *name) {
+    HRESULT status = check_upload_name(content, parent, name);
+    if (status == HRESULT_FROM_WIN32(ERROR_ALREADY_EXISTS)) return -2;
+    IPortableDeviceValues *values = NULL;
+    PWSTR id = NULL;
+    if (SUCCEEDED(status)) status = CoCreateInstance(&CLSID_PortableDeviceValues, NULL, CLSCTX_INPROC_SERVER,
+                                                    &IID_IPortableDeviceValues, (void **)&values);
+    if (SUCCEEDED(status)) status = IPortableDeviceValues_SetStringValue(values, &WPD_OBJECT_PARENT_ID, parent);
+    if (SUCCEEDED(status)) status = IPortableDeviceValues_SetStringValue(values, &WPD_OBJECT_NAME, name);
+    if (SUCCEEDED(status)) status = IPortableDeviceValues_SetGuidValue(values, &WPD_OBJECT_CONTENT_TYPE, &WPD_CONTENT_TYPE_FOLDER);
+    if (SUCCEEDED(status)) status = IPortableDeviceValues_SetGuidValue(values, &WPD_OBJECT_FORMAT, &WPD_OBJECT_FORMAT_PROPERTIES_ONLY);
+    int result = -1;
+    if (SUCCEEDED(status)) {
+        status = IPortableDeviceContent_CreateObjectWithPropertiesOnly(content, values, &id);
+        if (SUCCEEDED(status)) result = id && *id ? 0 : -3;
+    }
+    CoTaskMemFree(id);
+    RELEASE(values, IPortableDeviceValues);
+    return result;
+}
+
 static int verify_upload(IPortableDeviceContent *content, const wchar_t *id, HANDLE file) {
     LARGE_INTEGER start = {0};
     if (!id || !*id || !SetFilePointerEx(file, start, NULL, FILE_BEGIN)) return 0;
@@ -361,20 +382,23 @@ __declspec(dllexport) int tigr_portable_windows(const wchar_t *device_id, const 
     return result;
 }
 
-__declspec(dllexport) int tigr_portable_upload(const wchar_t *device_id, const wchar_t *parent,
+__declspec(dllexport) int tigr_portable_write(const wchar_t *device_id, const wchar_t *parent,
                                               const wchar_t *path, const wchar_t *name) {
-    if (!device_id || !*device_id || !parent || !*parent || !path || !*path || !name || !*name ||
+    if (!device_id || !*device_id || !parent || !*parent || !path || !name || !*name ||
         wcspbrk(name, L"\\/:*?\"<>|") || !wcscmp(name, L".") || !wcscmp(name, L"..")) return -1;
     HRESULT apartment = CoInitializeEx(NULL, COINIT_MULTITHREADED);
     if (FAILED(apartment) && apartment != RPC_E_CHANGED_MODE) return -1;
-    HANDLE mutex = CreateMutexW(NULL, FALSE, L"Local\\TigrFiles.WpdUpload");
+    HANDLE mutex = CreateMutexW(NULL, FALSE, L"Local\\TigrFiles.WpdWrite");
     DWORD wait = mutex ? WaitForSingleObject(mutex, INFINITE) : WAIT_FAILED;
     IPortableDevice *device = NULL;
     IPortableDeviceContent *content = NULL;
     HRESULT status = wait == WAIT_OBJECT_0 || wait == WAIT_ABANDONED
                          ? open_device(device_id, GENERIC_READ | GENERIC_WRITE, &device) : E_FAIL;
     if (SUCCEEDED(status)) status = IPortableDevice_Content(device, &content);
-    int result = SUCCEEDED(status) ? upload_object(content, parent, path, name) : -1;
+    int result = -1;
+    if (SUCCEEDED(status)) {
+        result = *path ? upload_object(content, parent, path, name) : create_folder(content, parent, name);
+    }
     RELEASE(content, IPortableDeviceContent);
     if (device) IPortableDevice_Close(device);
     RELEASE(device, IPortableDevice);
