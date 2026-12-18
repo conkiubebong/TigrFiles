@@ -1,6 +1,6 @@
 # Tigr Files
 
-Trình duyệt tệp chỉ đọc cho Windows x64 và Debian x64. Cửa sổ chính dùng DaoMaiUI native, với tab ở mép trên, thư mục và ZIP bung ngay trong danh sách, thanh vị trí, mục ghim trong phiên, thanh đường dẫn, hai khung duyệt và khu vực xem trước. Bản Web cục bộ dùng cùng lõi tệp, hữu ích khi chạy Linux không có X11.
+Trình duyệt tệp cho Windows x64 và Debian x64. Cửa sổ chính dùng DaoMaiUI native, với tab ở mép trên, thư mục và ZIP bung ngay trong danh sách, thanh vị trí, mục ghim trong phiên, thanh đường dẫn, hai khung duyệt và khu vực xem trước. Bản Web cục bộ dùng cùng lõi tệp, hữu ích khi chạy Linux không có X11.
 
 ## Chạy
 
@@ -22,26 +22,32 @@ Bản Web in URL phiên ra terminal. Mở nguyên URL, gồm cả phần sau d�
 
 Bấm dấu mũi tên để bung hoặc thu thư mục ngay tại hàng. Bấm đúp tên thư mục để chuyển vị trí tab. Bấm `+` để mở tab mới. Nút **Hai khung** mở danh sách thứ hai có điều hướng riêng. Dùng **Ghim / bỏ ghim** để lưu đường dẫn trong phiên. Nút **Xem trước** bật hoặc tắt khung bên phải.
 
+## Sao chép, di chuyển, đổi tên và giải nén
+
+Chọn một hàng rồi mở **Thao tác** hoặc bấm chuột phải. Chọn **Sao chép đến…**, **Di chuyển đến…**, **Đổi tên…** hoặc **Giải nén ZIP…**. Với hai khung đang mở, thao tác sao chép hoặc di chuyển đề xuất thư mục ở khung còn lại.
+
+Chọn thư mục đích trong hộp thoại hoặc nhập đường dẫn tuyệt đối để chọn một ổ đĩa khác. Khi trùng tên, chọn **Giữ cả hai** để thêm `(2)`, `(3)` trước phần mở rộng, hoặc **Bỏ qua** để giữ nguyên cả hai vị trí. Giải nén tạo một thư mục cùng tên với ZIP. Các thao tác chạy trong một tiến trình riêng để cửa sổ vẫn phản hồi.
+
 ## Phạm vi hỗ trợ
 
 - Đọc văn bản UTF-8 và duyệt ZIP stored hoặc DEFLATE, kể cả tên tệp UTF-8. Nội dung ZIP được đọc tại chỗ.
 - Ảnh PNG trong cửa sổ native. Bản Web thêm JPEG, GIF và WebP. Xem trước ảnh tối đa 8 MiB. Native còn giới hạn 2 triệu điểm ảnh.
 - Mỗi lần chỉ đọc một cấp thư mục. Nhánh chưa bung chưa được đọc. Mỗi cấp giới hạn 5.000 hàng và báo khi bị cắt.
-- Bản này giới hạn trong thư mục gốc được truyền lúc chạy. Liên kết và tệp đặc biệt được hiển thị dưới dạng mục chỉ đọc, không mở qua ứng dụng.
-- Gói Linux đã kiểm trên Debian 13 x64. Native trên Linux cần X11 hoặc XWayland. Thao tác ghi, giải nén ra đĩa, 7z và RAR nằm ngoài bản 0.1.
+- Danh sách và nguồn thao tác nằm trong thư mục gốc. Đích ngoài thư mục gốc chỉ được dùng khi bạn nhập đường dẫn tuyệt đối. Không sao chép hoặc di chuyển cây thư mục chứa liên kết hay tệp đặc biệt qua hai ổ đĩa. Tệp ZIP bị giới hạn 10.000 mục và 512 MiB sau giải nén.
+- Gói Linux đã kiểm trên Debian 13 x64. Native trên Linux cần X11 hoặc XWayland. Thao tác ghi chỉ có ở bản native. 7z và RAR chưa được hỗ trợ. Ổ Linux phải hỗ trợ đổi tên không ghi đè. Một số ổ Windows gắn qua WSL không đáp ứng, do đó dùng bản Windows cho các ổ đó hoặc dùng thư mục trên hệ thống tệp Debian.
 
 ## Build và kiểm thử
 
-`dependencies.json` pin các checkout nguồn, gồm nhánh `codex/loopback-http` của `tigr_http`. Module này chưa phát hành. Script dùng các bản nguồn theo SHA qua `--path`, không tạo lockfile registry giả. Trên Windows, cần DaoMai 0.2.29, các repo module đặt cạnh project, Git, PowerShell 7 và WSL Debian có `cc` cùng gói phát triển X11.
+`dependencies.json` pin các checkout nguồn, gồm nhánh `codex/loopback-http` của `tigr_http` và nhánh `codex/close-failed-extract` của `tigr_zip`. Các commit này dùng qua checkout nguồn. Script dùng các bản nguồn theo SHA qua `--path`, không tạo lockfile registry giả. Trên Windows, cần DaoMai 0.2.29, các repo module đặt cạnh project, Git, PowerShell 7 và WSL Debian có `cc` cùng gói phát triển X11.
 
 ```powershell
 ./build.ps1
-Get-Content out/dist/SHA256SUMS
+Get-Content out/dist/SHA256SUMS-0.2.0
 ```
 
 Nếu checkout module nằm ở vị trí khác, truyền `-ModuleRoot` và `-HttpRepo`. Script tạo hai gói portable, kèm tài sản giao diện, font DejaVu và thông báo giấy phép. Mỗi gói ghi phiên bản compiler, commit, target và thời điểm build trong `build.json`.
 
-`tests/fixture.ps1` tạo dữ liệu mẫu. `tests/smoke.mjs` kiểm API trên Windows và Debian, và có thể dùng Playwright để kiểm dải tab, mở nhánh và bố cục hẹp của bản Web. Cửa sổ DaoMaiUI native có chế độ `--smoke OUTPUT_PREFIX` cho fixture, lưu ảnh framebuffer và JSON cây widget.
+`tests/fixture.ps1` tạo dữ liệu mẫu. `tests/smoke.mjs` kiểm API trên Windows và Debian, và có thể dùng Playwright để kiểm dải tab, mở nhánh và bố cục hẹp của bản Web. `tests/operations.mjs` kiểm lỗi trùng tên, hai tác vụ đồng thời, ZIP lỗi và di chuyển qua phân vùng. Cửa sổ DaoMaiUI native có chế độ `--smoke OUTPUT_PREFIX` cho fixture, lưu ảnh framebuffer và JSON cây widget. `--smoke-ops OUTPUT_PREFIX` thao tác qua các nút thật của cửa sổ và kiểm tra kết quả trên ổ đĩa. Chạy chế độ này trên bản sao fixture riêng.
 
 ### Inspector DaoMaiUI
 

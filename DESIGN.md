@@ -30,3 +30,11 @@ Tab ở sát mép trên. Dải tab cuộn ngang nếu hết chỗ. Nút mũi tê
 4. Rà module theo API. Dùng module filesystem, HTTP, ZIP và codec đã có. Tách module riêng khi có một API độc lập với trình duyệt tệp và kiểm được trên cả hai hệ.
 
 Mở rộng sau mốc đầu gồm thao tác ghi có xác nhận, thêm TAR, chọn thư mục gốc từ giao diện và mở thêm định dạng nén sau khi có bộ đọc đã kiểm thử.
+
+## Bản 0.2
+
+Thêm nút **Thao tác** trong đầu danh sách và menu chuột phải tại hàng được chọn. Một hộp thoại DaoMaiUI giữ các màu, viền và bo góc của bản 0.1. Người dùng nhập tên mới hoặc chọn đích từ danh sách thư mục trong phạm vi đang duyệt. Khung xem trước và danh sách không đổi bố cục.
+
+Khi đích trùng tên, giữ nguyên mục hiện có và mở hộp thoại với lựa chọn **Giữ cả hai** hoặc **Bỏ qua**. Bản sao dùng hậu tố `(2)`, `(3)` trước phần mở rộng. Thao tác ghi qua vùng tạm, sau đó chuyển vào vị trí đích bằng lệnh hệ điều hành từ chối ghi đè. ZIP bung vào một thư mục mới và kiểm tổng dung lượng, số mục, tên đường dẫn, mục đặc biệt và nội dung trước khi đưa thư mục ra danh sách.
+
+Mốc bàn giao là thử từ gói giải nén trên Windows và Debian, gồm tệp, thư mục, Unicode, trùng tên, đích con, lỗi giải nén và di chuyển qua phân vùng khi môi trường kiểm thử có hai phân vùng.

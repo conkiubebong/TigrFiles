@@ -1,0 +1,18 @@
+"""Atomic no-replace publish for Windows file operations."""
+
+from win32.file import MoveFileExW
+from win32.text import wide
+from win32.errors import last_error
+from tigrfs.types import FsError, kind_of_win32
+
+def rename_unoccupied(source: str, target: str) -> None:
+    """Rename only if the destination name is free."""
+    old: list[u16] = wide(source)
+    new: list[u16] = wide(target)
+    if MoveFileExW(old, new, u32(0)) == i32(0):
+        code: int = last_error()
+        raise FsError("Di chuyển", source + " → " + target, code, kind_of_win32(code), "Lỗi hệ thống tệp Windows")
+
+def mount_key(path: str) -> int:
+    """Windows tree walks already reject volume junctions as reparse entries."""
+    return 0

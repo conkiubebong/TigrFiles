@@ -1,0 +1,279 @@
+"""Filesystem changes, with no-replace publishing and a staged ZIP extractor."""
+
+import browser_host as host
+from browser_core import resolve
+from browser_fs import mount_key, rename_unoccupied
+from tigrfs.types import FileInfo, FsError, KIND_CROSS_DEVICE, KIND_EXISTS, KIND_NOT_FOUND, KIND_NOT_EMPTY
+from zip_file import Extractor, ZipFile
+from tigrfs.path import is_abs
+
+ZIP_ENTRIES = 10000
+ZIP_BYTES = 536870912
+MAX_DEPTH = 64
+
+class FileResult:
+    """Result of one operation or a collision requiring a choice."""
+
+    state: str
+    path: str
+    message: str
+
+    def __init__(self, state: str, path: str = "", message: str = "") -> None:
+        self.state = state
+        self.path = path
+        self.message = message
+
+def valid_name(name: str) -> bool:
+    """Accept a single portable filename, including Unicode letters."""
+    if name == "" or name == "." or name == ".." or name.endswith(".") or name.endswith(" "):
+        return False
+    if len(name.encode_utf8z()) > 256:
+        return False
+    for char in name:
+        if ord(char) < 32 or char in '/\\:<>|"?*':
+            return False
+    stem: str = name.split(".")[0].rstrip().upper()
+    if stem in ["CON", "PRN", "AUX", "NUL", "CONIN$", "CONOUT$"]:
+        return False
+    if len(stem) == 4 and stem[0:3] in ["COM", "LPT"] and stem[3] in "0123456789¹²³":
+        return False
+    return True
+
+def same_path(left: str, right: str) -> bool:
+    """Compare canonical paths using the current host's case convention."""
+    return left.lower() == right.lower() if host.IS_WINDOWS else left == right
+
+def nested_path(parent: str, child: str) -> bool:
+    """Check whether the child is equal to or below the source directory."""
+    prefix: str = parent if parent.endswith(host.SEP) else parent + host.SEP
+    return same_path(parent, child) or (child.lower().startswith(prefix.lower()) if host.IS_WINDOWS else child.startswith(prefix))
+
+def held_name(path: str) -> bool:
+    """Treat every occupied destination name, including a dangling link, as a collision."""
+    try:
+        host.lstat(path)
+        return True
+    except FsError as err:
+        if err.kind == KIND_NOT_FOUND:
+            return False
+        raise err
+
+def alternate_name(name: str, directory: bool, number: int) -> str:
+    """Place a collision suffix before a file extension."""
+    dot: int = name.rfind(".")
+    if directory or dot <= 0:
+        return name + " (" + str(number) + ")"
+    return name[0:dot] + " (" + str(number) + ")" + name[dot:]
+
+def publish(source: str, parent: str, name: str, directory: bool, keep_both: bool) -> FileResult:
+    """Try the requested target, then bounded numbered alternatives if selected."""
+    for number in range(1, 1001):
+        candidate: str = name if number == 1 else alternate_name(name, directory, number)
+        if not valid_name(candidate):
+            raise ValueError("Tên đích quá dài hoặc chứa ký tự không hợp lệ.")
+        target: str = host.path_join(parent, candidate)
+        try:
+            rename_unoccupied(source, target)
+            return FileResult("done", target)
+        except FsError as err:
+            if err.kind == KIND_CROSS_DEVICE:
+                return FileResult("cross", target)
+            if err.kind != KIND_EXISTS and err.kind != KIND_NOT_EMPTY and not held_name(target):
+                raise err
+            if not keep_both:
+                return FileResult("conflict", target)
+    raise ValueError("Đã hết tên thay thế. Hãy chọn tên khác.")
+
+def copy_tree(source: str, target: str, depth: int, mount: int) -> None:
+    """Copy regular filesystem entries into a freshly allocated private stage."""
+    if depth > MAX_DEPTH:
+        raise ValueError("Thư mục lồng quá sâu.")
+    if mount_key(source) != mount:
+        raise ValueError("Thư mục chứa điểm gắn ổ đĩa.")
+    info: FileInfo = host.lstat(source)
+    if info.is_file():
+        host.copy_file(source, target)
+        return
+    if not info.is_dir():
+        raise ValueError("Thư mục chứa liên kết hoặc tệp đặc biệt.")
+    host.create_dir(target)
+    for item in host.read_dir(source):
+        copy_tree(host.path_join(source, item.name), host.path_join(target, item.name), depth + 1, mount)
+
+def clean_stage(stage: str) -> str:
+    """Remove a stage that the current operation allocated."""
+    try:
+        host.remove_all(stage)
+        return ""
+    except Exception:
+        return "Còn dữ liệu tạm tại " + stage
+
+def zip_preflight(zip: ZipFile) -> None:
+    """Reject unsafe, colliding, oversized and unsupported ZIP entries."""
+    if len(zip.entries) > ZIP_ENTRIES:
+        raise ValueError("ZIP có hơn 10.000 mục.")
+    names: dict[str, str] = {}
+    folders: dict[str, bool] = {}
+    declared: dict[str, bool] = {}
+    total: int = 0
+    for entry in zip.entries:
+        raw: str = entry.name
+        if entry.is_dir() and raw.endswith("/"):
+            raw = raw[0:len(raw) - 1]
+        if entry.is_symlink() or not (entry.is_regular() or entry.is_dir()):
+            raise ValueError("ZIP chứa liên kết hoặc mục đặc biệt.")
+        if entry.flags & 1 != 0 or entry.method not in [0, 8]:
+            raise ValueError("ZIP mã hóa hoặc dùng phương thức nén chưa hỗ trợ.")
+        if entry.size < 0 or entry.size > ZIP_BYTES - total:
+            raise ValueError("ZIP vượt giới hạn 512 MiB sau giải nén.")
+        total += entry.size
+        parts: list[str] = raw.split("/")
+        if len(parts) > MAX_DEPTH:
+            raise ValueError("Đường dẫn trong ZIP lồng quá sâu.")
+        current: str = ""
+        for i in range(len(parts)):
+            part: str = parts[i]
+            if not valid_name(part):
+                raise ValueError("ZIP chứa tên hoặc đường dẫn không hợp lệ.")
+            current = part if current == "" else current + "/" + part
+            key: str = current.lower()
+            folder: bool = i + 1 < len(parts) or entry.is_dir()
+            if key in names and (names[key] != current or folders[key] != folder):
+                raise ValueError("ZIP có đường dẫn trùng hoặc khác hoa thường: " + current)
+            if i + 1 == len(parts):
+                if key in declared:
+                    raise ValueError("ZIP có mục bị trùng: " + current)
+                declared[key] = True
+            names[key] = current
+            folders[key] = folder
+
+def unpack_zip(source: str, destination: str) -> None:
+    """Decode and verify into a private directory before publishing."""
+    zip: ZipFile = ZipFile(source)
+    try:
+        zip_preflight(zip)
+        unpack: Extractor = Extractor(destination, True)
+        unpack.max_entries = ZIP_ENTRIES
+        unpack.max_total = ZIP_BYTES
+        unpack.extract_all(zip)
+        if len(unpack.skipped) > 0:
+            raise ValueError("ZIP chứa mục không thể giải nén.")
+    finally:
+        zip.close()
+
+def same_info(before: FileInfo, after: FileInfo) -> bool:
+    """Detect a changed source file before removing the original of a cross-volume move."""
+    return before.kind == after.kind and before.inode == after.inode and before.size == after.size and before.mtime_sec == after.mtime_sec and before.mtime_nsec == after.mtime_nsec
+
+def snapshot_walk(path: str, relative: str, mount: int, depth: int, rows: list[str]) -> None:
+    """Record a bounded tree while rejecting mount points before visiting them."""
+    if depth > MAX_DEPTH or mount_key(path) != mount:
+        raise ValueError("Cây nguồn quá sâu hoặc chứa điểm gắn ổ đĩa.")
+    info: FileInfo = host.lstat(path)
+    if not (info.is_dir() or info.is_file()):
+        raise ValueError("Không thể chuyển cây nguồn chứa mục đặc biệt.")
+    rows.append(relative + chr(0) + str(info.kind) + ":" + str(info.inode) + ":" + str(info.size) + ":" + str(info.mtime_sec) + ":" + str(info.mtime_nsec))
+    if info.is_dir():
+        for item in host.read_dir(path):
+            child: str = item.name if relative == "" else relative + "/" + item.name
+            snapshot_walk(host.path_join(path, item.name), child, mount, depth + 1, rows)
+
+def snapshot(source: str) -> list[str]:
+    """Record relative names and metadata before copying a cross-volume source."""
+    rows: list[str] = []
+    snapshot_walk(source, "", mount_key(source), 0, rows)
+    return rows
+
+def finish_cross(source: str, target: FileResult, original: list[str], before: FileInfo) -> FileResult:
+    """Remove a verified source only after the destination has been published."""
+    retire: str = ""
+    moved_to_stage: bool = False
+    try:
+        if not same_info(before, host.lstat(source)) or original != snapshot(source):
+            return FileResult("partial", target.path, "Đã sao chép. Mục nguồn đã thay đổi và được giữ lại.")
+        retire = host.make_temp_dir(host.path_dir(source), ".tigr-files-move-")
+        held: str = host.path_join(retire, "source")
+        rename_unoccupied(source, held)
+        moved_to_stage = True
+        if snapshot(held) != original:
+            rename_unoccupied(held, source)
+            moved_to_stage = False
+            warning: str = clean_stage(retire)
+            return FileResult("partial", target.path, "Đã sao chép. Mục nguồn đã thay đổi và được giữ lại. " + warning)
+        warning: str = clean_stage(retire)
+        if warning != "":
+            return FileResult("partial", target.path, "Đã chuyển mục. " + warning)
+        return target
+    except Exception:
+        if retire != "" and not moved_to_stage:
+            clean_stage(retire)
+        return FileResult("partial", target.path, "Đã sao chép. Không thể dọn mục nguồn tại " + (retire if moved_to_stage else source))
+
+def staged(source: str, destination: str, name: str, info: FileInfo, keep_both: bool, extract: bool, cross_move: bool) -> FileResult:
+    """Prepare data in the destination volume and publish it only when complete."""
+    original: list[str] = snapshot(source) if cross_move else []
+    stage: str = host.make_temp_dir(destination, ".tigr-files-write-")
+    payload: str = host.path_join(stage, "payload")
+    result: FileResult = FileResult("error")
+    try:
+        if extract:
+            unpack_zip(source, payload)
+        else:
+            copy_tree(source, payload, 0, mount_key(source))
+        result = publish(payload, destination, name, extract or info.is_dir(), keep_both)
+        if result.state == "done" and cross_move:
+            result = finish_cross(source, result, original, info)
+    except Exception as error:
+        result = FileResult("error", "", str(error))
+    warning: str = clean_stage(stage)
+    if warning != "":
+        if result.state == "done":
+            result.state = "partial"
+        result.message += (" " if result.message != "" else "") + warning
+    return result
+
+def destination_dir(root: str, location: str) -> str:
+    """Resolve a root-relative choice or a path explicitly entered by the user."""
+    if location.startswith("absolute:"):
+        path: str = location[len("absolute:"):]
+        if not is_abs(path, host.IS_WINDOWS) or chr(0) in path:
+            raise ValueError("Hãy nhập đường dẫn tuyệt đối đến một thư mục.")
+        return host.real_path(path)
+    return resolve(root, location)
+
+
+def perform(root: str, verb: str, relative: str, to_folder: str, new_name: str, keep_both: bool) -> FileResult:
+    """Apply one desktop operation within the chosen root without overwriting."""
+    if verb not in ["copy", "move", "rename", "extract"] or relative == "":
+        raise ValueError("Chọn một tệp hoặc thư mục.")
+    source: str = resolve(root, relative)
+    info: FileInfo = host.lstat(source)
+    destination: str = host.path_dir(source) if verb == "rename" else destination_dir(root, to_folder)
+    if not host.lstat(destination).is_dir():
+        raise ValueError("Đích phải là một thư mục.")
+    if info.is_dir() and nested_path(source, destination):
+        raise ValueError("Không thể đưa thư mục vào chính nó hoặc thư mục con.")
+    name: str = host.path_base(source)
+    if verb == "rename":
+        name = new_name
+    elif verb == "extract":
+        if not info.is_file() or not name.lower().endswith(".zip"):
+            raise ValueError("Chọn một tệp ZIP để giải nén.")
+        name = name[0:len(name) - 4]
+        if name == "":
+            name = "ZIP"
+    if not valid_name(name):
+        raise ValueError("Tên không hợp lệ. Hãy nhập một tên tệp hoặc thư mục hợp lệ.")
+    target: str = host.path_join(destination, name)
+    if verb in ["move", "rename"]:
+        if source == target:
+            return FileResult("unchanged", source)
+        result: FileResult = publish(source, destination, name, info.is_dir(), keep_both)
+        if result.state != "cross":
+            return result
+        if verb == "rename":
+            raise ValueError("Không thể đổi tên qua hai ổ đĩa.")
+        return staged(source, destination, name, info, keep_both, False, True)
+    if not keep_both and held_name(target):
+        return FileResult("conflict", target)
+    return staged(source, destination, name, info, keep_both, verb == "extract", False)

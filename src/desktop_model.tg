@@ -13,6 +13,12 @@ def join_path(parent: str, name: str) -> str:
     """Join names within the application's portable relative path format."""
     return name if parent == "" else parent + "/" + name
 
+def rebase_path(path: str, source: str, target: str) -> str:
+    """Keep navigation paths pointing to a moved or renamed directory."""
+    if path == source or path.startswith(source + "/"):
+        return target + path[len(source):]
+    return path
+
 class DesktopRow:
     """One visible file, virtual ZIP member or expandable directory."""
 
@@ -43,6 +49,7 @@ class DesktopPane:
     rows: list[DesktopRow]
     scroll: int
     selection: str
+    disk_selection: str
     preview_name: str
     preview_text: str
     preview_png: list[int]
@@ -57,6 +64,7 @@ class DesktopPane:
         self.rows = []
         self.scroll = 0
         self.selection = ""
+        self.disk_selection = ""
         self.preview_name = ""
         self.preview_text = ""
         self.preview_png = []
@@ -75,6 +83,7 @@ class DesktopPane:
         self.rows = []
         self.scroll = 0
         self.selection = ""
+        self.disk_selection = ""
         self.preview_name = ""
         self.preview_text = ""
         self.preview_png = []
@@ -155,6 +164,7 @@ class DesktopPane:
     def select(self, row: DesktopRow) -> None:
         """Update the metadata and bounded UTF-8 preview of a selected entry."""
         self.selection = row.path + chr(0) + row.member
+        self.disk_selection = row.path if row.member == "" and row.entry.kind != "special" else ""
         self.preview_name = row.entry.name
         self.preview_text = ""
         self.preview_png = []
@@ -185,3 +195,15 @@ class DesktopPane:
             self.preview_text = text if text != "" else "(Tệp trống)"
         except Exception:
             self.preview_text = "Không thể đọc tệp hoặc tệp vượt giới hạn xem trước."
+
+    def selected_item(self) -> str:
+        """Return a selected on-disk item, excluding ZIP members and special files."""
+        return self.disk_selection
+
+    def rebase(self, source: str, target: str) -> None:
+        """Update this pane and its history after an operation moved the source."""
+        self.location = rebase_path(self.location, source, target)
+        for i in range(len(self.back_stack)):
+            self.back_stack[i] = rebase_path(self.back_stack[i], source, target)
+        for i in range(len(self.forward_stack)):
+            self.forward_stack[i] = rebase_path(self.forward_stack[i], source, target)

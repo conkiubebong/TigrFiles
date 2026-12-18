@@ -1,0 +1,89 @@
+"""Replay a real duplicate-copy workflow in the packaged desktop window."""
+
+import browser_host as host
+from daomaiui.core.context import Ui
+from daomaiui.core.types import UiInput
+from daomaiui.debug.snapshot import dui_debug_snapshot
+from daomaiui.render.raster import UiFramebuffer, dui_fb_to_ppm
+from desktop_view import DesktopView
+
+def locate(ui: Ui, wanted: str) -> list[int]:
+    """Find the center of a widget recorded by the DaoMaiUI inspector."""
+    at: int = 0
+    while at + 5 < len(ui.hits):
+        id: int = ui.hits[at]
+        for i in range(len(ui.label_ids)):
+            if ui.label_ids[i] == id and ui.labels[i] == wanted:
+                return [ui.hits[at + 1] + ui.hits[at + 3] // 2, ui.hits[at + 2] + ui.hits[at + 4] // 2]
+        at += 6
+    return []
+
+class OperationSmoke:
+    """Click visible widgets rather than calling their operation handlers."""
+
+    stage: int
+    pressed: bool
+    frames: int
+    saved: bool
+    anchor_x: int
+    anchor_y: int
+    stable: int
+    prefix: str
+    actions: list[str]
+
+    def __init__(self, prefix: str) -> None:
+        self.stage = 0
+        self.pressed = False
+        self.frames = 0
+        self.saved = False
+        self.anchor_x = -1
+        self.anchor_y = -1
+        self.stable = 0
+        self.prefix = prefix
+        self.actions = ["README.md", "Thao tác ›", "Sao chép đến…", "Sao chép", "Giữ cả hai", "README.md", "Thao tác ›", "Sao chép đến…", "Sao chép", "Bỏ qua"]
+
+    def feed(self, frame: UiInput, ui: Ui, app: DesktopView) -> None:
+        """Wait for a measured layout and send one synthetic pointer click."""
+        if self.stage >= len(self.actions):
+            return
+        if self.pressed:
+            frame.pointer_button(0, False)
+            self.pressed = False
+            self.stage += 1
+            self.stable = 0
+            return
+        if self.stage == 5 and (app.files.running or app.files.conflict != "" or not host.is_file(host.path_join(app.root, "README (2).md"))):
+            return
+        point: list[int] = locate(ui, self.actions[self.stage])
+        if len(point) != 2:
+            self.stable = 0
+            return
+        if self.anchor_x != point[0] or self.anchor_y != point[1]:
+            self.anchor_x = point[0]
+            self.anchor_y = point[1]
+            self.stable = 0
+            return
+        self.stable += 1
+        if self.stable >= 2:
+            frame.pointer_move(point[0], point[1])
+            frame.pointer_button(0, True)
+            self.pressed = True
+
+    def verify(self, app: DesktopView, ui: Ui, pixels: UiFramebuffer) -> bool:
+        """Capture the conflict dialog and verify both outcomes on disk."""
+        self.frames += 1
+        if self.frames > 360:
+            print("Native operation replay stalled at step " + str(self.stage) + ": " + app.files.error)
+            host.write_text(self.prefix + ".failed.json", dui_debug_snapshot(ui))
+            assert False
+        if self.stage == 4 and not self.saved and self.stable >= 1 and app.files.conflict != "" and len(locate(ui, "Giữ cả hai")) == 2:
+            host.write_text(self.prefix + ".json", dui_debug_snapshot(ui))
+            host.write_text(self.prefix + ".ppm", dui_fb_to_ppm(pixels))
+            self.saved = True
+        if self.stage < len(self.actions) or app.files.running or app.files.notice != "Đã bỏ qua mục trùng tên.":
+            return False
+        assert self.saved
+        assert host.read_text(host.path_join(app.root, "README.md")) == host.read_text(host.path_join(app.root, "README (2).md"))
+        assert not host.exists(host.path_join(app.root, "README (3).md"))
+        print("DaoMaiUI file operation smoke passed")
+        return True

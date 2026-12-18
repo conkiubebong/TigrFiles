@@ -13,7 +13,9 @@ try {
     $toolchain = (daomai --version | Select-Object -First 1).Trim()
     if ($toolchain -ne $requested.toolchain) { throw "Cần $($requested.toolchain). Đang dùng $toolchain" }
 
+    $version = "0.2.0"
     $output = (New-Item -ItemType Directory -Path out/dist -Force).FullName
+    $stageRoot = (New-Item -ItemType Directory -Path "out/stage/$version" -Force).FullName
     $cache = (New-Item -ItemType Directory -Path out/sources -Force).FullName
     $source = (git rev-parse HEAD).Trim()
     $sourceState = if (git status --porcelain) { "dirty" } else { "clean" }
@@ -37,9 +39,9 @@ try {
     foreach ($target in @("windows-x64", "linux-x64")) {
         $windows = $target -eq "windows-x64"
         $selector = if ($windows) { "platform/windows" } else { "platform/linux" }
-        $stage = (New-Item -ItemType Directory -Path (Join-Path $output "tigr-files-$target") -Force).FullName
+        $stage = (New-Item -ItemType Directory -Path (Join-Path $stageRoot "tigr-files-$target") -Force).FullName
         $stamp = (New-Item -ItemType Directory -Path (Join-Path $cache "$target-build-info") -Force).FullName
-        "BUILD_INFO: str = `"0.1.0 ($source $sourceState) $target $toolchain`"" |
+        "BUILD_INFO: str = `"$version ($source $sourceState) $target $toolchain`"" |
             Set-Content -LiteralPath (Join-Path $stamp "build_info.tg") -Encoding utf8
         $webName = if ($windows) { "tigr-files-web.exe" } else { "tigr-files-web" }
         $desktopName = if ($windows) { "tigr-files.exe" } else { "tigr-files-bin" }
@@ -62,7 +64,7 @@ try {
                 }
         }
         @{
-            version = "0.1.0"
+            version = $version
             revision = $source
             state = $sourceState
             target = $target
@@ -71,7 +73,7 @@ try {
         } | ConvertTo-Json | Set-Content -LiteralPath (Join-Path $stage "build.json") -Encoding utf8
 
         if ($windows) {
-            $asset = Join-Path $output "tigr-files-0.1.0-windows-x64.zip"
+            $asset = Join-Path $output "tigr-files-$version-windows-x64.zip"
             Compress-Archive -LiteralPath $stage -DestinationPath $asset -Force
         } else {
             $shimDirectory = Join-Path $sources["tigr_daomaiui"] "native/linux-x11"
@@ -81,14 +83,14 @@ try {
             Copy-Item -LiteralPath platform/linux/tigr-files -Destination $stage
             $outputLinux = (wsl.exe -d $WslDistribution --exec wslpath -a $output).Trim()
             wsl.exe -d $WslDistribution --exec chmod +x "$stageLinux/tigr-files" "$stageLinux/tigr-files-bin" "$stageLinux/tigr-files-web"
-            wsl.exe -d $WslDistribution --exec tar -C $outputLinux -czf "$outputLinux/tigr-files-0.1.0-linux-x64.tar.gz" "tigr-files-$target"
+            $stageRootLinux = (wsl.exe -d $WslDistribution --exec wslpath -a $stageRoot).Trim()
+            wsl.exe -d $WslDistribution --exec tar -C $stageRootLinux -czf "$outputLinux/tigr-files-$version-linux-x64.tar.gz" "tigr-files-$target"
         }
     }
 
-    Get-ChildItem -LiteralPath $output -File |
-        Where-Object { $_.Name -match '^tigr-files-0\.1\.0-.*\.(zip|tar\.gz)$' } |
+    Get-Item -LiteralPath (Join-Path $output "tigr-files-$version-windows-x64.zip"), (Join-Path $output "tigr-files-$version-linux-x64.tar.gz") |
         ForEach-Object { (Get-FileHash -LiteralPath $_.FullName -Algorithm SHA256).Hash.ToLowerInvariant() + "  " + $_.Name } |
-        Set-Content -LiteralPath (Join-Path $output "SHA256SUMS") -Encoding ascii
+        Set-Content -LiteralPath (Join-Path $output "SHA256SUMS-$version") -Encoding ascii
 } finally {
     Pop-Location
 }

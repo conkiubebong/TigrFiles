@@ -7,7 +7,9 @@ from daomaiui.text.layout import dui_text_ellipsis, dui_text_wrap
 from daomaiui.render.images import UiImages
 from daomaiui.render.images_png import dui_image_load_png_bytes
 from image import PngInfo, probe_png
-from desktop_model import DesktopPane, DesktopRow, parent_path
+from desktop_model import DesktopPane, DesktopRow, parent_path, rebase_path
+from file_dialog import FileDialog
+import browser_host as host
 
 SURFACE = 0xFFFFFFFF
 BG = 0xFFF6F7FB
@@ -96,6 +98,7 @@ class DesktopView:
     """Tabs, bookmark locations, main and secondary listings, and preview."""
 
     root: str
+    files: FileDialog
     tabs: list[DesktopPane]
     active: int
     tab_first: int
@@ -116,6 +119,7 @@ class DesktopView:
 
     def __init__(self, root: str, font_id: int) -> None:
         self.root = root
+        self.files = FileDialog(root)
         self.tabs = [DesktopPane(root, "")]
         self.active = 0
         self.tab_first = 0
@@ -284,7 +288,60 @@ class DesktopView:
                 pane.enter(self.shortcuts[j])
             y += 31
 
-    def draw_listing(self, ui: Ui, pane: DesktopPane, x: int, width: int, height: int, secondary: bool) -> None:
+    def poll_files(self) -> None:
+        """Refresh all open panes after a successful filesystem change."""
+        self.files.poll()
+        if not self.files.changed:
+            return
+        self.files.changed = False
+        old: str = self.files.source
+        new: str = self.files.relocated
+        if new != "":
+            self.files.relocated = ""
+            for pane in self.tabs:
+                pane.rebase(old, new)
+            self.second.rebase(old, new)
+            for i in range(len(self.pins)):
+                self.pins[i] = rebase_path(self.pins[i], old, new)
+        for pane in self.tabs:
+            pane.refresh()
+        self.second.refresh()
+        self.shortcuts = []
+        self.short_names = []
+        self.read_shortcuts()
+
+    def read_shortcuts(self) -> None:
+        """Reload the first shortcuts at the selected root."""
+        try:
+            listing = host.read_dir(self.root)
+            for item in listing:
+                if item.kind == host.FILE_DIR and len(self.shortcuts) < 7:
+                    self.shortcuts.append(item.name)
+                    self.short_names.append(item.name)
+        except Exception:
+            pass
+
+    def draw_file_menu(self, ui: Ui, pane: DesktopPane, secondary: bool, has_second: bool) -> None:
+        """Offer write actions for the selected physical file or directory."""
+        if ui.begin_popup("file-actions"):
+            item: str = pane.selected_item()
+            destination: str = pane.location
+            if has_second:
+                destination = self.tabs[self.active].location if secondary else self.second.location
+            verb: str = ""
+            if ui.menu_item_enabled("Sao chép đến…", item != "" and not self.files.running):
+                verb = "copy"
+            if ui.menu_item_enabled("Di chuyển đến…", item != "" and not self.files.running):
+                verb = "move"
+            if ui.menu_item_enabled("Đổi tên…", item != "" and not self.files.running):
+                verb = "rename"
+            if ui.menu_item_enabled("Giải nén ZIP…", item.lower().endswith(".zip") and not self.files.running):
+                verb = "extract"
+            ui.end_popup()
+            if verb != "":
+                self.files.open(ui, verb, item, destination)
+
+    def draw_listing(self, ui: Ui, pane: DesktopPane, x: int, width: int, height: int, secondary: bool, has_second: bool) -> None:
         """Paint only rows in view and submit stable interactions for them."""
         ui.push_id_str("second" if secondary else "primary")
         ui.push_clip(x, 114, width, height - 114)
@@ -292,7 +349,9 @@ class DesktopView:
         if secondary:
             if action(ui, "secondary-up", "↑", x + 13, 128, 34, 34, self.font, False, pane.location != ""):
                 pane.enter(parent_path(pane.location))
-        label(ui, x + (54 if secondary else 20), 132, width - 67, pane.name(), self.title_font, INK)
+        label(ui, x + (54 if secondary else 20), 132, width - 155, pane.name(), self.title_font, INK)
+        if action(ui, "file-actions-button", "Thao tác ›", x + width - 96, 129, 82, 34, self.small, False, pane.selected_item() != "" and not self.files.running):
+            ui.open_popup("file-actions")
         path_label: str = self.root if pane.location == "" else pane.location
         label(ui, x + 20, 169, width - 36, path_label, self.small, MUTED)
         outlined(ui, x + 12, 195, width - 24, 34, 9, BG, SOFT_LINE)
@@ -337,6 +396,10 @@ class DesktopView:
                 if ui.last.double_clicked and row.entry.kind == "folder":
                     pane.enter(row.path)
                     break
+                if ui.last.secondary_clicked and row.member == "" and row.entry.kind != "special" and not self.files.running:
+                    pane.select(row)
+                    self.preview_second = secondary
+                    ui.open_popup_at("file-actions", ui.pointer_x, ui.pointer_y)
                 if clicked:
                     pane.select(row)
                     self.preview_second = secondary
@@ -351,9 +414,14 @@ class DesktopView:
             label(ui, x + 21, body_top + 14, width - 43, "Không có mục để hiển thị.", self.font, MUTED)
         ui.pop_clip()
         rect(ui, x, height - 34, width, 1, 0, LINE)
-        status: str = pane.error if pane.error != "" else str(len(visible)) + " mục    ·    Chỉ đọc"
+        status: str = pane.error if pane.error != "" else str(len(visible)) + " mục"
+        if self.files.running:
+            status += "    ·    Đang thực hiện…"
+        elif self.files.notice != "":
+            status += "    ·    " + self.files.notice
         label(ui, x + 20, height - 24, width - 39, status, self.small, MUTED)
         ui.pop_clip()
+        self.draw_file_menu(ui, pane, secondary, has_second)
         ui.pop_id()
 
     def draw_preview(self, ui: Ui, pane: DesktopPane, x: int, width: int, height: int) -> None:
@@ -421,10 +489,11 @@ class DesktopView:
         available: int = max(1, width - sidebar - preview)
         dual: bool = self.dual and available >= 450
         main_width: int = available // 2 if dual else available
-        self.draw_listing(ui, pane, sidebar, main_width, height, False)
+        self.draw_listing(ui, pane, sidebar, main_width, height, False, dual)
         if dual:
-            self.draw_listing(ui, self.second, sidebar + main_width, available - main_width, height, True)
+            self.draw_listing(ui, self.second, sidebar + main_width, available - main_width, height, True, dual)
             rect(ui, sidebar + main_width, 114, 1, height - 114, 0, LINE)
         if preview > 0:
             shown: DesktopPane = self.second if dual and self.preview_second else pane
             self.draw_preview(ui, shown, width - preview, preview, height)
+        self.files.draw(ui)

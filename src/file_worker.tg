@@ -1,0 +1,19 @@
+"""Private subprocess entry and line protocol used by the desktop file dialog."""
+
+import browser_host as host
+from file_operations import FileResult, perform
+
+def execute_file_operation(args: list[str]) -> None:
+    """Run a file operation in the same executable, without starting the UI."""
+    result: FileResult = FileResult("error", "", "Lệnh thao tác tệp không hợp lệ.")
+    try:
+        if len(args) == 7:
+            root: str = host.real_path(args[1])
+            result = perform(root, args[2], args[3], args[4], args[5], args[6] == "keep")
+    except ValueError as error:
+        result = FileResult("error", "", str(error))
+    except Exception as error:
+        result = FileResult("error", "", str(error))
+    print(result.state)
+    print(result.path)
+    print(result.message)

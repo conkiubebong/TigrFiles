@@ -1,0 +1,42 @@
+"""Atomic no-replace publish for Linux file operations."""
+
+import mem
+from tigrfs_linux import _cstr, _errno, calloc, free, statx
+from tigrfs.types import FsError, kind_of_errno
+
+@extern("C", dll="libc.so.6")
+def renameat2(old_base: i32, source: int, new_base: i32, target: int, flags: u32) -> i32:
+    pass
+
+def rename_unoccupied(source: str, target: str) -> None:
+    """Rename only if the destination name is free."""
+    old: int = _cstr(source)
+    new: int = _cstr(target)
+    code: int = 0
+    if renameat2(i32(-100), old, i32(-100), new, u32(1)) != i32(0):
+        code = _errno()
+    free(old)
+    free(new)
+    if code != 0:
+        message: str = "Lỗi hệ thống tệp Linux"
+        if code == 22 or code == 95 or code == 38:
+            message = "Ổ đĩa không hỗ trợ đổi tên an toàn không ghi đè"
+        raise FsError("Di chuyển", source + " → " + target, code, kind_of_errno(code), message)
+
+def mount_key(path: str) -> int:
+    """Return the Linux mount identity without following symlinks."""
+    name: int = _cstr(path)
+    data: int = calloc(256, 1)
+    rc: i32 = statx(i32(-100), name, i32(256), u32(6143), data)
+    code: int = _errno()
+    free(name)
+    key: int = 0
+    if rc == i32(0):
+        if mem.read_u32(data) & 4096 != 0:
+            key = mem.read_i64(data + 144)
+        else:
+            key = mem.read_u32(data + 136) * 4294967296 + mem.read_u32(data + 140)
+    free(data)
+    if rc != i32(0):
+        raise FsError("Đọc phân vùng", path, code, kind_of_errno(code), "Lỗi hệ thống tệp Linux")
+    return key

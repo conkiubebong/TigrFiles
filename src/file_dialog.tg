@@ -1,0 +1,270 @@
+"""DaoMaiUI file-operation dialog and nonblocking worker lifecycle."""
+
+import browser_host as host
+from browser_core import resolve
+from browser_process import ProcChild, proc_spawn
+from daomaiui.core.context import Ui
+from daomaiui.inputs.line_edit import DinLineOpts, din_line_edit
+from daomaiui.text.labels import dui_font_handle
+from desktop_model import join_path, parent_path
+from file_operations import destination_dir, nested_path, valid_name
+from proc_command import ProcCommand, ProcResult
+
+MODAL_NAME = "Tác vụ tệp"
+
+def verb_label(verb: str) -> str:
+    """Return the user-facing name of a supported action."""
+    if verb == "copy":
+        return "Sao chép"
+    if verb == "move":
+        return "Di chuyển"
+    if verb == "rename":
+        return "Đổi tên"
+    return "Giải nén ZIP"
+
+def primary(ui: Ui, text: str) -> bool:
+    """Paint the modal's main action in the workspace accent palette."""
+    fill: int = ui.style.col_widget
+    hover: int = ui.style.col_widget_hover
+    active: int = ui.style.col_widget_active
+    ink: int = ui.style.col_text
+    ui.style.col_widget = 0xFF5142AA
+    ui.style.col_widget_hover = 0xFF5F50B9
+    ui.style.col_widget_active = 0xFF473997
+    ui.style.col_text = 0xFFFFFFFF
+    clicked: bool = ui.button(text)
+    ui.style.col_widget = fill
+    ui.style.col_widget_hover = hover
+    ui.style.col_widget_active = active
+    ui.style.col_text = ink
+    return clicked
+
+class FileDialog:
+    """Keep one file operation active while its worker runs separately."""
+
+    root: str
+    verb: str
+    source: str
+    destination: str
+    external: bool
+    external_path: str
+    name: str
+    folders: list[str]
+    folder_page: int
+    child: ProcChild
+    running: bool
+    pending_close: bool
+    conflict: str
+    error: str
+    notice: str
+    changed: bool
+    relocated: str
+
+    def __init__(self, root: str) -> None:
+        self.root = root
+        self.verb = ""
+        self.source = ""
+        self.destination = ""
+        self.external = False
+        self.external_path = ""
+        self.name = ""
+        self.folders = []
+        self.folder_page = 0
+        self.child = ProcChild()
+        self.running = False
+        self.pending_close = False
+        self.conflict = ""
+        self.error = ""
+        self.notice = ""
+        self.changed = False
+        self.relocated = ""
+
+    def open(self, ui: Ui, verb: str, source: str, destination: str) -> None:
+        """Capture the selected item and read the default destination."""
+        if self.running or source == "":
+            return
+        self.verb = verb
+        self.source = source
+        self.name = source.split("/")[-1]
+        self.conflict = ""
+        self.error = ""
+        self.notice = ""
+        self.pending_close = False
+        self.destination = destination
+        self.external = False
+        self.external_path = ""
+        if verb != "rename":
+            self.choose(destination)
+        ui.open_modal(MODAL_NAME)
+
+    def choose(self, folder: str) -> None:
+        """Browse one destination folder without exposing links."""
+        try:
+            absolute: str = resolve(self.root, folder)
+            names: list[str] = []
+            for item in host.read_dir(absolute):
+                if item.kind == host.FILE_DIR:
+                    names.append(item.name)
+            self.folders = names
+            self.folder_page = 0
+            self.destination = folder
+            self.error = ""
+        except Exception:
+            self.error = "Không thể đọc thư mục đích."
+
+    def start(self, keep_both: bool) -> None:
+        """Launch the native executable's worker entry without a shell."""
+        if self.running:
+            return
+        if self.verb == "rename" and not valid_name(self.name):
+            self.error = "Tên mới không hợp lệ."
+            return
+        try:
+            cmd: ProcCommand = ProcCommand(host.module_path())
+            cmd.max_output = 16384
+            to: str = "absolute:" + self.external_path if self.external and self.verb != "rename" else self.destination
+            if self.external and not host.is_dir(destination_dir(self.root, to)):
+                self.error = "Đường dẫn đích không phải thư mục."
+                return
+            cmd.args = ["--file-op", self.root, self.verb, self.source, to, self.name, "keep" if keep_both else "ask"]
+            self.child = proc_spawn(cmd)
+            self.running = True
+            self.error = ""
+            self.conflict = ""
+        except Exception as error:
+            self.error = str(error)
+
+    def poll(self, wait_ms: int = 0) -> None:
+        """Collect a finished worker result on the UI thread."""
+        if not self.running or self.child.pump(wait_ms):
+            return
+        self.running = False
+        result: ProcResult = self.child.result()
+        if not result.started or result.code != 0:
+            self.error = "Tác vụ dừng trước khi trả kết quả."
+            return
+        text: str = result.out_text().replace("\r\n", "\n")
+        lines: list[str] = text.split("\n")
+        if len(lines) < 3:
+            self.error = "Không đọc được kết quả tác vụ."
+            return
+        self.error = ""
+        status: str = lines[0]
+        where: str = lines[1]
+        message: str = lines[2]
+        if status == "conflict":
+            self.conflict = host.path_base(where)
+        elif status in ["done", "partial", "unchanged"]:
+            self.notice = message if message != "" else "Đã " + verb_label(self.verb).lower() + " • " + host.path_base(where)
+            if status == "unchanged":
+                self.notice = "Vị trí và tên giữ nguyên."
+            self.changed = status != "unchanged"
+            if status == "done" and self.verb in ["move", "rename"] and nested_path(self.root, where):
+                prefix: str = self.root if self.root.endswith(host.SEP) else self.root + host.SEP
+                self.relocated = where[len(prefix):].replace(host.SEP, "/")
+            self.pending_close = True
+        else:
+            self.error = message if message != "" else "Không thể hoàn tất tác vụ."
+
+    def draw_destination(self, ui: Ui) -> None:
+        """Show a paged folder picker inside the existing dialog."""
+        ui.begin_row()
+        ui.label("Thư mục đích")
+        if ui.button("Duyệt thư mục" if self.external else "Nhập đường dẫn"):
+            self.external = not self.external
+            self.error = ""
+        ui.end_row()
+        if self.external:
+            opts: DinLineOpts = DinLineOpts()
+            opts.width_pt = 506
+            opts.placeholder = "Đường dẫn tuyệt đối đến thư mục đích"
+            self.external_path = din_line_edit(ui, "##absolute-destination", self.external_path, opts)
+            ui.inspect_label(ui.last.id, "Đường dẫn đích")
+            return
+        shown: str = "/" if self.destination == "" else self.destination
+        ui.label_fit(shown, 0)
+        ui.begin_row()
+        ui.begin_disabled(self.destination == "")
+        if ui.button("Lên một cấp"):
+            self.choose(parent_path(self.destination))
+        ui.end_disabled()
+        ui.begin_disabled(self.folder_page == 0)
+        if ui.button("Trang trước"):
+            self.folder_page -= 1
+        ui.end_disabled()
+        ui.begin_disabled((self.folder_page + 1) * 5 >= len(self.folders))
+        if ui.button("Trang sau"):
+            self.folder_page += 1
+        ui.end_disabled()
+        ui.end_row()
+        if len(self.folders) == 0:
+            ui.label("Không có thư mục con.")
+        i: int = self.folder_page * 5
+        while i < min(len(self.folders), (self.folder_page + 1) * 5):
+            folder: str = self.folders[i]
+            if ui.button("›  " + folder):
+                self.choose(join_path(self.destination, folder))
+                break
+            i += 1
+
+    def draw(self, ui: Ui) -> None:
+        """Render the normal, busy, error and conflict states in one modal."""
+        if self.pending_close:
+            if ui.modal_is_open(MODAL_NAME):
+                ui.close_modal()
+            self.pending_close = False
+        if self.running and not ui.modal_is_open(MODAL_NAME):
+            ui.open_modal(MODAL_NAME)
+        margin: int = ui.style.margin_pt
+        radius: int = ui.style.radius_pt
+        spacing: int = ui.style.spacing_pt
+        ui.style.margin_pt = 20
+        ui.style.radius_pt = 12
+        ui.style.spacing_pt = 9
+        if not ui.begin_modal(MODAL_NAME, 572):
+            ui.style.margin_pt = margin
+            ui.style.radius_pt = radius
+            ui.style.spacing_pt = spacing
+            return
+        font: int = ui.font
+        if ui.style.font_id > 0:
+            ui.font = dui_font_handle(ui.style.font_id, ui.px(20))
+        title: str = "Tên đã tồn tại" if self.conflict != "" else verb_label(self.verb)
+        ui.label(title)
+        ui.font = font
+        ui.label_fit(self.source, 0)
+        ui.separator()
+        if self.running:
+            ui.label("Đang thực hiện. Hãy chờ tác vụ hoàn tất…")
+        elif self.conflict != "":
+            ui.label_fit("Đích đã có mục: " + self.conflict, 0)
+            ui.label("Giữ cả hai sẽ thêm số vào tên mới.")
+            ui.begin_row()
+            if primary(ui, "Giữ cả hai"):
+                self.start(True)
+            if ui.button("Bỏ qua"):
+                self.notice = "Đã bỏ qua mục trùng tên."
+                ui.close_modal()
+            ui.end_row()
+        else:
+            if self.verb == "rename":
+                opts: DinLineOpts = DinLineOpts()
+                opts.width_pt = 506
+                opts.placeholder = "Tên mới"
+                ui.label("Tên mới")
+                self.name = din_line_edit(ui, "##rename-target", self.name, opts)
+                ui.inspect_label(ui.last.id, "Tên mới")
+            else:
+                self.draw_destination(ui)
+            if self.error != "":
+                ui.label_wrap(self.error, 0)
+            ui.begin_row()
+            if primary(ui, verb_label(self.verb)):
+                self.start(False)
+            if ui.button("Hủy"):
+                ui.close_modal()
+            ui.end_row()
+        ui.end_modal()
+        ui.style.margin_pt = margin
+        ui.style.radius_pt = radius
+        ui.style.spacing_pt = spacing
