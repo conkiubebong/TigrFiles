@@ -1,0 +1,106 @@
+"""State and hit testing for file transfers within one native window."""
+
+from daomaiui.core.context import Ui
+from daomaiui.core.types import DUI_EV_FOCUS, DUI_EV_POINTER_UP, DUI_EV_STRIDE, DUI_KEY_ESCAPE
+from desktop_model import DesktopPane, DesktopRow, parent_path
+from file_operations import same_path
+import browser_host as host
+
+class FileDrag:
+    """Capture a source press and resolve the destination from the release point."""
+
+    owner: int
+    tab_id: int
+    sources: list[str]
+    title: str
+    x: int
+    y: int
+    tracking: bool
+    released: bool
+    cancelled: bool
+    copy_hint: bool
+    rank: int
+    destination: str
+    bounds: list[int]
+
+    def __init__(self) -> None:
+        self.clear()
+        self.x = 0
+        self.y = 0
+        self.tracking = False
+        self.released = False
+        self.cancelled = False
+        self.rank = 0
+        self.destination = ""
+        self.bounds = []
+
+    def clear(self) -> None:
+        """Drop the captured selection without changing filesystem state."""
+        self.owner = 0
+        self.tab_id = -1
+        self.sources = []
+        self.title = ""
+        self.copy_hint = False
+
+    def begin(self, ui: Ui, tab_id: int) -> None:
+        """Use the coordinates of the actual button release, even if the mouse has moved since."""
+        if ui.press_started:
+            self.clear()
+        self.rank = 0
+        self.bounds = []
+        self.tracking = ui.dragging or ui.drag_end_id != 0
+        self.released = False
+        self.cancelled = False
+        self.x = ui.pointer_x
+        self.y = ui.pointer_y
+        if ui.raw_key_downs(DUI_KEY_ESCAPE) > 0 or (self.owner != 0 and self.tab_id != tab_id):
+            self.tracking = False
+            self.cancelled = True
+            self.clear()
+        if not self.tracking and self.owner == 0 and not ui.press_started:
+            return
+        for i in range(0, len(ui.events), DUI_EV_STRIDE):
+            if ui.events[i] == DUI_EV_FOCUS and ui.events[i + 1] == 0:
+                self.tracking = False
+                self.cancelled = True
+                self.clear()
+                return
+            if ui.events[i] == DUI_EV_POINTER_UP and ui.events[i + 1] == 0 and ui.drag_end_id != 0:
+                self.x = ui.events[i + 2]
+                self.y = ui.events[i + 3]
+                self.released = True
+        if not self.released and not ui.pointer_present:
+            self.tracking = False
+
+    def capture(self, ui: Ui, pane: DesktopPane, row: DesktopRow, tab_id: int, owner: int) -> None:
+        """Snapshot a physical row or its already selected batch on press."""
+        if self.cancelled or row.member != "" or row.workspace != "" or row.entry.kind not in ["folder", "file", "zip"]:
+            return
+        self.owner = owner
+        self.tab_id = tab_id
+        self.sources = pane.chosen() if row.path in pane.checked else [row.path]
+        self.title = self.sources[0].split("/")[-1] if len(self.sources) == 1 else str(len(self.sources)) + " mục"
+
+    def target(self, path: str, rank: int, x: int, y: int, w: int, h: int) -> None:
+        """Prefer a folder row or column over the underlying pane."""
+        if not self.tracking or rank < self.rank:
+            return
+        if self.x < x or self.y < y or self.x >= x + w or self.y >= y + h:
+            return
+        self.rank = rank
+        self.destination = path
+        self.bounds = [x, y, w, h]
+
+    def reject(self, copy: bool) -> str:
+        """Reject self-drops, descendant drops and moves back into the same folder."""
+        if self.rank == 0 or self.destination == chr(0):
+            return "Không có thư mục đích"
+        folded: str = self.destination.lower() if host.IS_WINDOWS else self.destination
+        relocates: bool = copy
+        for source in self.sources:
+            compare: str = source.lower() if host.IS_WINDOWS else source
+            if folded == compare or folded.startswith(compare + "/"):
+                return "Đích nằm trong mục đang kéo"
+            if not same_path(parent_path(source), self.destination):
+                relocates = True
+        return "" if relocates else "Mục đã ở thư mục này"

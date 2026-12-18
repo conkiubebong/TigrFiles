@@ -71,6 +71,12 @@ Chọn một mục vật lý rồi mở menu **Thao tác**. **Mở** dùng ứng
 
 **Mở bằng…** gọi hộp thoại hệ thống trên Windows. Trên Debian, Tigr Files liệt kê các ứng dụng mà GIO đăng ký cho loại tệp và dùng lựa chọn đó cho lần mở hiện tại.
 
+### Kéo thả tệp
+
+Bật **Hai khung** để kéo tệp hoặc thư mục từ một khung sang khung kia. Bạn cũng có thể thả vào thư mục đang hiển thị, tab khác trong cùng không gian làm việc hoặc vị trí đã ghim. Vùng đích có viền màu và nhãn dưới con trỏ cho biết thao tác sẽ thực hiện. Kéo một mục đã chọn để mang theo cả nhóm.
+
+Thả để **di chuyển**, giữ **Ctrl** để **sao chép**, hoặc nhấn **Esc** để hủy. Nếu đích đã có tên trùng, dùng **Giữ cả hai** hoặc **Bỏ qua** trong hộp thoại thao tác. Các thao tác thành công dùng cùng lịch sử và điều kiện hoàn tác với lệnh sao chép hoặc di chuyển từ menu.
+
 ### Xem PDF
 
 Chọn một PDF trong danh sách, lưới, kết quả tìm kiếm hoặc bên trong ZIP để xem ở khung bên phải. Dùng hai mũi tên cạnh số trang để chuyển trang. Lưới và kết quả tìm kiếm dùng trang đầu làm ảnh thu nhỏ. Tệp có mật khẩu hiện thông báo khóa và có thể mở qua ứng dụng đọc PDF của hệ điều hành.
@@ -116,7 +122,7 @@ Chế độ Lưới và kết quả tìm kiếm hiện ảnh thu nhỏ PNG, JPEG
 
 ```powershell
 ./build.ps1
-Get-Content out/dist/SHA256SUMS-0.16.0
+Get-Content out/dist/SHA256SUMS-0.17.0
 ```
 
 Nếu checkout module nằm ở vị trí khác, truyền `-ModuleRoot` và `-HttpRepo`. Script kiểm SHA-256 của nguồn libwebp trước khi biên dịch bộ giải mã CPU đi kèm. Hai gói portable chứa bộ giải mã, tài sản giao diện, font DejaVu và thông báo giấy phép. Mỗi gói ghi phiên bản compiler, commit, target và thời điểm build trong `build.json`.

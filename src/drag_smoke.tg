@@ -1,0 +1,183 @@
+"""Exercise native file dragging without calling its transfer handlers."""
+
+import browser_host as host
+from daomaiui.core.context import Ui
+from daomaiui.core.types import DUI_KEY_ESCAPE, DUI_MOD_CTRL, UiInput
+from daomaiui.debug.snapshot import dui_debug_snapshot
+from daomaiui.render.raster import UiFramebuffer, dui_fb_to_ppm
+from desktop_ops_smoke import locate
+from desktop_view import DesktopView, TabSplit
+from workspace_smoke import column_point
+
+class DragSmoke:
+    """Replay split panes, collisions, copy, cancel and invalid drops."""
+
+    prefix: str
+    steps: list[str]
+    stage: int
+    phase: int
+    frames: int
+    saved: bool
+
+    def __init__(self, prefix: str) -> None:
+        self.prefix = prefix
+        self.steps = [
+            "Hai khung", "01 - Danh sách.txt", "+02 - Cùng tên.txt",
+            "@move", "Giữ cả hai", "@moved", "@grid", "@grid-wait", "@copy", "@copied",
+            "@cancel", "@untouched", "@self", "@rejected", "@columns", "@columns-wait", "@column-drag", "@column-moved",
+            "@tab-wait", "@tab-drag", "@tab-moved", "@pin-wait", "@pin-drag",
+            "@pin-moved", "@undo", "@undone"
+        ]
+        self.stage = 0
+        self.phase = 0
+        self.frames = 0
+        self.saved = False
+
+    def prepare(self, app: DesktopView) -> None:
+        """Load the fixture's two directories before using the real pane toggle."""
+        app.tabs[0].enter("Nguồn")
+        app.splits[0] = TabSplit(app.root, "Đích")
+
+    def click(self, frame: UiInput, ui: Ui, name: str, ctrl: bool) -> None:
+        """Click the inspected DaoMaiUI widget with an optional Ctrl modifier."""
+        if self.phase == 0:
+            point: list[int] = locate(ui, name, 190)
+            if len(point) != 2:
+                return
+            frame.modifiers = DUI_MOD_CTRL if ctrl else 0
+            frame.pointer_move(point[0], point[1])
+            frame.pointer_button(0, True)
+            self.phase = 1
+        else:
+            frame.modifiers = DUI_MOD_CTRL if ctrl else 0
+            frame.pointer_button(0, False)
+            self.phase = 0
+            self.stage += 1
+
+    def gesture(self, frame: UiInput, ui: Ui, source: list[int], target: list[int], copy: bool, cancel: bool, loop: bool) -> None:
+        """Drag across measured bounds and deliver one exact release event."""
+        if len(source) != 2 or len(target) != 2:
+            return
+        frame.modifiers = DUI_MOD_CTRL if copy else 0
+        if self.phase == 0:
+            frame.pointer_move(source[0], source[1])
+            frame.pointer_button(0, True)
+            self.phase = 1
+        elif self.phase == 1:
+            frame.pointer_move(target[0] + (75 if loop else 0), target[1])
+            self.phase = 2
+        elif self.phase == 2 and cancel:
+            frame.key(DUI_KEY_ESCAPE, True)
+            frame.key(DUI_KEY_ESCAPE, False)
+            self.phase = 3
+        else:
+            frame.pointer_move(target[0], target[1])
+            frame.pointer_button(0, False)
+            if copy:
+                frame.modifiers = 0
+            if not copy and not cancel and not loop:
+                frame.pointer_move(0, 72)
+            self.stage += 1
+            self.phase = 0
+
+    def feed(self, frame: UiInput, ui: Ui, app: DesktopView) -> None:
+        """Drive the intended gestures through the native frame loop."""
+        if self.stage >= len(self.steps):
+            return
+        step: str = self.steps[self.stage]
+        right: list[int] = [ui.screen_w - app.preview_width - 100, ui.screen_h - 90]
+        if step == "@move":
+            self.gesture(frame, ui, locate(ui, "01 - Danh sách.txt", 190, 230), right, False, False, False)
+        elif step == "@copy":
+            tile: list[int] = locate(ui, "01 - Danh sách.txt", 580, 190)
+            folder: list[int] = locate(ui, "Nhánh", 220, 230)
+            self.gesture(frame, ui, tile, folder, True, False, False)
+        elif step == "@cancel":
+            self.gesture(frame, ui, locate(ui, "03 - Hủy.txt", 190, 230), right, False, True, False)
+        elif step == "@self":
+            folder: list[int] = locate(ui, "Nhánh", 220, 230)
+            self.gesture(frame, ui, folder, folder, False, False, True)
+        elif step == "@column-drag":
+            cell: list[int] = column_point(app.tabs[0], 0, "03 - Hủy.txt")
+            self.gesture(frame, ui, cell, right, False, False, False)
+        elif step == "@tab-drag":
+            cell: list[int] = column_point(app.tabs[0], 0, "04 - Qua tab.txt")
+            self.gesture(frame, ui, cell, locate(ui, "Đích", 150), False, False, False)
+        elif step == "@pin-drag":
+            cell: list[int] = column_point(app.tabs[0], 0, "05 - Qua ghim.txt")
+            point: list[int] = locate(ui, "Đích", 0, 337)
+            self.gesture(frame, ui, cell, point, False, False, False)
+        elif step == "@undo":
+            frame.modifiers = DUI_MOD_CTRL
+            frame.key(ord("Z"), True)
+            frame.key(ord("Z"), False)
+            frame.modifiers = 0
+            self.stage += 1
+        elif not step.startswith("@"):
+            self.click(frame, ui, step[1:] if step.startswith("+") else step, step.startswith("+"))
+
+    def verify(self, app: DesktopView, ui: Ui, pixels: UiFramebuffer) -> bool:
+        """Require visible feedback and correct contents and history after each release."""
+        self.frames += 1
+        if self.frames > 420:
+            host.write_text(self.prefix + ".failed.json", dui_debug_snapshot(ui))
+            print("File drag replay stopped at " + str(self.stage) + " · " + app.files.notice + " " + app.files.error)
+            assert False
+        if not self.saved and self.stage == 3 and self.phase == 2:
+            assert len(app.files_drag.sources) == 2 and app.files_drag.destination == "Đích"
+            host.write_text(self.prefix + ".drag.ppm", dui_fb_to_ppm(pixels))
+            self.saved = True
+        step: str = self.steps[self.stage] if self.stage < len(self.steps) else ""
+        if step == "@moved" and len(app.history.entries) == 2 and not app.files.running and not app.files.continuing:
+            assert host.read_text(host.path_join(app.root, "Đích/01 - Danh sách.txt")) == "first"
+            assert host.read_text(host.path_join(app.root, "Đích/02 - Cùng tên.txt")) == "original"
+            assert host.read_text(host.path_join(app.root, "Đích/02 - Cùng tên (2).txt")) == "incoming"
+            assert not host.is_file(host.path_join(app.root, "Nguồn/01 - Danh sách.txt"))
+            assert not host.is_file(host.path_join(app.root, "Nguồn/02 - Cùng tên.txt"))
+            self.stage += 1
+        elif step == "@grid":
+            app.splits[0].pane.mode = 1
+            self.stage += 1
+        elif step == "@copied" and len(app.history.entries) == 3 and not app.files.running:
+            assert app.history.entries[0].verb == "copy"
+            assert host.read_text(host.path_join(app.root, "Nguồn/Nhánh/01 - Danh sách.txt")) == "first"
+            assert host.is_file(host.path_join(app.root, "Đích/01 - Danh sách.txt"))
+            self.stage += 1
+        elif step == "@untouched":
+            assert not app.files.running and len(app.history.entries) == 3
+            assert host.is_file(host.path_join(app.root, "Nguồn/03 - Hủy.txt"))
+            self.stage += 1
+        elif step == "@rejected":
+            assert app.files.notice == "Đích nằm trong mục đang kéo"
+            assert not app.files.running and len(app.history.entries) == 3
+            self.stage += 1
+        elif step == "@columns":
+            app.tabs[0].mode = 2
+            self.stage += 1
+        elif step in ["@grid-wait", "@columns-wait", "@tab-wait", "@pin-wait"]:
+            self.stage += 1
+        elif step == "@column-moved" and len(app.history.entries) == 4 and not app.files.running:
+            assert app.history.entries[0].verb == "move"
+            assert host.read_text(host.path_join(app.root, "Đích/03 - Hủy.txt")) == "cancelled"
+            assert not host.is_file(host.path_join(app.root, "Nguồn/03 - Hủy.txt"))
+            app.add_tab("Đích")
+            app.activate(0)
+            self.stage += 1
+        elif step == "@tab-moved" and len(app.history.entries) == 5 and not app.files.running:
+            assert app.active == 0
+            assert host.read_text(host.path_join(app.root, "Đích/04 - Qua tab.txt")) == "tab"
+            assert not host.is_file(host.path_join(app.root, "Nguồn/04 - Qua tab.txt"))
+            app.pins = ["Đích"]
+            self.stage += 1
+        elif step == "@pin-moved" and len(app.history.entries) == 6 and not app.files.running:
+            assert host.read_text(host.path_join(app.root, "Đích/05 - Qua ghim.txt")) == "pin"
+            assert app.history.entries[0].reversible()
+            self.stage += 1
+        elif step == "@undone" and app.history.entries[0].state == "undone":
+            assert host.read_text(host.path_join(app.root, "Nguồn/05 - Qua ghim.txt")) == "pin"
+            assert not host.is_file(host.path_join(app.root, "Đích/05 - Qua ghim.txt"))
+            self.stage += 1
+        if self.stage < len(self.steps):
+            return False
+        print("DaoMaiUI file drag, split destinations, conflict, Ctrl copy, Escape, column source, tab, pin and guarded undo passed")
+        return True

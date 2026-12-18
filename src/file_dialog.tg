@@ -92,6 +92,7 @@ class FileDialog:
     partial: bool
     batch_started: bool
     clipboard_batch: bool
+    browse_destination: bool
 
     def __init__(self, root: str) -> None:
         self.root = root
@@ -126,8 +127,9 @@ class FileDialog:
         self.partial = False
         self.batch_started = False
         self.clipboard_batch = False
+        self.browse_destination = True
 
-    def open(self, ui: Ui, verb: str, source: str, destination: str) -> None:
+    def open(self, ui: Ui, verb: str, source: str, destination: str, browse: bool = True) -> None:
         """Capture the selected item and read the default destination."""
         if self.running or (source == "" and verb != "mkdir"):
             return
@@ -152,7 +154,8 @@ class FileDialog:
         self.destination = destination
         self.external = False
         self.external_path = ""
-        if verb not in ["rename", "mkdir", "undo", "trash"]:
+        self.browse_destination = browse
+        if browse and verb not in ["rename", "mkdir", "undo", "trash"]:
             self.choose(destination)
         ui.open_modal(MODAL_NAME)
 
@@ -165,11 +168,11 @@ class FileDialog:
         self.name = guard
         self.start(False)
 
-    def open_items(self, ui: Ui, verb: str, items: list[str], destination: str) -> None:
+    def open_items(self, ui: Ui, verb: str, items: list[str], destination: str, browse: bool = True) -> None:
         """Capture the chosen sources before browsing to a destination."""
         if len(items) == 0 or self.running:
             return
-        self.open(ui, verb, items[0], destination)
+        self.open(ui, verb, items[0], destination, browse)
         self.sources = items.copy()
 
     def advance(self) -> None:
@@ -427,8 +430,10 @@ class FileDialog:
                 ui.label("Tên mới")
                 self.name = din_line_edit(ui, "##rename-target", self.name, opts)
                 ui.inspect_label(ui.last.id, "Tên mới")
-            else:
+            elif self.browse_destination:
                 self.draw_destination(ui)
+            else:
+                ui.label_fit("Đích • " + (self.root if self.destination == "" else self.destination), 0)
             if self.error != "":
                 ui.label_wrap(self.error, 0)
             ui.begin_row()
