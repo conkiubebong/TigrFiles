@@ -32,12 +32,14 @@ class GuardScan:
     mount: int
     entries: int
     bytes: int
+    content_only: bool
 
-    def __init__(self, mount: int) -> None:
+    def __init__(self, mount: int, content_only: bool) -> None:
         self.digest = new_sha256()
         self.mount = mount
         self.entries = 0
         self.bytes = 0
+        self.content_only = content_only
 
     def scan(self, path: str, relative: str, depth: int) -> None:
         """Collect one item within the depth, entry count and read budget."""
@@ -48,7 +50,10 @@ class GuardScan:
         if info.inode == 0 or (not info.is_dir() and not info.is_file()):
             raise ValueError("Undo requires stable file identities")
         metadata: str = identity(info)
-        header: list[int] = utf8(bytes_to_hex(utf8(relative)) + "|" + metadata + "\n")
+        signature: str = metadata
+        if self.content_only:
+            signature = str(info.kind) + ":" + (str(info.size) if info.is_file() else "")
+        header: list[int] = utf8(bytes_to_hex(utf8(relative)) + "|" + signature + "\n")
         self.digest.update(header)
         if info.is_dir():
             names: list[str] = []
@@ -75,10 +80,10 @@ class GuardScan:
         if metadata != identity(host.lstat(path)):
             raise ValueError("File changed while reading")
 
-def undo_fingerprint(path: str) -> str:
+def undo_fingerprint(path: str, content_only: bool = False) -> str:
     """Return an undo guard or an empty string for an unsupported or unstable tree."""
     try:
-        scan: GuardScan = GuardScan(mount_key(path))
+        scan: GuardScan = GuardScan(mount_key(path), content_only)
         scan.scan(path, "", 0)
         return scan.digest.hexdigest()
     except Exception:

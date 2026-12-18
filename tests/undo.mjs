@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import {execFile} from "node:child_process";
 import {mkdir, mkdtemp, readFile, readdir, rename, stat, utimes, writeFile} from "node:fs/promises";
+import {tmpdir} from "node:os";
 import {join, resolve} from "node:path";
 import {promisify} from "node:util";
 
@@ -132,6 +133,48 @@ await missing(archive);
 assert.equal(await get("Tệp nguồn.txt"), "ban đầu");
 assert(!(await readdir(at("Kết quả"))).some(name => name.startsWith(".tigr-files-")));
 
+const secondVolume = await mkdtemp(join(process.env.TIGR_TEST_OTHER_VOLUME ?? (linux ? "/dev/shm" : tmpdir()), "tigr-undo-cross-"));
+assert.notEqual((await stat(root)).dev, (await stat(secondVolume)).dev, "Use distinct source and destination volumes");
+await dir("Qua ổ");
+await put("Qua ổ/Đọc lại.txt", "Tệp Unicode di chuyển qua ổ");
+await mkdir(join(secondVolume, "Qua ổ"));
+const cross = await operation("move", "Qua ổ", "absolute:" + secondVolume, "", "keep");
+assert.equal(cross.status, "done", cross.message);
+assert.match(cross.guard, /^[0-9a-f]{64}$/);
+assert.equal(cross.path, join(secondVolume, "Qua ổ (2)"));
+await missing("Qua ổ");
+const crossFile = join(cross.path, "Đọc lại.txt");
+await dir("Qua ổ");
+await put("Qua ổ/Mục mới.txt", "đã có đích");
+failed = await operation("undo", cross.path, "Qua ổ", cross.guard);
+assert.equal(failed.status, "error");
+assert.match(failed.message, /Tên gốc/);
+assert.equal(await get("Qua ổ/Mục mới.txt"), "đã có đích");
+assert.equal(await readFile(crossFile, "utf8"), "Tệp Unicode di chuyển qua ổ");
+await move("Qua ổ", "Giữ mục mới");
+
+const crossAttempts = await Promise.all([
+  operation("undo", cross.path, "Qua ổ", cross.guard),
+  operation("undo", cross.path, "Qua ổ", cross.guard)
+]);
+assert.deepEqual(crossAttempts.map(result => result.status).sort(), ["done", "error"]);
+await assert.rejects(stat(cross.path), {code: "ENOENT"});
+assert.equal(await get("Qua ổ/Đọc lại.txt"), "Tệp Unicode di chuyển qua ổ");
+assert.equal(await get("Giữ mục mới/Mục mới.txt"), "đã có đích");
+assert((await stat(join(secondVolume, "Qua ổ"))).isDirectory());
+
+await put("Đã sửa.txt", "trước khi di chuyển");
+const changed = await operation("move", "Đã sửa.txt", "absolute:" + secondVolume);
+assert.equal(changed.status, "done", changed.message);
+assert.match(changed.guard, /^[0-9a-f]{64}$/);
+await writeFile(changed.path, "sau khi di chuyển");
+failed = await operation("undo", changed.path, "Đã sửa.txt", changed.guard);
+assert.equal(failed.status, "error");
+assert.match(failed.message, /đã thay đổi/);
+assert.equal(await readFile(changed.path, "utf8"), "sau khi di chuyển");
+await missing("Đã sửa.txt");
+assert(!(await readdir(secondVolume)).some(name => name.startsWith(".tigr-files-")));
+
 await put("a.md", "A");
 await put("b.md", "B");
 for (const phase of ["write", "read"]) {
@@ -140,5 +183,5 @@ for (const phase of ["write", "read"]) {
 }
 assert.equal(await get("a.md"), "A");
 assert.equal(await get("b.md"), "B");
-console.log((linux ? "Debian" : "Windows") + ": no-overwrite undo, guarded created outputs, verified directory reversal and native history across launches passed.");
+console.log((linux ? "Debian" : "Windows") + ": no-overwrite undo, guarded outputs, same-volume and cross-volume reversal, and persisted native history passed.");
 console.log("Framebuffer captures: " + root);

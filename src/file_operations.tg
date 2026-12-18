@@ -442,7 +442,7 @@ def snapshot(source: str) -> list[str]:
     snapshot_walk(source, "", mount_key(source), 0, rows, True)
     return rows
 
-def finish_cross(source: str, target: FileResult, original: list[str], before: FileInfo) -> FileResult:
+def finish_cross(source: str, target: FileResult, original: list[str], before: FileInfo, expected: str) -> FileResult:
     """Remove a verified source only after the destination has been published."""
     retire: str = ""
     moved_to_stage: bool = False
@@ -453,7 +453,7 @@ def finish_cross(source: str, target: FileResult, original: list[str], before: F
         held: str = host.path_join(retire, "source")
         rename_unoccupied(source, held)
         moved_to_stage = True
-        if snapshot(held) != original:
+        if snapshot(held) != original or (expected != "" and undo_fingerprint(held) != expected):
             rename_unoccupied(held, source)
             moved_to_stage = False
             warning: str = clean_stage(retire)
@@ -467,7 +467,7 @@ def finish_cross(source: str, target: FileResult, original: list[str], before: F
             clean_stage(retire)
         return FileResult("partial", target.path, "Đã sao chép. Không thể dọn mục nguồn tại " + (retire if moved_to_stage else source))
 
-def staged(source: str, destination: str, name: str, info: FileInfo, keep_both: bool, cross_move: bool, report_transfer: bool, capture_undo: bool = False) -> FileResult:
+def staged(source: str, destination: str, name: str, info: FileInfo, keep_both: bool, cross_move: bool, report_transfer: bool, capture_undo: bool = False, source_guard: str = "") -> FileResult:
     """Prepare data in the destination volume and publish it only when complete."""
     transfer: TransferProgress = TransferProgress(report_transfer)
     original: list[str] = []
@@ -485,11 +485,15 @@ def staged(source: str, destination: str, name: str, info: FileInfo, keep_both: 
             transfer.total = transfer.bytes
             transfer.sample(transfer.bytes, True)
         guard: str = undo_fingerprint(payload) if capture_undo else ""
+        if cross_move and guard != "":
+            content: str = undo_fingerprint(source, True)
+            if content == "" or undo_fingerprint(payload, True) != content:
+                raise ValueError("Nội dung bản sao không còn khớp với mục nguồn.")
         result = publish(payload, destination, name, info.is_dir(), keep_both)
         if result.state == "done":
             result.guard = guard
         if result.state == "done" and cross_move:
-            result = finish_cross(source, result, original, info)
+            result = finish_cross(source, result, original, info, source_guard)
     except FsError as error:
         result = FileResult("error", "", filesystem_error(error))
     except Exception as error:
@@ -505,12 +509,40 @@ def destination_dir(root: str, location: str) -> str:
         return host.real_path(path)
     return resolve(root, location)
 
+def undo_current(root: str, path: str, discard: bool) -> str:
+    """Reopen the exact canonical path recorded by the original move."""
+    if not is_abs(path, host.IS_WINDOWS):
+        return resolve(root, path)
+    if discard or chr(0) in path or not valid_name(host.path_base(path)):
+        raise ValueError("Đường dẫn hoàn tác không hợp lệ.")
+    parent: str = host.real_path(host.path_dir(path))
+    current: str = resolve(parent, host.path_base(path))
+    if not same_path(current, path):
+        raise ValueError("Vị trí hiện tại đã thay đổi. Hoàn tác đã dừng.")
+    return current
+
+def restore_across_volumes(held: str, target: str, expected: str) -> str:
+    """Verify and publish a fresh copy at the original location."""
+    stage: str = host.make_temp_dir(host.path_dir(target), ".tigr-files-undo-")
+    try:
+        payload: str = host.path_join(stage, "payload")
+        content: str = undo_fingerprint(held, True)
+        if content == "":
+            raise ValueError("Không thể kiểm tra nội dung cần khôi phục.")
+        copy_tree(held, payload, 0, mount_key(held), TransferProgress(False))
+        if undo_fingerprint(held) != expected or undo_fingerprint(payload, True) != content:
+            raise ValueError("Nội dung đã thay đổi trong lúc hoàn tác.")
+        rename_unoccupied(payload, target)
+    except Exception as error:
+        warning: str = clean_stage(stage)
+        raise ValueError(str(error) + (" " + warning if warning != "" else ""))
+    return clean_stage(stage)
 
 def perform_undo(root: str, relative: str, original: str, expected: str, discard: bool = False) -> FileResult:
     """Isolate and verify a result before moving it back or discarding it."""
     if relative == "" or (not discard and (original == "" or relative == original)) or not guard_digest(expected):
         raise ValueError("Mục này không có thông tin hoàn tác hợp lệ.")
-    current: str = resolve(root, relative)
+    current: str = undo_current(root, relative, discard)
     name: str = host.path_base(current)
     target: str = ""
     if not discard:
@@ -531,6 +563,8 @@ def perform_undo(root: str, relative: str, original: str, expected: str, discard
     held: str = host.path_join(stage, "item")
     moved: bool = False
     removing: bool = False
+    published: bool = False
+    warning: str = ""
     result: FileResult = FileResult("error")
     try:
         rename_unoccupied(current, held)
@@ -541,12 +575,22 @@ def perform_undo(root: str, relative: str, original: str, expected: str, discard
             removing = True
             host.remove_all(held)
         else:
-            rename_unoccupied(held, target)
+            try:
+                rename_unoccupied(held, target)
+            except FsError as error:
+                if error.kind != KIND_CROSS_DEVICE:
+                    raise error
+                warning = restore_across_volumes(held, target, expected)
+                published = True
+                removing = True
+                host.remove_all(held)
         moved = False
-        result = FileResult("done", target, "Đã hoàn tác • " + name)
+        result = FileResult("done", target, "Đã hoàn tác • " + name + (" • " + warning if warning != "" else ""))
     except Exception as error:
         result = FileResult("error", "", str(error))
-        if removing:
+        if published:
+            result = FileResult("partial", target, "Đã khôi phục mục gốc. Còn dữ liệu tạm tại " + held + " • " + str(error))
+        elif removing:
             result = FileResult("partial", held, "Chưa xóa hết kết quả. Phần còn lại được giữ tại " + held + " • " + str(error))
         elif moved:
             try:
@@ -612,7 +656,7 @@ def perform(root: str, verb: str, relative: str, to_folder: str, new_name: str, 
         if source == target:
             return FileResult("unchanged", source)
         guard: str = ""
-        if capture_undo and nested_path(root, destination) and valid_name(host.path_base(source)):
+        if capture_undo and valid_name(host.path_base(source)):
             guard = undo_fingerprint(source)
         result: FileResult = publish(source, destination, name, info.is_dir(), keep_both)
         if result.state != "cross":
@@ -621,7 +665,7 @@ def perform(root: str, verb: str, relative: str, to_folder: str, new_name: str, 
             return result
         if verb == "rename":
             raise ValueError("Không thể đổi tên qua hai ổ đĩa.")
-        return staged(source, destination, name, info, keep_both, True, report_transfer)
+        return staged(source, destination, name, info, keep_both, True, report_transfer, guard != "", guard)
     if not keep_both and held_name(target):
         return FileResult("conflict", target)
     return staged(source, destination, name, info, keep_both, False, report_transfer, capture_undo and nested_path(root, destination))

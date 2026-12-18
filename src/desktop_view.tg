@@ -1160,6 +1160,8 @@ class DesktopView:
         else:
             summary: str = str(len(self.files.archive_items)) + " mục đã chọn" if len(self.files.archive_items) > 1 else old
             target: str = new
+            if self.files.verb == "move" and target == "" and self.files.result_guard != "" and is_abs(self.files.result_path, host.IS_WINDOWS):
+                target = self.files.result_path
             if self.files.verb in ["copy", "mkdir", "compress", "extract"] and self.files.result_guard != "" and nested_path(self.root, self.files.result_path):
                 prefix: str = self.root if self.root.endswith(host.SEP) else self.root + host.SEP
                 target = self.files.result_path[len(prefix):].replace(host.SEP, "/")
@@ -1167,9 +1169,9 @@ class DesktopView:
         if not saved:
             self.files.notice += " · Không thể lưu lịch sử"
         updated_clipboard: list[str] = []
-        recycled: bool = self.files.verb in ["trash", "undo-output"] and self.files.result_state == "done"
+        removed: bool = self.files.result_state == "done" and (self.files.verb in ["trash", "undo-output"] or (self.files.verb == "move" and new == ""))
         for path in self.clipboard_paths:
-            if recycled and (same_path(path, old) or (path.lower().startswith(old.lower() + "/") if host.IS_WINDOWS else path.startswith(old + "/"))):
+            if removed and (same_path(path, old) or (path.lower().startswith(old.lower() + "/") if host.IS_WINDOWS else path.startswith(old + "/"))):
                 continue
             if not (self.clipboard_running and self.clipboard_mode == "move" and self.files.moved and path == old):
                 updated_clipboard.append(rebase_path(path, old, new) if new != "" else path)
@@ -1184,7 +1186,7 @@ class DesktopView:
                 self.clipboard.publish(pending, True, True)
                 self.clipboard_offer = pending
         self.files.moved = False
-        if recycled:
+        if removed:
             for pane in self.tabs:
                 pane.recover_location(old)
             for id in self.splits:
