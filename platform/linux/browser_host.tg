@@ -3,6 +3,10 @@ from tigrfs_linux import _cstr, _from_c
 from rand.rand_os_linux import os_random_bytes
 from tigr_http._bytes import decode_all, utf8_valid
 
+def hidden_entry(path: str, name: str) -> bool:
+    """Recognize dot-prefixed entries on Debian."""
+    return name.startswith(".")
+
 def module_path() -> str:
     """Resolve the running executable on Linux."""
     return real_path("/proc/self/exe")

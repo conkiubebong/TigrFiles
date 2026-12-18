@@ -65,12 +65,14 @@ class BrowserEntry:
     kind: str
     size: int
     modified: int
+    hidden: bool
 
-    def __init__(self, name: str, kind: str, size: int, modified: int) -> None:
+    def __init__(self, name: str, kind: str, size: int, modified: int, hidden: bool = False) -> None:
         self.name = name
         self.kind = kind
         self.size = size
         self.modified = modified
+        self.hidden = hidden or name.startswith(".")
 
 class BrowserListing:
     """One bounded folder level, shared by the desktop and Web interfaces."""
@@ -94,10 +96,10 @@ def describe_entry(path: str, name: str) -> BrowserEntry:
     """Read display metadata for one existing regular file or folder."""
     info = host.lstat(path)
     if info.is_dir():
-        return BrowserEntry(name, "folder", 0, info.mtime_sec)
+        return BrowserEntry(name, "folder", 0, info.mtime_sec, host.hidden_entry(path, name))
     if info.is_file():
         kind: str = "zip" if name.lower().endswith(".zip") else "file"
-        return BrowserEntry(name, kind, info.size, info.mtime_sec)
+        return BrowserEntry(name, kind, info.size, info.mtime_sec, host.hidden_entry(path, name))
     raise ValueError("Links and special files cannot be opened")
 
 def list_entries(path: str) -> BrowserListing:
@@ -116,7 +118,7 @@ def list_entries(path: str) -> BrowserListing:
             except Exception:
                 pass
         else:
-            result.entries.append(BrowserEntry(item.name, "special", 0, 0))
+            result.entries.append(BrowserEntry(item.name, "special", 0, 0, host.hidden_entry(host.path_join(path, item.name), item.name)))
     return result
 
 

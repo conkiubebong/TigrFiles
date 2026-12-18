@@ -7,7 +7,7 @@ from browser_calendar import calendar_parts
 SORT_LABELS: list[str] = ["Tên", "Dung lượng", "Ngày sửa", "Loại"]
 GROUP_LABELS: list[str] = ["Không nhóm", "Theo ngày sửa", "Theo loại"]
 DATE_GROUPS: list[str] = ["Ngày tương lai", "Hôm nay", "Hôm qua", "7 ngày qua", "30 ngày qua", "Cũ hơn", "Không rõ ngày"]
-DENSITY_LABELS: list[str] = ["Hàng tiêu chuẩn", "Hàng gọn", "Hàng thoáng"]
+DENSITY_LABELS: list[str] = ["Hàng tiêu chuẩn", "Hàng gọn", "Hàng thoáng", "Hàng rất gọn", "Hàng rất lớn"]
 GRID_SIZE_LABELS: list[str] = ["Biểu tượng vừa", "Biểu tượng nhỏ", "Biểu tượng lớn"]
 TYPE_GROUPS: list[str] = ["Thư mục", "Tệp nén", "Tệp", "Mục đặc biệt"]
 

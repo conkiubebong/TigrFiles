@@ -6,20 +6,46 @@ from tigrfs_linux import _open, _errno, _err_code, __close, __read, __write, fch
 from transfer_progress import TransferProgress
 
 COPY_BUFFER = 1048576
+KERNEL_BLOCK = 16777216
 RETRY = 4
 
-def copy_with_progress(source: str, target: str, mode: int, progress: TransferProgress) -> None:
+@extern("C", dll="libc.so.6")
+def copy_file_range(source: i32, source_offset: int, target: i32, target_offset: int, length: u64, flags: u32) -> i64:
+    pass
+
+def copy_kernel(source_fd: int, target_fd: int, source: str, progress: TransferProgress) -> bool:
+    """Copy within the kernel until EOF or a filesystem-specific fallback."""
+    moved: int = 0
+    while True:
+        count: int = int(copy_file_range(i32(source_fd), 0, i32(target_fd), 0, u64(KERNEL_BLOCK), u32(0)))
+        if count > 0:
+            moved += count
+            progress.sample(progress.bytes + count)
+        elif count == 0:
+            return moved > 0
+        else:
+            code: int = _errno()
+            if code in [1, 18, 22, 38, 95]:
+                return False
+            if code != RETRY:
+                raise _err_code("copy_file_range", source, code)
+    return False
+
+def copy_with_progress(source: str, target: str, mode: int, bytes: int, progress: TransferProgress) -> None:
     """Preserve permission bits and count only data written to the stage."""
-    block: int = mem.alloc(COPY_BUFFER)
-    if block == 0:
-        raise ValueError(tr("Không đủ bộ nhớ để sao chép tệp."))
+    block: int = 0
     source_fd: int = -1
     target_fd: int = -1
     try:
         # Use O_NOFOLLOW and O_NONBLOCK for the source and O_EXCL for the stage.
         source_fd = _open(source, 131072 | 2048, 0, "open")
         target_fd = _open(target, 1 | 64 | 128, mode, "open")
-        while True:
+        finished: bool = progress.fast and bytes > 0 and copy_kernel(source_fd, target_fd, source, progress)
+        if not finished:
+            block = mem.alloc(COPY_BUFFER)
+            if block == 0:
+                raise ValueError(tr("Không đủ bộ nhớ để sao chép tệp."))
+        while not finished:
             size: int = __read(i32(source_fd), block, COPY_BUFFER)
             if size < 0:
                 code: int = _errno()
@@ -50,4 +76,5 @@ def copy_with_progress(source: str, target: str, mode: int, progress: TransferPr
             __close(i32(source_fd))
         if target_fd >= 0:
             __close(i32(target_fd))
-        mem.free(block)
+        if block != 0:
+            mem.free(block)

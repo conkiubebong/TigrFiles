@@ -149,6 +149,8 @@ class DesktopPane:
     detail_valid: bool
     detail_query: str
     detail_day: int
+    show_hidden: bool
+    revealed_path: str
 
     def __init__(self, root: str, location: str) -> None:
         self.root = root
@@ -185,6 +187,7 @@ class DesktopPane:
         self.detail_valid = False
         self.detail_query = ""
         self.detail_day = -1
+        self.show_hidden = False
         self.load_version = 0
         self.branch_sequence = 0
         self.refresh()
@@ -203,6 +206,7 @@ class DesktopPane:
         self.rows_truncated = False
         self.load_version += 1
         self.pending_reveal = ""
+        self.revealed_path = ""
         self.branch_queue = []
         self.grid_rows = []
         self.grid_valid = False
@@ -232,11 +236,22 @@ class DesktopPane:
             query: str = self.filter.lower()
             self.grid_rows = []
             for row in self.rows:
-                if row.depth == 0 and (query == "" or query in row.entry.name.lower()):
+                if row.depth == 0 and (self.show_hidden or not row.entry.hidden) and (query == "" or query in row.entry.name.lower()):
                     self.grid_rows.append(row)
             self.grid_valid = True
             self.grid_query = self.filter
         return self.grid_rows
+
+    def apply_visibility(self, show_hidden: bool) -> None:
+        """Drop derived views whose row positions change when visibility changes."""
+        if show_hidden != self.show_hidden:
+            self.show_hidden = show_hidden
+            self.revealed_path = ""
+            self.clear_selection()
+            self.detail_valid = False
+            self.grid_valid = False
+            self.columns = DvwColumns()
+            self.column_cache = {}
 
     def append_rows(self, listing: BrowserListing, path: str, member: str, depth: int, inside_zip: bool, output: list[DesktopRow]) -> None:
         """Append one sorted level without moving descendants to other parents."""
@@ -300,9 +315,16 @@ class DesktopPane:
             empty: list[int] = []
             buckets.append(empty)
         group: int = 0
+        hidden_depth: int = -1
         self.detail_count = 0
         for index in range(len(self.rows)):
             row: DesktopRow = self.rows[index]
+            if hidden_depth >= 0 and row.depth <= hidden_depth:
+                hidden_depth = -1
+            if not self.show_hidden and (row.entry.hidden or hidden_depth >= 0) and (row.path != self.revealed_path or row.member != ""):
+                if hidden_depth < 0:
+                    hidden_depth = row.depth
+                continue
             if row.depth == 0:
                 if self.group == 1:
                     group = date_group(row.entry.modified, today)
@@ -518,6 +540,7 @@ class DesktopPane:
             self.grid_valid = False
             self.column_cache = {}
         self.mode = 0
+        self.revealed_path = path
         self.filter = ""
         self.detail_valid = False
         slots: list[int] = self.details(today)
@@ -584,10 +607,9 @@ class DesktopPane:
 
     def filter_column(self, level: ColumnRows) -> None:
         """Keep expandable rows visible so filtered views can still descend."""
-        if self.filter != "":
-            keep: list[DesktopRow] = []
-            query: str = self.filter.lower()
-            for row in level.rows:
-                if row.expandable() or query in row.entry.name.lower():
-                    keep.append(row)
-            level.rows = keep
+        keep: list[DesktopRow] = []
+        query: str = self.filter.lower()
+        for row in level.rows:
+            if (self.show_hidden or not row.entry.hidden) and (row.expandable() or query in row.entry.name.lower()):
+                keep.append(row)
+        level.rows = keep

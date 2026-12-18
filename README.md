@@ -71,7 +71,11 @@ Mục **Phím tắt** chọn **Ctrl+Space**, **Ctrl+K** hoặc **Tắt** cho Tì
 
 ## Cách hiển thị theo thư mục
 
-Trong menu **Sắp xếp**, chọn mật độ hàng tiêu chuẩn (32), gọn (28) hoặc thoáng (40) khi xem Danh sách hay Cột. Trong Danh sách, bấm vào biểu tượng, tên, thông tin hoặc khoảng trống của hàng để chọn mục. Nút mũi tên mở cây thư mục tại chỗ. Trong chế độ Lưới, cùng menu có ba cỡ biểu tượng và ảnh thu nhỏ. Tigr Files lưu các thiết lập theo thư mục, áp dụng khi mở thư mục đó ở tab hoặc khung khác và khôi phục sau khi khởi động lại.
+Trong menu **Sắp xếp**, chọn một trong năm cỡ hàng Danh sách và Cột với chiều cao 24, 28, 30, 40 hoặc 48 px. Chữ và biểu tượng đổi cỡ theo hàng. Giữ **Ctrl** và cuộn trong khung tệp để đổi cỡ hàng hoặc chọn một trong ba cỡ Lưới. Tigr Files lưu cỡ theo thư mục. Nút mũi tên vẫn mở cây thư mục tại chỗ.
+
+Menu này cũng có **Hiện mục ẩn** và **Tính kích thước thư mục**. Danh sách và Lưới tính kích thước logic của thư mục hiển thị trong tiến trình nền, dùng lại kết quả trong 30 giây. Nút làm mới và các thao tác thay đổi tệp trong Tigr xóa cache. Phép tính bỏ qua liên kết và điểm gắn ổ bên trong thư mục, giới hạn 25.000 mục mỗi phép đo.
+
+Trong hộp thoại **Sao chép** hoặc **Di chuyển**, chọn **Tiêu chuẩn** để tính tổng dung lượng trước, hoặc **Ưu tiên tốc độ** để bắt đầu sao chép cây ngay và dùng đường sao chép của hệ điều hành khi phù hợp. Di chuyển qua ổ vẫn kiểm tra nguồn trước khi xóa. Chế độ này được giữ cho các tác vụ kế tiếp trong cửa sổ đang mở.
 
 ## Sắp xếp và nhóm
 
@@ -190,7 +194,7 @@ Bộ phát sử dụng libmpv nạp khi cần. Trên Debian 13, cài gói `libmp
 
 ```powershell
 pwsh -File ./build.ps1
-Get-Content out/dist/SHA256SUMS-0.51.0
+Get-Content out/dist/SHA256SUMS-0.52.0
 ```
 
 Nếu checkout module nằm ở vị trí khác, truyền `-ModuleRoot` và `-HttpRepo`. Script kiểm SHA-256 của nguồn libwebp trước khi biên dịch bộ giải mã CPU đi kèm. Hai gói portable chứa bộ giải mã, tài sản giao diện, font DejaVu và thông báo giấy phép. Mỗi gói ghi phiên bản compiler, commit, target và thời điểm build trong `build.json`.

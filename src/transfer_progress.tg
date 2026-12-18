@@ -7,12 +7,14 @@ class TransferProgress:
     """Throttle reports independently of how long the copy runs."""
 
     enabled: bool
+    fast: bool
     total: int
     bytes: int
     last_report: int
 
-    def __init__(self, enabled: bool) -> None:
+    def __init__(self, enabled: bool, fast: bool = False) -> None:
         self.enabled = enabled
+        self.fast = fast
         self.total = 0
         self.bytes = 0
         self.last_report = -1000

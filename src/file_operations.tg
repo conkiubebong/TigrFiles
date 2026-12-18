@@ -110,7 +110,7 @@ def copy_tree(source: str, target: str, depth: int, mount: int, transfer: Transf
     info: FileInfo = host.lstat(source)
     if info.is_file():
         if transfer.enabled:
-            copy_with_progress(source, target, info.mode, transfer)
+            copy_with_progress(source, target, info.mode, info.size, transfer)
         else:
             host.copy_file(source, target)
         return
@@ -468,15 +468,17 @@ def finish_cross(source: str, target: FileResult, original: list[str], before: F
             clean_stage(retire)
         return FileResult("partial", target.path, tr("Đã sao chép. Không thể dọn mục nguồn tại ") + (retire if moved_to_stage else source))
 
-def staged(source: str, destination: str, name: str, info: FileInfo, keep_both: bool, cross_move: bool, report_transfer: bool, capture_undo: bool = False, source_guard: str = "") -> FileResult:
+def staged(source: str, destination: str, name: str, info: FileInfo, keep_both: bool, cross_move: bool, report_transfer: bool, capture_undo: bool = False, source_guard: str = "", fast: bool = False) -> FileResult:
     """Prepare data in the destination volume and publish it only when complete."""
-    transfer: TransferProgress = TransferProgress(report_transfer)
+    transfer: TransferProgress = TransferProgress(report_transfer, fast)
     original: list[str] = []
     mount: int = mount_key(source)
-    if cross_move or report_transfer:
+    if cross_move or (report_transfer and info.is_dir() and not fast):
         transfer.total = snapshot_walk(source, "", mount, 0, original, cross_move)
-        if report_transfer:
-            transfer.sample(0, True)
+    elif report_transfer:
+        transfer.total = info.size if info.is_file() else -1
+    if report_transfer:
+        transfer.sample(0, True)
     stage: str = host.make_temp_dir(destination, ".tigr-files-write-")
     payload: str = host.path_join(stage, "payload")
     result: FileResult = FileResult("error")
@@ -606,7 +608,7 @@ def perform_undo(root: str, relative: str, original: str, expected: str, discard
             pass
     return result
 
-def perform(root: str, verb: str, relative: str, to_folder: str, new_name: str, keep_both: bool, capture_undo: bool = False, report_transfer: bool = False) -> FileResult:
+def perform(root: str, verb: str, relative: str, to_folder: str, new_name: str, keep_both: bool, capture_undo: bool = False, report_transfer: bool = False, fast: bool = False) -> FileResult:
     """Apply one desktop operation within the chosen root without overwriting."""
     if capture_undo and (verb == "undo" or (verb == "undo-output" and to_folder == "")):
         if not guard_digest(new_name):
@@ -670,7 +672,7 @@ def perform(root: str, verb: str, relative: str, to_folder: str, new_name: str, 
             return result
         if verb == "rename":
             raise ValueError(tr("Không thể đổi tên qua hai ổ đĩa."))
-        return staged(source, destination, name, info, keep_both, True, report_transfer, guard != "", guard)
+        return staged(source, destination, name, info, keep_both, True, report_transfer, guard != "", guard, fast)
     if not keep_both and held_name(target):
         return FileResult("conflict", target)
-    return staged(source, destination, name, info, keep_both, False, report_transfer, capture_undo and nested_path(root, destination))
+    return staged(source, destination, name, info, keep_both, False, report_transfer, capture_undo and nested_path(root, destination), fast=fast)

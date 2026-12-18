@@ -68,7 +68,7 @@ def main() -> None:
     if len(args) >= 5 and args[0] == "--search-index-query":
         query_search_index([host.real_path(args[1])] + args[5:], host.real_path(args[2]), args[3], args[4])
         return
-    if len(args) == 5 and args[0] == "--folder-worker" and args[3] in ["listing", "shortcuts", "archive"]:
+    if len(args) == 5 and args[0] == "--folder-worker" and args[3] in ["listing", "shortcuts", "archive", "size"]:
         run_folder_worker(args[1], args[2], args[3], args[4])
         return
     if len(args) in [5, 6, 7] and args[0] == "--preview-worker":

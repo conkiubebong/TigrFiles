@@ -32,8 +32,9 @@ from desktop_text_editor import EDIT_TEXT, TextEditor
 from text_revision import editable_name
 from workspace_settings import LAUNCHER_KEYS, SETTINGS, VIEW_LABELS, WorkspaceSettings, global_chord_from_event, global_chord_from_text, global_chord_label, global_key_name, GLOBAL_MODIFIERS
 import browser_host as host
-from browser_core import BrowserListing, decode_path, resolve
+from browser_core import BrowserEntry, BrowserListing, decode_path, resolve
 from folder_worker import FolderJob, SHORTCUT_LIMIT
+from folder_sizes import FolderSizes, SIZE_PENDING
 from file_operations import nested_path, same_path
 from tigrfs.path import is_abs
 
@@ -53,7 +54,11 @@ NIGHT = 0xFF202332
 LOCATIONS = "Vị trí trên máy"
 LAUNCHER = "Tìm nhanh"
 LAUNCHER_SEARCH = -2
-DETAIL_ROW_HEIGHTS = [32, 28, 40]
+DETAIL_ROW_HEIGHTS = [30, 28, 40, 24, 48]
+DETAIL_TEXT_SIZES = [14, 13, 16, 12, 18]
+DETAIL_ICON_SIZES = [19, 18, 22, 16, 26]
+DETAIL_ZOOM_ORDER = [3, 1, 0, 2, 4]
+GRID_ZOOM_ORDER = [1, 0, 2]
 
 def tone(ui: Ui, color: int) -> int:
     """Translate the workspace's drawing roles to the selected palette."""
@@ -269,8 +274,8 @@ class DesktopView:
     recent: list[str]
     seen_primary: str
     seen_secondary: str
-    shortcuts: list[str]
-    short_names: list[str]
+    shortcuts: list[BrowserEntry]
+    folder_sizes: FolderSizes
     font: int
     title_font: int
     small: int
@@ -279,6 +284,8 @@ class DesktopView:
     preview_lines: list[str]
     preview_layout_text: str
     preview_layout_width: int
+    detail_fonts: list[int]
+    detail_meta_fonts: list[int]
     folder_primary: FolderJob
     folder_secondary: FolderJob
     folder_shortcuts: FolderJob
@@ -363,7 +370,7 @@ class DesktopView:
         self.seen_primary = ""
         self.seen_secondary = ""
         self.shortcuts = []
-        self.short_names = []
+        self.folder_sizes = FolderSizes()
         self.folder_primary = FolderJob()
         self.folder_secondary = FolderJob()
         self.folder_shortcuts = FolderJob()
@@ -378,6 +385,11 @@ class DesktopView:
         self.font = dui_font_handle(font_id, 15) if font_id >= 0 else 16
         self.title_font = dui_font_handle(font_id, 25) if font_id >= 0 else 25
         self.small = dui_font_handle(font_id, 13) if font_id >= 0 else 13
+        self.detail_fonts = []
+        self.detail_meta_fonts = []
+        for size in DETAIL_TEXT_SIZES:
+            self.detail_fonts.append(dui_font_handle(font_id, size) if font_id >= 0 else size)
+            self.detail_meta_fonts.append(dui_font_handle(font_id, size - 1) if font_id >= 0 else size - 1)
 
     def remember_location(self, path: str) -> None:
         """Move a visited folder to the front of the recent locations list."""
@@ -407,6 +419,8 @@ class DesktopView:
                     self.settings.restore_global_chord(fields)
                 elif fields[0] == "preferences":
                     self.settings.restore(fields)
+                elif fields[0] == "file-view":
+                    self.settings.restore_file_view(fields)
                 elif fields[0] in ["pin", "recent"] and len(fields) == 2:
                     path: str = decode_path(fields[1])
                     places: list[str] = self.pins if fields[0] == "pin" else self.recent
@@ -461,7 +475,7 @@ class DesktopView:
     def session_state(self) -> str:
         """Capture layout and navigable paths without storing search terms."""
         flags: str = ("s" if self.sidebar_open else "") + ("p" if self.show_preview else "") + ("d" if self.night else "")
-        rows: list[str] = ["layout|" + str(self.active) + "|" + str(self.side_width) + "|" + str(self.preview_width) + "|" + flags, self.settings.record(), self.settings.global_record()]
+        rows: list[str] = ["layout|" + str(self.active) + "|" + str(self.side_width) + "|" + str(self.preview_width) + "|" + flags, self.settings.record(), self.settings.global_record(), self.settings.file_view_record()]
         for tab in self.tabs:
             line: str = "tab|" + str(tab.mode) + "|" + encode_path(tab.location)
             if tab.tab_id in self.splits:
@@ -885,6 +899,7 @@ class DesktopView:
             pane.enter(parent_path(pane.location))
         if action(ui, "reload", "↻", 120, 70, 33, 33, self.font):
             self.media.clear()
+            self.folder_sizes.clear()
             if pane.mode == 3:
                 self.search.invalidate()
             pane.refresh()
@@ -1042,6 +1057,8 @@ class DesktopView:
             self.settings.density = ui.combo(tr("Mật độ hàng"), self.settings.density, tr_options(DENSITY_LABELS))
             ui.set_next_width(190)
             self.settings.grid_size = ui.combo(tr("Cỡ biểu tượng"), self.settings.grid_size, tr_options(GRID_SIZE_LABELS))
+            self.settings.show_hidden = ui.checkbox(tr("Hiện mục ẩn"), self.settings.show_hidden)
+            self.settings.folder_sizes = ui.checkbox(tr("Tính kích thước thư mục"), self.settings.folder_sizes)
             ui.separator()
             ui.label(tr("Khi mở tab mới"))
             ui.set_next_width(190)
@@ -1299,14 +1316,18 @@ class DesktopView:
             y += 31
         label(ui, 20, y + 16, width - 32, tr("THƯ MỤC"), self.small, MUTED)
         y += 41
-        for j in range(len(self.shortcuts)):
-            if y + 30 > height:
+        count: int = 0
+        for item in self.shortcuts:
+            if y + 30 > height or count >= SHORTCUT_LIMIT:
                 break
-            self.files_drag.target(self.shortcuts[j], 3, 12, y, width - 24, 29)
-            if action(ui, "shortcut-" + str(j), self.short_names[j], 12, y, width - 24, 29, self.small, pane.location == self.shortcuts[j]):
+            if item.hidden and not self.settings.show_hidden:
+                continue
+            self.files_drag.target(item.name, 3, 12, y, width - 24, 29)
+            if action(ui, "###shortcut-" + item.name, item.name, 12, y, width - 24, 29, self.small, pane.location == item.name):
                 if pane.mode == 3:
                     pane.mode = 0
-                pane.enter(self.shortcuts[j])
+                pane.enter(item.name)
+            count += 1
             y += 31
 
     def poll_files(self, wait_ms: int = 0) -> None:
@@ -1320,13 +1341,13 @@ class DesktopView:
             return
         self.file_dirty = False
         self.media.clear()
+        self.folder_sizes.clear()
         self.search.invalidate()
         for pane in self.tabs:
             pane.refresh()
         for id in self.splits:
             self.splits[id].pane.refresh()
         self.shortcuts = []
-        self.short_names = []
         self.shortcuts_ready = False
         self.folder_shortcuts.cancel()
 
@@ -1393,10 +1414,20 @@ class DesktopView:
     def set_shortcuts(self, listing: BrowserListing) -> None:
         """Use one completed root listing for the sidebar's directory links."""
         self.shortcuts_ready = True
+        visible: int = 0
+        hidden: int = 0
         for item in listing.entries:
-            if item.kind == "folder" and len(self.shortcuts) < SHORTCUT_LIMIT:
-                self.shortcuts.append(item.name)
-                self.short_names.append(item.name)
+            if item.kind != "folder":
+                continue
+            if item.hidden:
+                if hidden >= SHORTCUT_LIMIT:
+                    continue
+                hidden += 1
+            else:
+                visible += 1
+            self.shortcuts.append(item)
+            if visible == SHORTCUT_LIMIT:
+                break
 
     def poll_folder(self, pane: DesktopPane, job: FolderJob) -> None:
         """Resolve only the current visible request and any pending reveal."""
@@ -1422,6 +1453,7 @@ class DesktopView:
         self.folder_shortcuts.close()
         self.branch_primary.close()
         self.branch_secondary.close()
+        self.folder_sizes.job.close()
 
     def poll_inline(self, pane: DesktopPane, job: FolderJob) -> None:
         """Advance the first visible pane's queued inline expansion."""
@@ -1608,7 +1640,13 @@ class DesktopView:
             order = self.orders[pane.location]
         if pane.mode != 3:
             self.draw_order_menu(ui, pane, order, x, width)
+            if ui.pointer_x >= x and ui.pointer_x < x + width and ui.pointer_y >= 195 and ui.pointer_y < height - 34 and ui.wheel_y != 0 and ui.popup_id == 0 and len(ui.modals) == 0:
+                ticks: int = self.wheel_ticks(ui, True)
+                if ticks != 0:
+                    ui.take_wheel_y()
+                    self.zoom_folder(pane, order, ticks)
             pane.apply_order(order)
+            pane.apply_visibility(self.settings.show_hidden)
         self.poll_folder(pane, self.folder_secondary if secondary else self.folder_primary)
         branch_job: FolderJob = self.branch_secondary if secondary else self.branch_primary
         if pane.rows_loaded and pane.mode == 0:
@@ -1670,6 +1708,11 @@ class DesktopView:
                     pane.mode = 0
                     changed = True
             ui.menu_separator()
+            if ui.menu_item(tr("Hiện mục ẩn") + (" ✓" if self.settings.show_hidden else "")):
+                self.settings.show_hidden = not self.settings.show_hidden
+            if ui.menu_item(tr("Tính kích thước thư mục") + (" ✓" if self.settings.folder_sizes else "")):
+                self.settings.folder_sizes = not self.settings.folder_sizes
+            ui.menu_separator()
             if pane.mode == 1:
                 if ui.menu_item(tr("Theo cài đặt chung") + (" ✓" if order.grid_size < 0 else "")):
                     order.grid_size = -1
@@ -1687,12 +1730,35 @@ class DesktopView:
                         order.density = density
                         changed = True
             ui.end_popup()
-        if changed and pane.location not in self.orders:
-            if len(self.orders) >= 128:
-                for oldest in self.orders:
-                    del self.orders[oldest]
-                    break
-            self.orders[pane.location] = order
+        if changed:
+            self.save_folder_order(pane.location, order)
+
+    def save_folder_order(self, location: str, order: FolderOrder) -> None:
+        """Retain a folder's customization in the bounded session store."""
+        if location not in self.orders and len(self.orders) >= 128:
+            for oldest in self.orders:
+                del self.orders[oldest]
+                break
+        self.orders[location] = order
+
+    def zoom_folder(self, pane: DesktopPane, order: FolderOrder, wheel: int) -> None:
+        """Step through increasing display sizes for the pane under the pointer."""
+        grid: bool = pane.mode == 1
+        sizes: list[int] = GRID_ZOOM_ORDER if grid else DETAIL_ZOOM_ORDER
+        active: int = order.grid_size if order.grid_size >= 0 else self.settings.grid_size
+        if not grid:
+            active = order.density if order.density >= 0 else self.settings.density
+        step: int = 1 if wheel > 0 else -1
+        for index in range(len(sizes)):
+            if sizes[index] == active:
+                choice: int = sizes[max(0, min(len(sizes) - 1, index + step))]
+                if choice != active:
+                    if grid:
+                        order.grid_size = choice
+                    else:
+                        order.density = choice
+                    self.save_folder_order(pane.location, order)
+                return
 
     def today(self) -> int:
         """Refresh the system's local day without recomputing it every frame."""
@@ -1712,6 +1778,9 @@ class DesktopView:
         if show_date:
             label(ui, x + width - 204, 204, 96, tr("Ngày sửa"), self.small, MUTED)
         row_h: int = DETAIL_ROW_HEIGHTS[density]
+        row_font: int = self.detail_fonts[density]
+        meta_font: int = self.detail_meta_fonts[density]
+        meta_top: int = (row_h - dui_text_height(meta_font)) // 2
         offset: int = (row_h - 37) // 2
         day: int = self.today() if pane.group == 1 else -1
         visible: list[int] = pane.details(day)
@@ -1735,7 +1804,7 @@ class DesktopView:
                 captions: list[str] = DATE_GROUPS if pane.group == 1 else TYPE_GROUPS
                 title: str = tr(captions[-number - 1])
                 rect(ui, x + 12, y + 3, width - 24, row_h - 7, 7, BG)
-                label(ui, x + 24, y + 10 + offset, width - 48, title, self.small, MUTED)
+                label(ui, x + 24, y + meta_top, width - 48, title, meta_font, MUTED)
                 y += row_h
                 i += 1
                 continue
@@ -1749,7 +1818,7 @@ class DesktopView:
                 rect(ui, x + 21 + level * 17, y, 1, row_h, 0, LINE)
             if row.depth > 0:
                 rect(ui, left - 8, y + 18 + offset, 9, 1, 0, LINE)
-            side: int = 18 if density == 1 else 20
+            side: int = DETAIL_ICON_SIZES[density]
             text_x: int = left + 48
             name_w: int = x + width - text_x - (193 if show_date else 84 if width > 275 else 16)
             key: int = ui.make_id("###entry-" + row.path + chr(0) + row.member)
@@ -1785,13 +1854,15 @@ class DesktopView:
                 pane.toggle(number)
                 break
             file_icon(ui, left + 26, y + (row_h - side) // 2, row.entry.kind, side)
-            label(ui, text_x + 8, y + (row_h - dui_text_height(self.font)) // 2, name_w - 13, row.entry.name, self.font, INK)
+            label(ui, text_x + 8, y + (row_h - dui_text_height(row_font)) // 2, name_w - 13, row.entry.name, row_font, INK)
             if show_date:
                 if row.modified_label == "":
                     row.modified_label = modified_text(row.entry.modified)
-                label(ui, x + width - 204, y + 11 + offset, 96, row.modified_label, self.small, MUTED)
-            if width > 275 and row.entry.kind not in ["folder", "zip-folder", "special"]:
-                label(ui, x + width - 95, y + 11 + offset, 75, size_text(row.entry.size), self.small, MUTED)
+                label(ui, x + width - 204, y + meta_top, 96, row.modified_label, meta_font, MUTED)
+            if width > 275 and row.entry.kind not in ["zip-folder", "special"]:
+                size_label: str = self.folder_size_text(row) if row.entry.kind == "folder" else size_text(row.entry.size)
+                if size_label != "":
+                    label(ui, x + width - 95, y + meta_top, 75, size_label, meta_font, MUTED)
             if not selected:
                 rect(ui, x + 16, y + row_h - 1, width - 32, 1, 0, SOFT_LINE)
             y += row_h
@@ -1800,6 +1871,15 @@ class DesktopView:
             label(ui, x + 21, body_top + 14, width - 43, tr("Không có mục để hiển thị."), self.font, MUTED)
         ui.pop_clip()
         return pane.detail_count
+
+    def folder_size_text(self, row: DesktopRow) -> str:
+        """Format the size of a local folder that the visible view requested."""
+        if not self.settings.folder_sizes:
+            return ""
+        size: int = self.folder_sizes.lookup(row.path, row.entry.modified)
+        if size >= 0:
+            return size_text(size)
+        return "…" if size == SIZE_PENDING else "—"
 
     def draw_modes(self, ui: Ui, pane: DesktopPane, right: int, width: int) -> None:
         """A segmented view switch that collapses to a menu in narrow panes."""
@@ -1869,7 +1949,9 @@ class DesktopView:
                 rect(ui, bx + 12, by + 13, icon_side + 17, icon_side + 15, 9, BG)
                 file_icon(ui, bx + 20, by + 21, row.entry.kind, icon_side)
             label(ui, bx + 12, by + tile_h - 41, tile_w - 33, row.entry.name, self.small, INK)
-            caption: str = tr("Thư mục") if row.entry.kind == "folder" else size_text(row.entry.size)
+            caption: str = self.folder_size_text(row) if row.entry.kind == "folder" else size_text(row.entry.size)
+            if caption == "":
+                caption = tr("Thư mục")
             label(ui, bx + 12, by + tile_h - 22, tile_w - 33, caption, self.small, MUTED)
             if ui.last.double_clicked and row.entry.kind == "folder" and not ui.mod_ctrl() and not ui.mod_shift():
                 pane.enter(row.path)
@@ -1921,6 +2003,7 @@ class DesktopView:
         ui.push_clip(x + 12, top, width - 24, area_h)
         ui.begin_at(x + 12, top, width - 24)
         row_h: int = DETAIL_ROW_HEIGHTS[density]
+        row_font: int = self.detail_fonts[density]
         dvw_columns_begin(ui, cv, "duyệt-cột", 0, max(1, area_h * 1000 // max(1, ui.scale_permille)), col_w * 1000 // max(1, ui.scale_permille), row_h, "")
         cv.n_levels = self.visible_columns(pane, cv)
         cv.scroll_x = max(0, cv.n_levels * cv.col_w - cv.w)
@@ -1961,7 +2044,7 @@ class DesktopView:
                     outlined(ui, cv.cell_x + 3, cv.cell_y + 1, cv.cell_w - 6, cv.cell_h - 2, 7, ACTIVE if active_path or selected else BG, 0xFFE1DBF9 if active_path or selected else SOFT_LINE)
                 if selected or (active_path and cv.focused and lv == cv.focus_level):
                     rect(ui, cv.cell_x + 4, cv.cell_y + 7, 2, cv.cell_h - 14, 1, ACCENT)
-                side: int = 18 if density == 1 else 20
+                side: int = DETAIL_ICON_SIZES[density]
                 file_icon(ui, cv.cell_x + 10, cv.cell_y + (cv.cell_h - side) // 2, row.entry.kind, side)
                 tail: int = 12
                 if row.expandable():
@@ -1971,7 +2054,8 @@ class DesktopView:
                     color: int = tone(ui, ACCENT if active_path else MUTED)
                     ui.paint_line(chevron_x - 512, chevron_y - 896, chevron_x + 384, chevron_y, 336, 1, color)
                     ui.paint_line(chevron_x + 384, chevron_y, chevron_x - 512, chevron_y + 896, 336, 1, color)
-                label(ui, cv.cell_x + 37, cv.cell_y + (cv.cell_h - dui_text_height(self.font)) // 2, cv.cell_w - 37 - tail, row.entry.name, self.font, INK)
+                text_left: int = max(37, 20 + side)
+                label(ui, cv.cell_x + text_left, cv.cell_y + (cv.cell_h - dui_text_height(row_font)) // 2, cv.cell_w - text_left - tail, row.entry.name, row_font, INK)
             if lv < len(cv.path) and cv.path[lv] < len(column.rows):
                 entry: DesktopRow = column.rows[cv.path[lv]]
                 path = entry.path
@@ -2518,7 +2602,7 @@ class DesktopView:
             self.set_page_zoom(pane, pane.preview_zoom + 1)
         rect(ui, x + 24, top + 64, width - 48, 1, 0, LINE)
 
-    def page_wheel(self, ui: Ui, control: bool) -> int:
+    def wheel_ticks(self, ui: Ui, control: bool) -> int:
         """Normalize the raw upward wheel direction before applying zoom or pan."""
         ticks: int = 0
         for i in range(0, len(ui.events), DUI_EV_STRIDE):
@@ -2557,7 +2641,7 @@ class DesktopView:
             elif ui.last.hovered:
                 ui.set_cursor(DUI_CURSOR_GRAB)
             if ui.last.hovered and ui.wheel_y != 0:
-                ticks: int = self.page_wheel(ui, False)
+                ticks: int = self.wheel_ticks(ui, False)
                 ui.take_wheel_y()
                 amount: int = ticks * 56 // 120 if host.IS_WINDOWS else ticks * 56
                 if ui.mod_shift():
@@ -2618,7 +2702,7 @@ class DesktopView:
                 self.draw_page_toolbar(ui, pane, x, top, width, self.media.page_count, page_format)
                 top += 69
                 if ui.wheel_y != 0 and ui.pointer_x >= x + 23 and ui.pointer_x < x + width - 23 and ui.pointer_y >= top and ui.pointer_y < height - 24:
-                    zoom_wheel: int = self.page_wheel(ui, True)
+                    zoom_wheel: int = self.wheel_ticks(ui, True)
                     if zoom_wheel != 0:
                         ui.take_wheel_y()
                         self.set_page_zoom(pane, pane.preview_zoom + (1 if zoom_wheel > 0 else -1))
@@ -2690,6 +2774,7 @@ class DesktopView:
     def draw(self, ui: Ui) -> None:
         """Render one desktop frame for either native back end."""
         self.media.begin()
+        self.folder_sizes.begin()
         self.search.poll()
         self.launcher_apps.poll()
         self.shell.poll()
@@ -2748,6 +2833,7 @@ class DesktopView:
             shortcuts_key = "root-shortcuts"
         if self.folder_shortcuts.poll(shortcuts_key, self.root, "", "shortcuts"):
             self.set_shortcuts(self.folder_shortcuts.listing)
+        self.folder_sizes.finish(self.root)
         if pane.mode != 3 and pane.location != self.seen_primary:
             self.seen_primary = pane.location
             self.remember_location(pane.location)

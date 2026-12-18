@@ -20,15 +20,23 @@ def transfer_sample(total: i64, transferred: i64, stream_size: i64, stream_trans
         _transfer.sample(_base + int(stream_transferred))
     return u32(0)
 
-def copy_with_progress(source: str, target: str, mode: int, progress: TransferProgress) -> None:
+def copy_with_progress(source: str, target: str, mode: int, bytes: int, progress: TransferProgress) -> None:
     """Use the system copy operation for attributes and alternate streams."""
     global _transfer, _base
     _base = progress.bytes
     _transfer = progress
     try:
-        ok: i32 = CopyFileExW(_w(source), _w(target), callback_address(transfer_sample), 0, 0, u32(1))
+        flags: int = 4097 if progress.fast and bytes >= 134217728 else 1
+        ok: i32 = CopyFileExW(_w(source), _w(target), callback_address(transfer_sample), 0, 0, u32(flags))
         if ok == i32(0):
-            raise _err("copy", source + " -> " + target, last_error())
+            code: int = last_error()
+            if flags == 1 or code not in [1, 50, 87] or progress.bytes != _base:
+                raise _err("copy", source + " -> " + target, code)
+            if host.is_file(target):
+                host.remove_file(target)
+            ok = CopyFileExW(_w(source), _w(target), callback_address(transfer_sample), 0, 0, u32(1))
+            if ok == i32(0):
+                raise _err("copy", source + " -> " + target, last_error())
         progress.sample(_base + host.lstat(target).size)
     finally:
         _transfer = TransferProgress(False)

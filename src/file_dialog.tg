@@ -101,6 +101,7 @@ class FileDialog:
     archive_total: int
     transfer_bytes: int
     transfer_total: int
+    transfer_mode: int
     archive_control: str
     archive_cancel: int
 
@@ -144,6 +145,7 @@ class FileDialog:
         self.archive_total = -1
         self.transfer_bytes = 0
         self.transfer_total = -1
+        self.transfer_mode = 0
         self.archive_control = ""
         self.archive_cancel = 0
 
@@ -297,6 +299,8 @@ class FileDialog:
             else:
                 entry: str = "--file-op-transfer" if self.verb in ["copy", "move"] else "--file-op-framed"
                 cmd.args = [entry, self.root, self.verb, self.source, to, name, policy]
+                if entry == "--file-op-transfer":
+                    cmd.args.append("fast" if self.transfer_mode == 1 else "standard")
             self.transfer_bytes = 0
             self.transfer_total = -1
             if self.verb in ["compress", "extract"]:
@@ -518,7 +522,7 @@ class FileDialog:
                     ui.progress(self.archive_bytes, self.archive_total)
             elif self.verb == "extract":
                 ui.label(tr("Đang kiểm tra nội dung ZIP…"))
-            elif self.transfer_total >= 0 and self.verb in ["copy", "move"]:
+            elif (self.transfer_total >= 0 or self.transfer_bytes > 0) and self.verb in ["copy", "move"]:
                 if self.transfer_bytes <= self.transfer_total:
                     ui.label(tr("Đã sao chép ") + str(self.transfer_bytes) + " / " + str(self.transfer_total) + " byte")
                     if self.transfer_total > 0:
@@ -603,6 +607,8 @@ class FileDialog:
                 self.draw_destination(ui)
             else:
                 ui.label_fit(tr("Đích • ") + (self.root if self.destination == "" else self.destination), 0)
+            if self.verb in ["copy", "move"]:
+                self.transfer_mode = ui.combo(tr("Chế độ truyền tệp"), self.transfer_mode, [tr("Tiêu chuẩn"), tr("Ưu tiên tốc độ")])
             if self.error != "":
                 ui.label_wrap(self.error, 0)
             ui.begin_row()

@@ -44,7 +44,8 @@ def execute_file_operation(args: list[str]) -> None:
             result = create_archive(host.real_path(args[1]), sources, args[2], args[3], args[4] == "keep", True, control, True)
         elif args[0] == "--zip-extract" and len(args) == 6:
             result = extract_archive(host.real_path(args[1]), args[2], args[3], args[4] == "keep", True, archive_control(args[5]), True)
-        elif len(args) == 7 and not archive:
+        elif (len(args) == 7 or (transfer and len(args) == 8 and args[7] in ["standard", "fast"])) and not archive:
+            fast: bool = transfer and len(args) == 8 and args[7] == "fast"
             root: str = host.real_path(args[1])
             if recycle:
                 if args[3] == "":
@@ -58,9 +59,9 @@ def execute_file_operation(args: list[str]) -> None:
                 source_root: str = host.real_path(host.path_dir(args[3]))
                 source_name: str = host.path_base(args[3])
                 destination: str = resolve(root, args[4])
-                result = perform(source_root, args[2], source_name, "absolute:" + destination, "", args[6] == "keep", False, transfer)
+                result = perform(source_root, args[2], source_name, "absolute:" + destination, "", args[6] == "keep", False, transfer, fast)
             else:
-                result = perform(root, args[2], args[3], args[4], args[5], args[6] == "keep", framed, transfer)
+                result = perform(root, args[2], args[3], args[4], args[5], args[6] == "keep", framed, transfer, fast)
     except ArchiveCancelled as error:
         result = FileResult("cancelled", "", str(error))
     except FsError as error:

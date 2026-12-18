@@ -1,0 +1,76 @@
+"""Cache requested directory sizes and measure only folders on screen."""
+
+import browser_host as host
+from folder_worker import FolderJob
+
+SIZE_RECHECK_MS = 30000
+SIZE_CACHE_LIMIT = 128
+SIZE_PENDING = -2
+SIZE_UNAVAILABLE = -1
+
+class FolderSize:
+    """A size and the source directory metadata observed when it was read."""
+
+    bytes: int
+    modified: int
+    expires: int
+
+    def __init__(self, bytes: int, modified: int, expires: int) -> None:
+        self.bytes = bytes
+        self.modified = modified
+        self.expires = expires
+
+class FolderSizes:
+    """Publish one visible request at a time and reuse recently read sizes."""
+
+    job: FolderJob
+    cache: dict[str, FolderSize]
+    candidate: str
+    modified: int
+    now: int
+
+    def __init__(self) -> None:
+        self.job = FolderJob()
+        self.cache = {}
+        self.candidate = ""
+        self.modified = 0
+        self.now = 0
+
+    def clear(self) -> None:
+        """Discard observations after changes or explicit refresh."""
+        self.cache = {}
+        self.job.cancel()
+
+    def begin(self) -> None:
+        """Collect fresh visible requests during this frame."""
+        self.now = host.monotonic_millis()
+        self.candidate = ""
+
+    def lookup(self, path: str, modified: int) -> int:
+        """Return a cached size and request a measurement when needed."""
+        result: int = SIZE_PENDING
+        if path in self.cache:
+            item: FolderSize = self.cache[path]
+            if item.modified == modified:
+                result = item.bytes
+                if self.now < item.expires:
+                    return result
+        if self.candidate == "":
+            self.candidate = path
+            self.modified = modified
+        return result
+
+    def finish(self, root: str) -> None:
+        """Retain only a complete result for the currently requested folder."""
+        key: str = ""
+        if self.candidate != "":
+            key = self.candidate + chr(0) + str(self.modified)
+        if self.job.poll(key, root, self.candidate, "size"):
+            result: int = SIZE_UNAVAILABLE
+            if not self.job.failed and len(self.job.listing.entries) == 1:
+                result = self.job.listing.entries[0].size
+            if self.candidate not in self.cache and len(self.cache) >= SIZE_CACHE_LIMIT:
+                for oldest in self.cache:
+                    del self.cache[oldest]
+                    break
+            self.cache[self.candidate] = FolderSize(result, self.modified, self.now + SIZE_RECHECK_MS)
