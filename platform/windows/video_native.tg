@@ -11,5 +11,9 @@ def tigr_video_control(player: int, action: i32) -> None:
     pass
 
 @extern("C", dll="tigr_video.dll")
+def tigr_video_seek(player: int, seconds: i32) -> None:
+    pass
+
+@extern("C", dll="tigr_video.dll")
 def tigr_video_poll(player: int, pixels: int, capacity: i32, state: int) -> i32:
     pass

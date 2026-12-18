@@ -144,9 +144,11 @@ Bản này hỗ trợ hoàn tác di chuyển và đổi tên trong cùng ổ đ�
 
 Chế độ Lưới và kết quả tìm kiếm hiện ảnh thu nhỏ PNG, JPEG, WebP, GIF và TIFF ở các mục đang hiển thị. Khung **Xem trước** hỗ trợ JPEG baseline và progressive, tự xoay JPEG và WebP theo EXIF, dùng khung đầu của GIF/WebP động và trang đầu của TIFF. Việc đọc văn bản, ảnh và thành viên ZIP chạy ở một tiến trình riêng. Đổi mục hoặc đóng khung xem trước sẽ hủy lượt tải đang chờ, và giao diện chỉ nhận kết quả khớp với mục đang chọn.
 
-### Xem video
+### Xem video và nghe âm thanh
 
-Chọn một video cục bộ rồi nhấn **Phát** trong khung **Xem trước**. Có thể tạm dừng, lùi hoặc tới 10 giây, và tắt hoặc bật tiếng. Chuyển mục hoặc đóng khung xem trước sẽ dừng video. Hỗ trợ các định dạng MP4, M4V, MOV, MKV, WebM, AVI, TS, M2TS, OGV, OGG và FLV tùy codec bên trong. DaoMaiUI vẽ khung hình có kích thước tối đa 320 × 180 bằng CPU.
+Chọn một tệp cục bộ rồi nhấn **Phát** trong khung **Xem trước**. Có thể tạm dừng, lùi hoặc tới 10 giây, và tắt hoặc bật tiếng. Bấm một vị trí trên thanh thời gian để tua đến đó, hoặc chọn thanh rồi dùng phím mũi tên để tua từng 5 giây. Chuyển mục hoặc đóng khung xem trước sẽ dừng phát.
+
+Hỗ trợ video MP4, M4V, MOV, MKV, WebM, AVI, TS, M2TS, OGV, OGG và FLV tùy codec bên trong. DaoMaiUI vẽ khung hình có kích thước tối đa 320 × 180 bằng CPU. Các tệp âm thanh WAV, MP3, FLAC, AAC, M4A, MKA, WebA, OGA và Opus dùng cùng bộ điều khiển.
 
 Bộ phát sử dụng libmpv nạp khi cần. Trên Debian 13, cài gói `libmpv2`. Trên Windows x64, đặt `libmpv-2.dll` từ bản libmpv LGPL x86-64 cùng thư mục với `tigr-files.exe`. [Gói Debian](https://packages.debian.org/trixie/amd64/libmpv2) · [Bản phát hành libmpv Windows](https://github.com/mpv-player/mpv/releases/tag/v0.42.0)
 
@@ -164,14 +166,14 @@ Bộ phát sử dụng libmpv nạp khi cần. Trên Debian 13, cài gói `libmp
 
 ```powershell
 pwsh -File ./build.ps1
-Get-Content out/dist/SHA256SUMS-0.30.0
+Get-Content out/dist/SHA256SUMS-0.31.0
 ```
 
 Nếu checkout module nằm ở vị trí khác, truyền `-ModuleRoot` và `-HttpRepo`. Script kiểm SHA-256 của nguồn libwebp trước khi biên dịch bộ giải mã CPU đi kèm. Hai gói portable chứa bộ giải mã, tài sản giao diện, font DejaVu và thông báo giấy phép. Mỗi gói ghi phiên bản compiler, commit, target và thời điểm build trong `build.json`.
 
 Để kiểm ZIP và thao tác tệp, trỏ `TIGR_NATIVE_BIN` vào `tigr-files.exe` trên Windows hoặc `tigr-files` trên Debian rồi chạy `node tests/archive.mjs`, `node tests/archive_control.mjs` và `node tests/operations.mjs` tại thư mục dự án. Debian cần `xvfb` và `xauth` để replay giao diện từ terminal. Khi kiểm một ổ ext4 đã gắn, đặt `TIGR_TEST_VOLUME` bằng đường dẫn vào ổ để `tests/operations.mjs` tạo thư mục thử ở đó.
 
-`node tests/video.mjs` dùng một video tổng hợp để kiểm khung hình, tạm dừng, tua, tắt tiếng và dừng khi chuyển mục. Bài kiểm cần libmpv tại vị trí nêu ở phần xem video.
+`node tests/video.mjs` dùng video và âm thanh tổng hợp để kiểm khung hình, tạm dừng, tua tới một thời điểm, tắt tiếng, nhận lỗi giải mã và dừng khi chuyển mục. Bài kiểm cần libmpv tại vị trí nêu ở phần xem video.
 
 `tests/fixture.ps1` tạo dữ liệu mẫu. `tests/smoke.mjs` kiểm API trên Windows và Debian, và có thể dùng Playwright để kiểm dải tab, mở nhánh và bố cục hẹp của bản Web. `tests/operations.mjs` kiểm lỗi trùng tên, hai tác vụ đồng thời, ZIP lỗi và di chuyển qua phân vùng. "tests/media.mjs" kiểm gói ảnh trong pipe, thumbnail Lưới và tìm kiếm, lỗi giải mã và việc đổi ảnh đang chọn. Cửa sổ DaoMaiUI native có chế độ `--smoke OUTPUT_PREFIX` cho fixture, lưu ảnh framebuffer và JSON cây widget. `--smoke-ops OUTPUT_PREFIX` thao tác qua các nút thật của cửa sổ và kiểm tra kết quả trên ổ đĩa. Chạy chế độ này trên bản sao fixture riêng.
 

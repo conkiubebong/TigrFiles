@@ -2140,8 +2140,31 @@ class DesktopView:
         draw_h: int = max(1, ih * scale // 1024)
         ui.paint_image(image, (x + (width - draw_w) // 2) * 256, (y + (height - draw_h) // 2) * 256, draw_w * 256, draw_h * 256, 4 * 256, 0xFFFFFFFF, 1)
 
+    def draw_playback_timeline(self, ui: Ui, video: WorkspaceVideo, x: int, y: int, width: int) -> None:
+        """Expose playback time and seek with a click or the arrow keys."""
+        id: int = ui.make_id("media-timeline")
+        ui.interact(id, x, y, width, 22, DUI_SENSE_CLICK | DUI_SENSE_HOVER | DUI_SENSE_FOCUS, "slider")
+        ui.inspect_label(id, "Vị trí phát")
+        ui.inspect_int(id, "position_seconds", video.position)
+        ui.inspect_int(id, "duration_seconds", video.duration)
+        ui.inspect_int(id, "paused", 1 if video.paused else 0)
+        ui.inspect_int(id, "muted", 1 if video.muted else 0)
+        if ui.last.clicked and ui.last.hovered:
+            offset: int = min(width - 1, max(0, ui.pointer_x - x))
+            video.seek(offset * video.duration // max(1, width - 1))
+        if ui.last.focused:
+            step: int = ui.key_count(DUI_KEY_RIGHT) - ui.key_count(DUI_KEY_LEFT)
+            if step != 0:
+                video.seek(video.position + step * 5)
+        progress: int = min(width, width * video.position // video.duration)
+        if ui.last.focused:
+            outlined(ui, x, y, width, 22, 5, SURFACE, ACCENT)
+        rect(ui, x, y + 9, width, 4, 2, LINE)
+        rect(ui, x, y + 9, progress, 4, 2, ACCENT)
+        rect(ui, min(x + width - 8, max(x, x + progress - 4)), y + 7, 8, 8, 4, ACCENT)
+
     def draw_video(self, ui: Ui, pane: DesktopPane, format: int, x: int, width: int, height: int) -> None:
-        """Keep playback controls and the video surface inside the preview card."""
+        """Keep audio and video playback inside the preview card."""
         video: WorkspaceVideo = self.media.video
         video.watch(pane.preview_key())
         video.poll()
@@ -2160,14 +2183,16 @@ class DesktopView:
                 video.control(2)
             if action(ui, "video-forward", "+10", x + 63, 271, 34, 27, self.small, False, video.duration > 0, "Tới 10 giây"):
                 video.control(3)
-        if video.image > 0:
+        if video.duration > 0:
             time: str = video_time(video.position) + " / " + video_time(video.duration)
             label(ui, x + 103, 274, width - 127, time, self.small, MUTED)
-            self.paint_media(ui, video.image, x + 23, 306, width - 46, max(1, height - 330))
+            self.draw_playback_timeline(ui, video, x + 24, 300, width - 48)
+        if video.image > 0:
+            self.paint_media(ui, video.image, x + 23, 328, width - 46, max(1, height - 352))
         elif video.error != "":
             label(ui, x + 24, 272, width - 48, video.error, self.small, MUTED)
-        elif active:
-            label(ui, x + 24, 309, width - 48, "Đang tải video…", self.small, MUTED)
+        elif active and video.state == 0:
+            label(ui, x + 24, 309, width - 48, "Đang tải…", self.small, MUTED)
 
     def set_pdf_zoom(self, pane: DesktopPane, zoom: int) -> None:
         """Zoom around the current viewport center, preserving the inspected area."""
@@ -2273,7 +2298,7 @@ class DesktopView:
             rect(ui, x + 30, 194, 29, 28, 8, ACTIVE)
             file_icon(ui, x + 34, 197, "file")
             label(ui, x + 31, 234, width - 61, "Chọn một tệp", self.font, INK)
-            label(ui, x + 31, 262, width - 61, "Văn bản, ảnh, video, PDF và ZIP", self.small, MUTED)
+            label(ui, x + 31, 262, width - 61, "Văn bản, ảnh, âm thanh, video, PDF và ZIP", self.small, MUTED)
             return
         label(ui, x + 18, 181, width - 38, pane.preview_name, self.font, INK)
         label(ui, x + 19, 203, width - 39, pane.preview_path, self.small, MUTED)

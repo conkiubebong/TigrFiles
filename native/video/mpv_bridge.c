@@ -32,7 +32,11 @@ typedef void *Library;
 enum { WIDTH = 320, HEIGHT = 180, STRIDE = WIDTH * 4 };
 enum { PAUSE = 1, MUTE, POSITION, DURATION, EOF_REACHED };
 static const char video_uri[] = "tigrlocal://video";
-static const char *const formats[] = {"mov", "matroska", "avi", "mpegts", "ogg", "flv"};
+enum { FIRST_AUDIO_FORMAT = 6 };
+static const char *const formats[] = {
+    "mov", "matroska", "avi", "mpegts", "ogg", "flv",
+    "wav", "mp3", "flac", "aac", "mov", "matroska", "ogg"
+};
 
 typedef struct {
     Library library;
@@ -148,17 +152,21 @@ EXPORT Video *tigr_video_open(const char *path, int format, int mute) {
         {"ytdl", "no"}, {"terminal", "no"}, {"osc", "no"}, {"vo", "libmpv"},
         {"hwdec", "no"}, {"sub-auto", "no"}, {"audio-file-auto", "no"},
         {"demuxer", "lavf"}, {"demuxer-lavf-format", formats[format]},
+        {"audio-fallback-to-null", "yes"},
         {"keep-open", "yes"}, {"mute", mute ? "yes" : "no"},
     };
     for (size_t i = 0; i < sizeof(options) / sizeof(options[0]); i++) {
         if (video->mpv_set_option_string(video->handle, options[i][0], options[i][1]) < 0) goto failed;
     }
+    if (format >= FIRST_AUDIO_FORMAT && video->mpv_set_option_string(video->handle, "vid", "no") < 0)
+        goto failed;
     if (video->mpv_initialize(video->handle) < 0 ||
         video->mpv_stream_cb_add_ro(video->handle, "tigrlocal", video, open_stream) < 0) goto failed;
     mpv_render_param setup[] = {
         {MPV_RENDER_PARAM_API_TYPE, (void *)MPV_RENDER_API_TYPE_SW}, {0, NULL}
     };
-    if (video->mpv_render_context_create(&video->render, video->handle, setup) < 0) goto failed;
+    if (format < FIRST_AUDIO_FORMAT &&
+        video->mpv_render_context_create(&video->render, video->handle, setup) < 0) goto failed;
     video->mpv_observe_property(video->handle, PAUSE, "pause", MPV_FORMAT_FLAG);
     video->mpv_observe_property(video->handle, MUTE, "mute", MPV_FORMAT_FLAG);
     video->mpv_observe_property(video->handle, POSITION, "time-pos", MPV_FORMAT_DOUBLE);
@@ -190,12 +198,20 @@ EXPORT void tigr_video_control(Video *video, int operation) {
         video->mpv_command_async(video->handle, 0, commands[operation]);
 }
 
+EXPORT void tigr_video_seek(Video *video, int seconds) {
+    if (!video || seconds < 0 || seconds > video->duration) return;
+    char time[16];
+    snprintf(time, sizeof(time), "%d", seconds);
+    const char *seek[] = {"seek", time, "absolute+exact", NULL};
+    video->mpv_command_async(video->handle, 0, seek);
+}
+
 static int seconds(double value) {
     return value > 2147483647 ? 2147483647 : value >= 0 ? (int)value : 0;
 }
 
 EXPORT int tigr_video_poll(Video *video, void *pixels, int capacity, int *status) {
-    if (!video || !pixels || capacity < STRIDE * HEIGHT || !status) return 0;
+    if (!video || !status || (video->render && (!pixels || capacity < STRIDE * HEIGHT))) return 0;
     for (int i = 0; i < 64; i++) {
         mpv_event *event = video->mpv_wait_event(video->handle, 0);
         if (!event || event->event_id == MPV_EVENT_NONE) break;
@@ -224,7 +240,7 @@ EXPORT int tigr_video_poll(Video *video, void *pixels, int capacity, int *status
     status[2] = video->muted;
     status[3] = video->position;
     status[4] = video->duration;
-    if (!(video->mpv_render_context_update(video->render) & MPV_RENDER_UPDATE_FRAME)) return 0;
+    if (!video->render || !(video->mpv_render_context_update(video->render) & MPV_RENDER_UPDATE_FRAME)) return 0;
     int size[] = {WIDTH, HEIGHT};
     size_t stride = STRIDE;
     int block = 0;

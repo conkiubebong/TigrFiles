@@ -1,18 +1,19 @@
-"""Play a locally selected video in the CPU-rendered preview pane."""
+"""Play locally selected video and audio in the preview pane."""
 
 import browser_host as host
 import mem
 from browser_core import resolve
 from daomaiui.render.images import UiImages
 from tigr_http._bytes import utf8
-from video_native import tigr_video_close, tigr_video_control, tigr_video_open, tigr_video_poll
+from video_native import tigr_video_close, tigr_video_control, tigr_video_open, tigr_video_poll, tigr_video_seek
 
 VIDEO_WIDTH = 320
 VIDEO_HEIGHT = 180
 VIDEO_CAPACITY = VIDEO_WIDTH * VIDEO_HEIGHT * 4
+FIRST_AUDIO_FORMAT = 6
 
 def video_format(path: str) -> int:
-    """Choose a native demuxer for a physical video file."""
+    """Choose an allowlisted native demuxer for a local media file."""
     suffix: str = host.path_ext(path).lower()
     if suffix in [".mp4", ".m4v", ".mov"]:
         return 0
@@ -26,6 +27,20 @@ def video_format(path: str) -> int:
         return 4
     if suffix == ".flv":
         return 5
+    if suffix == ".wav":
+        return 6
+    if suffix == ".mp3":
+        return 7
+    if suffix == ".flac":
+        return 8
+    if suffix == ".aac":
+        return 9
+    if suffix == ".m4a":
+        return 10
+    if suffix in [".mka", ".weba"]:
+        return 11
+    if suffix in [".oga", ".opus"]:
+        return 12
     return -1
 
 def video_time(seconds: int) -> str:
@@ -41,6 +56,7 @@ class WorkspaceVideo:
     handle: int
     allocation: int
     frame: int
+    frame_capacity: int
     image: int
     key: str
     wanted: bool
@@ -57,6 +73,7 @@ class WorkspaceVideo:
         self.handle = 0
         self.allocation = 0
         self.frame = 0
+        self.frame_capacity = 0
         self.image = 0
         self.key = ""
         self.wanted = False
@@ -81,11 +98,11 @@ class WorkspaceVideo:
         try:
             actual: str = resolve(root, file)
             if not host.is_file(actual):
-                raise ValueError("Video không còn truy cập được.")
+                raise ValueError("Tệp không còn truy cập được.")
             data: list[int] = utf8(actual)
             path: int = mem.alloc(len(data) + 1)
             if path == 0:
-                raise ValueError("Không đủ bộ nhớ để mở video.")
+                raise ValueError("Không đủ bộ nhớ để mở tệp.")
             try:
                 for i in range(len(data)):
                     mem.write_u8(path + i, data[i])
@@ -94,11 +111,12 @@ class WorkspaceVideo:
             finally:
                 mem.free(path)
             if self.handle == 0:
-                raise ValueError("Không mở được bộ phát video. Kiểm tra libmpv.")
-            self.allocation = mem.alloc(VIDEO_CAPACITY + 63 + 20)
+                raise ValueError("Không mở được bộ phát. Kiểm tra libmpv.")
+            self.frame_capacity = VIDEO_CAPACITY if format < FIRST_AUDIO_FORMAT else 0
+            self.allocation = mem.alloc(self.frame_capacity + 63 + 20)
             if self.allocation == 0:
                 self.close()
-                raise ValueError("Không đủ bộ nhớ để vẽ video.")
+                raise ValueError("Không đủ bộ nhớ để phát tệp.")
             self.frame = (self.allocation + 63) & ~63
         except Exception as error:
             self.error = str(error)
@@ -111,8 +129,8 @@ class WorkspaceVideo:
         if now < self.next_poll:
             return
         self.next_poll = now + 32
-        status: int = self.frame + VIDEO_CAPACITY
-        changed: i32 = tigr_video_poll(self.handle, self.frame, i32(VIDEO_CAPACITY), status)
+        status: int = self.frame + self.frame_capacity
+        changed: i32 = tigr_video_poll(self.handle, self.frame, i32(self.frame_capacity), status)
         self.state = mem.read_i32(status)
         self.paused = mem.read_i32(status + 4) != 0
         self.muted = mem.read_i32(status + 8) != 0
@@ -120,7 +138,7 @@ class WorkspaceVideo:
         self.duration = mem.read_i32(status + 16)
         if self.state < 0:
             self.close()
-            self.error = "Không giải mã được video."
+            self.error = "Không giải mã được tệp."
             return
         if changed == i32(1):
             pixels: list[int] = []
@@ -135,6 +153,11 @@ class WorkspaceVideo:
         """Send a playback command to the decoder."""
         if self.handle != 0:
             tigr_video_control(self.handle, i32(action))
+
+    def seek(self, seconds: int) -> None:
+        """Seek to an absolute time while preserving play or pause."""
+        if self.handle != 0 and self.duration > 0:
+            tigr_video_seek(self.handle, i32(max(0, min(self.duration, seconds))))
 
     def finish(self) -> None:
         """Stop playback when the frame no longer asks for this preview."""
@@ -151,6 +174,8 @@ class WorkspaceVideo:
         if self.allocation != 0:
             mem.free(self.allocation)
             self.allocation = 0
+        self.frame = 0
+        self.frame_capacity = 0
         if self.image != 0:
             self.images.free(self.image)
             self.image = 0

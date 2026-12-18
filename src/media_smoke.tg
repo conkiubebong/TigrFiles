@@ -81,7 +81,9 @@ class MediaSmoke:
         self.steps = [
             "Video thử.mp4", "Phát", "@video-red", "Tạm dừng", "@video-paused",
             "Tới 10 giây", "@video-green", "Tắt tiếng", "@video-muted",
-            "đọc.txt", "@video-closed"
+            "Âm thanh thử.wav", "@video-closed", "Phát", "@audio-playing", "Tạm dừng", "@audio-paused",
+            "Vị trí phát", "@audio-middle", "đọc.txt", "@video-closed",
+            "Lỗi.wav", "Phát", "@audio-error"
         ]
 
     def verify_video(self, app: DesktopView, action: str, painted: int) -> bool:
@@ -89,6 +91,14 @@ class MediaSmoke:
         video = app.media.video
         if action == "@video-closed":
             return video.handle == 0 and video.image == 0
+        if action == "@audio-playing":
+            return video.state == 1 and video.duration == 24 and video.position >= 1 and video.image == 0 and video.frame_capacity == 0
+        if action == "@audio-paused":
+            return video.paused
+        if action == "@audio-middle":
+            return video.paused and video.position >= 11 and video.position <= 12
+        if action == "@audio-error":
+            return video.handle == 0 and video.error == "Không giải mã được tệp."
         if action == "@video-paused":
             return video.paused
         if action == "@video-muted":
@@ -122,7 +132,7 @@ class MediaSmoke:
             if ui.draw.cmds[i] == DUI_CMD_IMAGE:
                 painted += 1
         ready: bool = False
-        if self.moving and action.startswith("@video-"):
+        if self.moving and (action.startswith("@video-") or action.startswith("@audio-")):
             ready = self.verify_video(app, action, painted)
         elif self.pdf and action.startswith("@pdf-"):
             if action == "@pdf-error":
@@ -167,7 +177,7 @@ class MediaSmoke:
         if self.stage < len(self.steps):
             return False
         if self.moving:
-            print("DaoMaiUI video frames, pause, seek, mute and selection cleanup passed")
+            print("DaoMaiUI video frames and audio playback, pause, seek, mute and selection cleanup passed")
         elif self.pdf:
             print("DaoMaiUI PDF pages, zoom, pan, fit and selection reset passed")
         else:
