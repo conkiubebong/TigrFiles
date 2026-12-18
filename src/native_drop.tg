@@ -1,10 +1,10 @@
-"""Decode incoming filesystem drops while keeping native buffers bounded."""
+"""Exchange bounded filesystem drag payloads with the native window."""
 
 import mem
 import browser_host as host
-from clipboard_data import CLIP_BYTES, CLIP_ITEMS, packet_bytes, uri_path
-from native_window import UiWindow, drop_handle, tigr_drop_start, tigr_drop_stop, tigr_drop_take
-from tigr_http._bytes import decode_all, utf8_valid
+from clipboard_data import CLIP_BYTES, CLIP_ITEMS, file_uri, native_packet, packet_bytes, uri_path
+from native_window import UiWindow, drop_handle, tigr_drag_send, tigr_drop_start, tigr_drop_stop, tigr_drop_take
+from tigr_http._bytes import decode_all, utf8, utf8_valid
 
 class NativeDrop:
     """Receive one completed OLE or Xdnd copy offer on the UI thread."""
@@ -35,6 +35,23 @@ class NativeDrop:
         if self.buffer != 0:
             mem.free(self.buffer)
             self.buffer = 0
+
+    def send(self, paths: list[str]) -> bool:
+        """Offer a physical file list without touching the system clipboard."""
+        if self.handle == u64(0) or len(paths) == 0 or len(paths) > CLIP_ITEMS:
+            return False
+        wire: list[int] = []
+        for path in paths:
+            wire += utf8(path) + [0] if host.IS_WINDOWS else utf8(file_uri(path) + "\r\n")
+            if len(wire) > CLIP_BYTES - 8:
+                return False
+        packet: list[int] = native_packet(wire)
+        if packet[0] == 0:
+            return False
+        try:
+            return tigr_drag_send(self.handle, packet[0], i32(packet[1])) != i32(0)
+        finally:
+            mem.free(packet[0])
 
     def poll(self) -> bool:
         """Take only complete file lists, preserving UTF-8 and literal newlines."""

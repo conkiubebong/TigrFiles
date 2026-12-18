@@ -45,6 +45,10 @@ def tigr_drop_stop(handle: u64) -> None:
 def tigr_drop_take(handle: u64, packet: int, capacity: i32, point: int) -> i32:
     pass
 
+@extern("C", dll="libdaomaiui_x11.so")
+def tigr_drag_send(handle: u64, packet: int, length: i32) -> i32:
+    pass
+
 def drop_handle(window: UiWindow) -> u64:
     """Return the X11 shim window handle."""
     return u64(window.handle)

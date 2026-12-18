@@ -5,6 +5,7 @@ int tigr_x11_drop_event(Display *, XEvent *);
 int tigr_x11_drop_start(Display *, Window);
 void tigr_x11_drop_stop(Display *, Window);
 int tigr_x11_drop_take(Display *, Window, char *, int, int32_t *);
+int tigr_x11_drag_send(Display *, Window, const char *, int);
 #include "daomaiui_x11.c"
 #include <X11/keysym.h>
 #include "hotkey_chord.h"
@@ -159,4 +160,9 @@ void tigr_drop_stop(uint64_t handle) {
 int tigr_drop_take(uint64_t handle, char *output, int capacity, int32_t *point) {
     dm_x11_window *window = from_handle(handle);
     return window ? tigr_x11_drop_take(window->display, window->window, output, capacity, point) : 0;
+}
+
+int tigr_drag_send(uint64_t handle, const char *paths, int length) {
+    dm_x11_window *window = from_handle(handle);
+    return window && tigr_x11_drag_send(window->display, window->window, paths, length);
 }

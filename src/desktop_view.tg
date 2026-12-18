@@ -805,7 +805,7 @@ class DesktopView:
         elif row.member != "" or row.workspace != "" or row.entry.kind in ["special", "zip"]:
             self.files_drag.target(chr(0), 3, x, y, w, h)
 
-    def finish_drag(self, ui: Ui) -> None:
+    def finish_drag(self, ui: Ui, drop: NativeDrop) -> None:
         """Draw one clear drop cue and use the existing batch worker on release."""
         drag: FileDrag = self.files_drag
         if drag.owner == 0:
@@ -814,6 +814,22 @@ class DesktopView:
             drag.clear()
             return
         match: bool = ui.drag_end_id == drag.owner if drag.released else ui.active_id == drag.owner
+        # The native adapter confirms the physical button and window boundary before taking over.
+        if match and ui.dragging and ui.pointer_down and not drag.released and (
+            not ui.pointer_present or drag.x < 0 or drag.y < 0 or drag.x >= ui.screen_w or drag.y >= ui.screen_h
+        ):
+            try:
+                absolute: list[str] = []
+                for path in drag.sources:
+                    absolute.append(resolve(self.root, path))
+                if drop.send(absolute):
+                    drag.clear()
+                    ui.last_press_ok = False
+                    return
+            except Exception as error:
+                drag.clear()
+                self.files.notice = str(error)
+                return
         if not match or not drag.tracking:
             if not ui.pointer_down or (ui.active_id != 0 and ui.active_id != drag.owner):
                 drag.clear()
@@ -3050,7 +3066,7 @@ class DesktopView:
         if incoming:
             self.copy_dropped_files(ui, drop)
         else:
-            self.finish_drag(ui)
+            self.finish_drag(ui, drop)
         if self.text_editor.draw(ui, self.files.running or self.files.continuing):
             self.files.notice = tr("Đã lưu văn bản.")
             self.file_dirty = True

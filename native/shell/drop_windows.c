@@ -3,14 +3,17 @@
 #include <windows.h>
 #include <ole2.h>
 #include <shellapi.h>
+#include <shlobj.h>
 #include <stdint.h>
 #include <string.h>
 
 int tigr_hdrop_packet(HDROP files, char *output, int capacity);
+HGLOBAL tigr_hdrop_create(const char *packet, int length);
 
 static HWND target_window;
 static POINT position;
 static int candidate, ready;
+static int sending;
 static LONG references = 1;
 static char packet[131072];
 static FORMATETC paths_format = {CF_HDROP, NULL, DVASPECT_CONTENT, -1, TYMED_HGLOBAL};
@@ -40,7 +43,7 @@ static HRESULT STDMETHODCALLTYPE over(IDropTarget *target, DWORD keys, POINTL pt
     RECT client;
     const int inside = ScreenToClient(target_window, &point) && GetClientRect(target_window, &client)
         && PtInRect(&client, point);
-    *effect = candidate && !ready && inside && (*effect & DROPEFFECT_COPY) ? DROPEFFECT_COPY : DROPEFFECT_NONE;
+    *effect = candidate && !ready && !sending && inside && (*effect & DROPEFFECT_COPY) ? DROPEFFECT_COPY : DROPEFFECT_NONE;
     return S_OK;
 }
 
@@ -77,6 +80,37 @@ static HRESULT STDMETHODCALLTYPE drop(IDropTarget *target, IDataObject *data, DW
 
 static IDropTargetVtbl methods = {query, retain, release, enter, over, leave, drop};
 static IDropTarget handler = {&methods};
+
+__declspec(dllexport) int tigr_drag_send(uint64_t handle, const char *paths, int length) {
+    HWND hwnd = (HWND)(uintptr_t)handle;
+    POINT point;
+    RECT client;
+    if (hwnd != target_window || sending || !(GetAsyncKeyState(VK_LBUTTON) & 0x8000) ||
+        !GetCursorPos(&point) || !ScreenToClient(hwnd, &point) ||
+        !GetClientRect(hwnd, &client) || PtInRect(&client, point)) return 0;
+
+    STGMEDIUM medium = {0};
+    medium.tymed = TYMED_HGLOBAL;
+    medium.hGlobal = tigr_hdrop_create(paths, length);
+    if (!medium.hGlobal) return 0;
+    IDataObject *data = NULL;
+    if (FAILED(SHCreateDataObject(NULL, 0, NULL, NULL, &IID_IDataObject, (void **)&data))) {
+        ReleaseStgMedium(&medium);
+        return 0;
+    }
+    if (FAILED(IDataObject_SetData(data, &paths_format, &medium, TRUE))) {
+        IDataObject_Release(data);
+        ReleaseStgMedium(&medium);
+        return 0;
+    }
+    sending = 1;
+    if (GetCapture() == hwnd) ReleaseCapture();
+    DWORD effect = DROPEFFECT_NONE;
+    SHDoDragDrop(hwnd, data, NULL, DROPEFFECT_COPY, &effect);
+    IDataObject_Release(data);
+    sending = 0;
+    return 1;
+}
 
 __declspec(dllexport) int tigr_drop_start(uint64_t handle) {
     HWND hwnd = (HWND)(uintptr_t)handle;

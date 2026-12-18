@@ -15,6 +15,36 @@ EXPORT unsigned tigr_clip_sequence(void) {
     return GetClipboardSequenceNumber();
 }
 
+/* Both the clipboard and OLE expose the same Unicode file list. */
+HGLOBAL tigr_hdrop_create(const char *packet, int length) {
+    if (!packet || length <= 0 || length > PACKET_LIMIT || packet[length - 1]) return NULL;
+    size_t units = 1;
+    int count = 0;
+    for (int at = 0; at < length; ) {
+        int size = MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, packet + at, -1, NULL, 0);
+        if (size <= 1 || ++count > ITEM_LIMIT) return NULL;
+        units += size;
+        at += (int)strlen(packet + at) + 1;
+    }
+    HGLOBAL files = GlobalAlloc(GMEM_MOVEABLE | GMEM_ZEROINIT, sizeof(DROPFILES) + units * sizeof(wchar_t));
+    if (!files) return NULL;
+    DROPFILES *header = GlobalLock(files);
+    if (!header) {
+        GlobalFree(files);
+        return NULL;
+    }
+    header->pFiles = sizeof(DROPFILES);
+    header->fWide = TRUE;
+    wchar_t *next = (wchar_t *)(header + 1);
+    for (int at = 0; at < length; at += (int)strlen(packet + at) + 1) {
+        int written = MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, packet + at, -1, next, (int)units);
+        next += written;
+        units -= written;
+    }
+    GlobalUnlock(files);
+    return files;
+}
+
 /* Publish an eagerly rendered CF_HDROP with the Shell's copy/move hint. */
 EXPORT int tigr_clip_write(HWND owner, const char *packet, int length, int cut, int guard, unsigned expected) {
     if (length < 0 || length > PACKET_LIMIT || (length && (!packet || packet[length - 1]))) return 0;
@@ -23,26 +53,9 @@ EXPORT int tigr_clip_write(HWND owner, const char *packet, int length, int cut, 
     HGLOBAL files = NULL, effect = NULL;
     int published = 0;
     if (length) {
-        size_t units = 1;
-        int count = 0;
-        for (int at = 0; at < length; ) {
-            int size = MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, packet + at, -1, NULL, 0);
-            if (size <= 1 || ++count > ITEM_LIMIT) return 0;
-            units += size;
-            at += (int)strlen(packet + at) + 1;
-        }
-        files = GlobalAlloc(GMEM_MOVEABLE | GMEM_ZEROINIT, sizeof(DROPFILES) + units * sizeof(wchar_t));
+        files = tigr_hdrop_create(packet, length);
         effect = GlobalAlloc(GMEM_MOVEABLE, sizeof(DWORD));
         if (!files || !effect) goto done;
-        DROPFILES *header = GlobalLock(files);
-        if (!header) goto done;
-        header->pFiles = sizeof(DROPFILES);
-        header->fWide = TRUE;
-        wchar_t *next = (wchar_t *)(header + 1);
-        for (int at = 0; at < length; at += (int)strlen(packet + at) + 1) {
-            next += MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, packet + at, -1, next, (int)units);
-        }
-        GlobalUnlock(files);
         DWORD *drop_effect = GlobalLock(effect);
         if (!drop_effect) goto done;
         *drop_effect = cut ? EFFECT_MOVE : EFFECT_COPY;
