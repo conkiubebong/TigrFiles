@@ -26,6 +26,8 @@ class WorkspaceSearch:
     tab_id: int
     query: str
     rows: list[DesktopRow]
+    local_rows: list[DesktopRow]
+    locations: list[str]
     status: str
     build_error: bool
     scheduled: int
@@ -47,6 +49,8 @@ class WorkspaceSearch:
         self.tab_id = -1
         self.query = ""
         self.rows = []
+        self.local_rows = []
+        self.locations = []
         self.status = ""
         self.build_error = False
         self.scheduled = 0
@@ -65,6 +69,7 @@ class WorkspaceSearch:
         self.ready = False
         self.build_error = False
         self.rows = []
+        self.local_rows = []
         self.abandon_query()
         self.starting = self.query.strip() != ""
 
@@ -99,20 +104,37 @@ class WorkspaceSearch:
         if len(lines) < 2 or lines[0] not in ["complete", "limited"]:
             return
         fresh: list[DesktopRow] = []
+        local: list[DesktopRow] = []
         for i in range(2, len(lines)):
             cells: list[str] = lines[i].split("|")
-            if len(cells) != 4:
+            if len(cells) != 5:
                 continue
             relative: str = decode_path(cells[3])
             name: str = relative.split("/")[-1]
             entry: BrowserEntry = BrowserEntry(name, cells[0], int(cells[1]), int(cells[2]))
-            fresh.append(DesktopRow(entry, relative, "", 0))
+            index: int = int(cells[4])
+            if index < 0 or index > len(self.locations):
+                continue
+            row: DesktopRow = DesktopRow(entry, relative, "", 0)
+            if index == 0:
+                local.append(row)
+            else:
+                row.workspace = self.locations[index - 1]
+            fresh.append(row)
         self.rows = fresh
+        self.local_rows = local
         self.status = str(len(self.rows)) + " kết quả"
         if lines[0] == "limited":
             self.status += " · Đã đạt giới hạn tìm kiếm"
         if lines[1] != "0":
             self.status += " · " + lines[1] + " thư mục không đọc được"
+
+    def set_locations(self, locations: list[str]) -> None:
+        """Replace the scope and abandon all results from the previous one."""
+        self.locations = locations
+        if self.indexing:
+            self.builder.kill()
+        self.invalidate()
 
     def tick(self, root: str, tab_id: int, query: str) -> None:
         """Schedule index work independently of a debounced name query."""
@@ -122,6 +144,7 @@ class WorkspaceSearch:
             self.query = query
             self.tab_id = tab_id
             self.rows = []
+            self.local_rows = []
             self.scroll = 0
             self.status = ""
             self.scheduled = now + 180
@@ -133,7 +156,7 @@ class WorkspaceSearch:
                 if self.directory == "":
                     self.directory = host.real_path(host.make_temp_dir("", ".tigr-files-index-"))
                 build: ProcCommand = ProcCommand(host.module_path())
-                build.args = ["--search-index-build", root, self.directory, str(1 - self.slot)]
+                build.args = ["--search-index-build", root, self.directory, str(1 - self.slot)] + self.locations
                 build.max_output = 4096
                 build.timeout_ms = 120000
                 self.builder = proc_spawn(build)
@@ -146,7 +169,7 @@ class WorkspaceSearch:
             self.cancelled = False
             try:
                 command: ProcCommand = ProcCommand(host.module_path())
-                command.args = ["--search-index-query", root, self.directory, str(self.slot), query]
+                command.args = ["--search-index-query", root, self.directory, str(self.slot), query] + self.locations
                 command.max_output = 2300000
                 command.timeout_ms = 15000
                 self.child = proc_spawn(command)

@@ -10,9 +10,13 @@ const binary = process.env.TIGR_NATIVE_BIN;
 assert(binary, "Set TIGR_NATIVE_BIN to the native launcher");
 const temporary = await mkdtemp(resolve("out/search-index-"));
 const localRoot = join(temporary, "Tệp thử");
+const external = join(temporary, "Kho phụ");
+const nested = join(localRoot, "Thư mục con");
 const cache = join(temporary, "Chỉ mục");
 await mkdir(localRoot);
 await mkdir(cache);
+await mkdir(external);
+await mkdir(nested);
 const original = ["Báo cáo.txt", "Báo cáo.txt dự thảo", "A Báo cáo.txt"];
 for (const name of original) {
   await writeFile(join(localRoot, name), "nguồn");
@@ -21,6 +25,8 @@ const distro = ["-d", "Debian", "--exec"];
 const options = {windowsHide: true, timeout: 30000};
 const wslPath = async (path) => (await exec("wsl.exe", [...distro, "wslpath", "-a", path], options)).stdout.trim();
 const root = linux ? await wslPath(localRoot) : localRoot;
+const externalRoot = linux ? await wslPath(external) : external;
+const nestedRoot = linux ? await wslPath(nested) : nested;
 const index = linux ? await wslPath(cache) : cache;
 const run = async (args) => {
   const {stdout, stderr} = linux
@@ -29,16 +35,17 @@ const run = async (args) => {
   assert.equal(stderr, "");
   return stdout.trim().split(/\r?\n/);
 };
-const build = async (slot) => assert.deepEqual(await run(["--search-index-build", root, index, slot]), ["ready"]);
-const query = async (slot, needle) => {
-  const [status, unreadable, ...rows] = await run(["--search-index-query", root, index, slot, needle]);
+const build = async (slot, places = []) => assert.deepEqual(await run(["--search-index-build", root, index, slot, ...places]), ["ready"]);
+const query = async (slot, needle, places = []) => {
+  const [status, unreadable, ...rows] = await run(["--search-index-query", root, index, slot, needle, ...places]);
   assert.equal(status, "complete");
   assert.equal(unreadable, "0");
   return rows.map(row => {
     const fields = row.split("|");
-    assert.equal(fields.length, 4);
+    assert.equal(fields.length, 5);
     assert(Number(fields[2]) > 0, "Search results include live modification time");
-    return Buffer.from(fields[3], "hex").toString();
+    const name = Buffer.from(fields[3], "hex").toString();
+    return places.length ? [name, Number(fields[4])] : name;
   });
 };
 await build("1");
@@ -50,4 +57,14 @@ assert.deepEqual(await query("1", "mới.txt"), []);
 await build("0");
 assert.deepEqual(await query("0", "MỚI.TXT"), ["Báo cáo mới.txt"]);
 assert.deepEqual(await query("1", "MỚI.TXT"), []);
-console.log((linux ? "Debian" : "Windows") + ": snapshot reuse, Unicode matching, ranking, live results and refresh passed.");
+await writeFile(join(localRoot, "Ảnh.txt"), "chính");
+await writeFile(join(external, "Ảnh.txt"), "phụ");
+await writeFile(join(nested, "Ảnh.txt"), "tệp có hai đường tìm");
+const places = [externalRoot, nestedRoot];
+await build("1", places);
+assert.deepEqual(await query("1", "ẢNH.TXT", places), [
+  ["Ảnh.txt", 0], ["Thư mục con/Ảnh.txt", 0], ["Ảnh.txt", 1]
+]);
+await rename(external, join(temporary, "Đã ngắt kết nối mô phỏng"));
+assert.deepEqual(await query("1", "ẢNH.TXT", places), [["Ảnh.txt", 0], ["Thư mục con/Ảnh.txt", 0]]);
+console.log((linux ? "Debian" : "Windows") + ": snapshot reuse, Unicode matching, ranking, live results, refresh, multiple roots, overlapping roots and live location loss passed.");

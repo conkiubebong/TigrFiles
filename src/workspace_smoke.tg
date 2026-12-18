@@ -54,6 +54,8 @@ class WorkspaceSmoke:
     stable: int
     index_slot: int
     chooser: bool
+    extra_root: str
+    first_root: str
 
     def __init__(self, prefix: str) -> None:
         self.prefix = prefix
@@ -75,6 +77,8 @@ class WorkspaceSmoke:
         self.drag_step = 0
         self.index_slot = 0
         self.chooser = False
+        self.extra_root = ""
+        self.first_root = ""
         self.drag_x = 0
         self.drag_y = 0
         self.anchor_x = -1
@@ -85,6 +89,18 @@ class WorkspaceSmoke:
         """Replay opening one registered Linux application through the workspace menu."""
         self.chooser = True
         self.steps = ["Tài liệu thử.txt", "Thao tác ›", "Mở bằng…", "Ứng dụng thử B", "@chosen"]
+
+    def check_locations(self, extra: str, first: str) -> None:
+        """Exercise scope edits, duplicate filenames and session-safe switching."""
+        self.extra_root = extra
+        self.first_root = first
+        self.steps = [
+            "+", "Trang chủ", "Vị trí trên máy", "Đường dẫn vị trí", "@extra-path", "Thêm vào tìm kiếm",
+            "@location-added", "Đóng vị trí", "Tìm trong các vị trí đã thêm", "@location-query",
+            "@combined", "Gồm vị trí đã thêm", "@only-local", "Gồm vị trí đã thêm", "@combined",
+            "Mở vị trí của Bản đồ.txt", "@location-opened", "Vị trí trên máy", "Đường dẫn vị trí",
+            "@first-path", "Mở vị trí", "@location-returned"
+        ]
 
     def shortcut(self, input: UiInput, key: int, mods: int) -> None:
         """Feed a platform-independent key chord to DaoMaiUI."""
@@ -131,7 +147,25 @@ class WorkspaceSmoke:
         pane: DesktopPane = app.tabs[app.active]
         if action.startswith("@"):
             ready: bool = False
-            if action == "@preview":
+            if action == "@extra-path" or action == "@first-path":
+                frame.text(self.extra_root if action == "@extra-path" else self.first_root)
+                ready = True
+            elif action == "@location-added":
+                ready = app.search_all and app.search_locations == [self.extra_root]
+            elif action == "@location-query":
+                frame.text("BẢN ĐỒ")
+                ready = True
+            elif action == "@combined":
+                ready = len(app.search.rows) == 2 and len(app.search.local_rows) == 1
+                if ready:
+                    assert app.search.rows[0].workspace == "" and app.search.rows[1].workspace == self.extra_root
+            elif action == "@only-local":
+                ready = app.search.ready and len(app.search.rows) == 1 and app.search.rows[0].workspace == ""
+            elif action == "@location-opened":
+                ready = app.root == self.extra_root and pane.preview_name == "Bản đồ.txt" and pane.location == "Ảnh"
+            elif action == "@location-returned":
+                ready = app.root == self.first_root and len(app.tabs) == 2 and app.active == 1 and app.search_all and app.search_locations == [self.extra_root]
+            elif action == "@preview":
                 ready = pane.preview_name == "thiết kế.md" and self.saved
             elif action == "@second" or action == "@returned":
                 ready = len(app.tabs) == 2 and app.active == 1
@@ -262,6 +296,13 @@ class WorkspaceSmoke:
             host.write_text(self.prefix + ".failed.json", dui_debug_snapshot(ui))
             print("Workspace replay stopped at " + str(self.stage))
             assert False
+        if self.extra_root != "":
+            if self.stage == 7 or self.stage == 11:
+                host.write_text(self.prefix + (".locations.ppm" if self.stage == 7 else ".results.ppm"), dui_fb_to_ppm(pixels))
+            if self.stage < len(self.steps):
+                return False
+            print("DaoMaiUI search scopes, duplicate names, remote result and workspace session restore passed")
+            return True
         if not self.saved and self.stage == 4 and app.tabs[app.active].preview_name == "thiết kế.md" and app.media.preview_key == app.tabs[app.active].preview_key():
             assert "Thiết kế" in app.media.preview_text
             host.write_text(self.prefix + ".json", dui_debug_snapshot(ui))

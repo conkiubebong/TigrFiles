@@ -43,9 +43,13 @@ Dữ liệu phiên nằm trong bộ nhớ cục bộ của tài khoản, ở %LO
 
 ## Tìm kiếm và clipboard nội bộ
 
-Từ **Trang chủ**, nhập một phần tên tệp hoặc thư mục. Tiến trình nền lập chỉ mục tên trong thư mục gốc và dùng lại chỉ mục khi bạn đổi truy vấn. Tên trùng khớp hoàn toàn và tên bắt đầu bằng cụm tìm xuất hiện trước. Kết quả làm nổi phần tên khớp và hiển thị đường dẫn tương đối. Bấm để xem trước hoặc bấm đúp để mở thư mục chứa.
+Từ **Trang chủ**, nhập một phần tên tệp hoặc thư mục. Tiến trình nền lập chỉ mục tên và dùng lại chỉ mục khi bạn đổi truy vấn. Tên trùng khớp hoàn toàn và tên bắt đầu bằng cụm tìm xuất hiện trước. Bấm kết quả trong thư mục gốc để xem trước hoặc bấm đúp để mở thư mục chứa.
 
-Chỉ mục cập nhật sau thao tác tệp trong ứng dụng và định kỳ khoảng 30 giây khi Trang chủ đang mở. Dùng **Cập nhật chỉ mục** để quét lại ngay. Chỉ mục dùng thư mục tạm theo phiên và được dọn khi đóng bình thường. Giới hạn mỗi lượt lập chỉ mục là 30.000 mục, 32 cấp và 8 MiB. Mỗi truy vấn hiển thị tối đa 250 kết quả.
+Mở **Vị trí trên máy** để nhập đường dẫn tuyệt đối, chọn lối tắt hệ thống hoặc thêm tối đa bốn thư mục vào tìm kiếm. Windows gợi ý thư mục người dùng và các ổ có ký tự. Debian gợi ý thư mục người dùng, gốc hệ thống và các đường dẫn gắn ổ thông dụng. Dùng **Gồm vị trí đã thêm** trên Trang chủ để bật hoặc tắt tìm kiếm mở rộng. Các vị trí thêm và lựa chọn phạm vi được lưu theo từng thư mục gốc.
+
+Kết quả từ vị trí bổ sung hiển thị đường dẫn đầy đủ và mũi tên mở vị trí. Bấm kết quả để chuyển không gian làm việc, mở thư mục chứa và chọn sẵn tệp. Tigr Files lưu phiên trước khi chuyển và khôi phục các tab khi bạn quay lại. Bạn cũng có thể mở trực tiếp một thư mục bằng nút **Mở vị trí**.
+
+Chỉ mục cập nhật sau thao tác tệp trong ứng dụng và định kỳ khoảng 30 giây khi Trang chủ đang mở. Dùng **Cập nhật chỉ mục** để quét lại ngay. Chỉ mục dùng thư mục tạm theo phiên và được dọn khi đóng bình thường. Giới hạn mỗi lượt lập chỉ mục là 30.000 mục và 8 MiB, chia đều cho các thư mục gốc trong phạm vi hiện tại. Mỗi gốc được duyệt tối đa 32 cấp. Mỗi truy vấn hiển thị tối đa 250 tệp hoặc thư mục, với mỗi đường dẫn vật lý xuất hiện một lần.
 
 Chọn một mục rồi dùng Ctrl+C để sao chép hoặc Ctrl+X để cắt. Chuyển đến thư mục đích và nhấn Ctrl+V. Clipboard này dùng trong Tigr Files. Khi tên bị trùng, hộp thoại cho phép giữ cả hai hoặc bỏ qua.
 
@@ -93,7 +97,7 @@ Chế độ Lưới và kết quả tìm kiếm hiện ảnh thu nhỏ PNG, JPEG
 
 ```powershell
 ./build.ps1
-Get-Content out/dist/SHA256SUMS-0.12.0
+Get-Content out/dist/SHA256SUMS-0.13.0
 ```
 
 Nếu checkout module nằm ở vị trí khác, truyền `-ModuleRoot` và `-HttpRepo`. Script kiểm SHA-256 của nguồn libwebp trước khi biên dịch bộ giải mã CPU đi kèm. Hai gói portable chứa bộ giải mã, tài sản giao diện, font DejaVu và thông báo giấy phép. Mỗi gói ghi phiên bản compiler, commit, target và thời điểm build trong `build.json`.

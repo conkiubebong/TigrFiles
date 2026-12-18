@@ -12,6 +12,8 @@ from daomaiui.views.columns import DvwColumns, dvw_columns_begin, dvw_columns_le
 from file_dialog import FileDialog, MODAL_NAME, verb_label
 from workspace_history import HistoryEntry, WorkspaceHistory
 from workspace_search import WorkspaceSearch
+from search_worker import SEARCH_PLACES
+from tigr_http._bytes import utf8
 from folder_order import DATE_GROUPS, GROUP_LABELS, SORT_LABELS, TYPE_GROUPS, FolderOrder, calendar_day, modified_text
 from browser_calendar import current_seconds
 from workspace_session import MAX_PINS, MAX_RECENT, MAX_TABS, encode_path, folder_available, restore_location
@@ -34,6 +36,7 @@ FOLDER_BG = 0xFFF9EDCE
 FOLDER_INK = 0xFF79521C
 ROW_H = 37
 NIGHT = 0xFF202332
+LOCATIONS = "Vị trí trên máy"
 
 def tone(ui: Ui, color: int) -> int:
     """Translate the workspace's drawing roles to the selected palette."""
@@ -191,6 +194,16 @@ class DesktopView:
     clipboard_running: bool
     search: WorkspaceSearch
     search_id: int
+    search_locations: list[str]
+    search_all: bool
+    location_input: str
+    location_error: str
+    location_presets: list[str]
+    location_page: int
+    previous_root: str
+    requested_root: str
+    requested_item: str
+    requested_folder: bool
     splits: dict[int, TabSplit]
     show_preview: bool
     preview_second: bool
@@ -239,6 +252,16 @@ class DesktopView:
         self.clipboard_running = False
         self.search = WorkspaceSearch()
         self.search_id = 0
+        self.search_locations = []
+        self.search_all = False
+        self.location_input = ""
+        self.location_error = ""
+        self.location_presets = []
+        self.location_page = 0
+        self.previous_root = ""
+        self.requested_root = ""
+        self.requested_item = ""
+        self.requested_folder = False
         self.splits = {}
         self.show_preview = True
         self.preview_second = False
@@ -294,6 +317,12 @@ class DesktopView:
                     limit: int = MAX_PINS if fields[0] == "pin" else MAX_RECENT
                     if path != "" and len(places) < limit and path not in places and folder_available(self.root, path):
                         places.append(path)
+                elif fields[0] == "search-place" and len(fields) == 2:
+                    place: str = decode_path(fields[1])
+                    if is_abs(place, host.IS_WINDOWS) and chr(0) not in place:
+                        self.remember_search_place(place)
+                elif fields[0] == "search-scope" and len(fields) == 2:
+                    self.search_all = fields[1] == "1"
                 elif fields[0] == "order" and len(fields) == 5 and len(self.orders) < 128:
                     location = decode_path(fields[1])
                     field: int = int(fields[2])
@@ -318,6 +347,7 @@ class DesktopView:
                     restored.append(pane)
             except Exception:
                 continue
+        self.update_search_scope()
         if len(restored) > 0:
             self.tabs = restored
             self.next_tab_id = len(restored)
@@ -338,6 +368,10 @@ class DesktopView:
         for folder in self.orders:
             order: FolderOrder = self.orders[folder]
             rows.append("order|" + encode_path(folder) + "|" + str(order.sort_field) + "|" + str(int(order.reverse)) + "|" + str(order.group))
+        if self.search_all:
+            rows.append("search-scope|1")
+        for place in self.search_locations:
+            rows.append("search-place|" + encode_path(place))
         for pin in self.pins:
             rows.append("pin|" + encode_path(pin))
         for place in self.recent:
@@ -639,6 +673,148 @@ class DesktopView:
             self.address_edit = False
         except Exception:
             pane.error = "Không mở được đường dẫn. Hãy chọn thư mục trong phạm vi gốc."
+    def remember_search_place(self, path: str) -> bool:
+        """Add one absolute root, excluding duplicate or oversized paths."""
+        if len(self.search_locations) >= SEARCH_PLACES or len(utf8(path)) > 4096 or same_path(self.root, path):
+            return False
+        for place in self.search_locations:
+            if same_path(place, path):
+                return False
+        self.search_locations.append(path)
+        return True
+
+    def update_search_scope(self) -> None:
+        """Refresh the active scope and clear selection from obsolete results."""
+        self.search.set_locations(self.search_locations[:] if self.search_all else [])
+        if self.tabs[self.active].mode == 3:
+            self.tabs[self.active].clear_selection()
+
+    def open_locations(self, ui: Ui) -> None:
+        """Open the location manager with fresh shortcuts from the host."""
+        self.location_input = ""
+        self.location_error = ""
+        self.location_page = 0
+        self.location_presets = host.location_presets()
+        if self.previous_root != "" and self.previous_root not in self.location_presets:
+            self.location_presets = [self.previous_root] + self.location_presets
+        ui.open_modal(LOCATIONS)
+
+    def location_path(self, path: str) -> str:
+        """Resolve a user-selected existing folder as a potential workspace."""
+        try:
+            if not is_abs(path, host.IS_WINDOWS) or chr(0) in path:
+                raise ValueError("Đường dẫn không tuyệt đối")
+            canonical: str = host.real_path(path)
+            if host.is_dir(canonical):
+                return canonical
+        except Exception:
+            pass
+        self.location_error = "Hãy chọn thư mục có thể truy cập bằng đường dẫn tuyệt đối."
+        return ""
+
+    def request_workspace(self, root: str, path: str = "", folder: bool = False) -> bool:
+        """Request a workspace switch once the current file queue is idle."""
+        if self.files.running or self.files.continuing or self.shell.running:
+            self.files.notice = "Hãy đợi thao tác hiện tại hoàn tất."
+            return False
+        self.requested_root = root
+        self.requested_item = path
+        self.requested_folder = folder
+        return True
+
+    def draw_location_manager(self, ui: Ui, pane: DesktopPane) -> None:
+        """Manage optional search roots and open folders as separate workspaces."""
+        if not ui.begin_modal(LOCATIONS, 600):
+            return
+        ui.label("Thư mục gốc hiện tại")
+        ui.label_fit(self.root, 0)
+        ui.separator()
+        ui.label("Mở một vị trí hoặc thêm vào phạm vi tìm kiếm")
+        opts: DinLineOpts = DinLineOpts()
+        opts.placeholder = "Đường dẫn tuyệt đối đến thư mục"
+        opts.clear_button = True
+        opts.width_pt = max(100, min(572, ui.screen_w * 1000 // max(1, ui.scale_permille) - 48))
+        self.location_input = din_line_edit(ui, "##location-path", self.location_input, opts)
+        ui.inspect_label(ui.last.id, "Đường dẫn vị trí")
+        ui.begin_row()
+        requested: str = ""
+        ui.begin_disabled(self.location_input == "")
+        if ui.button("Mở vị trí") or opts.submitted:
+            requested = self.location_input
+        if ui.button("Thêm vào tìm kiếm"):
+            path: str = self.location_path(self.location_input)
+            if path != "":
+                if self.remember_search_place(path):
+                    self.location_error = ""
+                    self.search_all = True
+                    self.update_search_scope()
+                else:
+                    self.location_error = "Vị trí đã có hoặc đã đạt giới hạn bốn vị trí."
+        ui.end_disabled()
+        ui.end_row()
+        if self.location_error != "":
+            ui.label_fit(self.location_error, 0)
+        ui.separator()
+        ui.label("Vị trí tìm kiếm bổ sung")
+        if len(self.search_locations) == 0:
+            ui.label("Chưa thêm vị trí.")
+        elif ui.button("Chỉ tìm trong thư mục gốc" if self.search_all else "Tìm cả các vị trí đã thêm"):
+            self.search_all = not self.search_all
+            self.update_search_scope()
+        remove: int = -1
+        for index in range(len(self.search_locations)):
+            place: str = self.search_locations[index]
+            ui.push_id_int(index)
+            ui.begin_row()
+            if ui.button("Chọn"):
+                self.location_input = place
+            if ui.button("Bỏ"):
+                remove = index
+            ui.label_fit(place, 0)
+            ui.end_row()
+            ui.pop_id()
+        if remove >= 0:
+            self.search_locations = self.search_locations[0:remove] + self.search_locations[remove + 1:]
+            if len(self.search_locations) == 0:
+                self.search_all = False
+            self.update_search_scope()
+        ui.separator()
+        ui.label("Lối tắt hệ thống")
+        first: int = self.location_page * 3
+        for i in range(first, min(first + 3, len(self.location_presets))):
+            ui.push_id_int(SEARCH_PLACES + i)
+            ui.begin_row()
+            if ui.button("Dùng"):
+                self.location_input = self.location_presets[i]
+            ui.label_fit(self.location_presets[i], 0)
+            ui.end_row()
+            ui.pop_id()
+        ui.begin_row()
+        ui.begin_disabled(self.location_page == 0)
+        if ui.button("Trước"):
+            self.location_page -= 1
+        ui.end_disabled()
+        ui.begin_disabled(first + 3 >= len(self.location_presets))
+        if ui.button("Sau"):
+            self.location_page += 1
+        ui.end_disabled()
+        closed: bool = ui.button("Đóng vị trí")
+        ui.end_row()
+        if requested != "":
+            target: str = self.location_path(requested)
+            if target != "":
+                if same_path(self.root, target):
+                    pane.enter("")
+                    pane.mode = 0
+                    closed = True
+                elif self.request_workspace(target):
+                    closed = True
+                else:
+                    self.location_error = "Hãy đợi thao tác hiện tại hoàn tất."
+        if closed:
+            ui.close_modal()
+        ui.end_modal()
+
     def draw_places(self, ui: Ui, pane: DesktopPane, height: int, width: int) -> None:
         """Show root, bookmarks and root-directory shortcuts."""
         rect(ui, 0, 114, width, height - 114, 0, BG)
@@ -658,9 +834,11 @@ class DesktopView:
             if pane.mode == 3:
                 pane.mode = 0
             pane.enter("")
-        rect(ui, 16, 234, width - 32, 1, 0, LINE)
-        label(ui, 20, 248, width - 35, "ĐÃ GHIM", self.small, MUTED)
-        if action(ui, "pin", "Ghim / bỏ ghim", 12, 268, width - 24, 31, self.small, pane.location in self.pins, pane.location != ""):
+        if action(ui, "show-locations", LOCATIONS, 12, 230, width - 24, 30, self.small):
+            self.open_locations(ui)
+        rect(ui, 16, 265, width - 32, 1, 0, LINE)
+        label(ui, 20, 279, width - 35, "ĐÃ GHIM", self.small, MUTED)
+        if action(ui, "pin", "Ghim / bỏ ghim", 12, 299, width - 24, 31, self.small, pane.location in self.pins, pane.location != ""):
             if pane.location in self.pins:
                 keep: list[str] = []
                 for pin in self.pins:
@@ -669,7 +847,7 @@ class DesktopView:
                 self.pins = keep
             elif len(self.pins) < MAX_PINS:
                 self.pins.append(pane.location)
-        y: int = 306
+        y: int = 337
         i: int = 0
         for pin in self.pins:
             if action(ui, "pinned-" + str(i), pin, 12, y, width - 24, 29, self.small, pane.location == pin):
@@ -1222,7 +1400,8 @@ class DesktopView:
     def draw_home(self, ui: Ui, pane: DesktopPane, x: int, width: int, height: int, secondary: bool) -> int:
         """Present workspace search, the root and saved positions."""
         outlined(ui, x + 14, 194, max(1, width - 28), 74, 11, FIELD, LINE)
-        label(ui, x + 26, 204, width - 175, "Tìm tệp trong thư mục gốc", self.small, MUTED)
+        scope: str = "Tìm trong các vị trí đã thêm" if self.search_all else "Tìm tệp trong thư mục gốc"
+        label(ui, x + 26, 204, width - 192, scope, self.small, MUTED)
         opts: DinLineOpts = DinLineOpts()
         opts.width_pt = max(35, (width - 55) * 1000 // max(1, ui.scale_permille))
         opts.placeholder = "Nhập tên tệp hoặc thư mục"
@@ -1233,28 +1412,37 @@ class DesktopView:
             self.search_id = ui.last.id
         if opts.changed:
             pane.clear_selection()
-        ui.inspect_label(ui.last.id, "Tìm tệp trong thư mục gốc")
+        ui.inspect_label(ui.last.id, scope)
         ui.end_at()
         if not secondary:
-            if action(ui, "search-refresh", "Cập nhật chỉ mục", x + width - 153, 199, 126, 25, self.small):
+            if action(ui, "search-refresh", "Cập nhật chỉ mục", x + width - 165, 199, 143, 25, self.small):
                 pane.clear_selection()
                 self.search.invalidate()
             self.search.tick(self.root, pane.tab_id, pane.home_query)
+        if width >= 415 and not secondary:
+            if action(ui, "scope-locations", "Gồm vị trí đã thêm", x + 14, 274, 157, 27, self.small, self.search_all, len(self.search_locations) > 0):
+                self.search_all = not self.search_all
+                self.update_search_scope()
+            if action(ui, "home-location-manager", LOCATIONS, x + width - 148, 274, 134, 27, self.small):
+                self.open_locations(ui)
+        elif not secondary:
+            if action(ui, "compact-location-manager", LOCATIONS, x + 14, 274, 134, 27, self.small):
+                self.open_locations(ui)
         if pane.home_query.strip() != "" and not secondary:
             return self.draw_search_results(ui, pane, x, width, height)
-        outlined(ui, x + 14, 286, max(1, width - 28), 48, 10, FIELD, LINE)
-        file_icon(ui, x + 25, 300, "folder")
-        if action(ui, "home-open-root", "Duyệt thư mục gốc", x + 53, 291, max(55, width - 80), 39, self.font):
+        outlined(ui, x + 14, 310, max(1, width - 28), 48, 10, FIELD, LINE)
+        file_icon(ui, x + 25, 324, "folder")
+        if action(ui, "home-open-root", "Duyệt thư mục gốc", x + 53, 315, max(55, width - 80), 39, self.font):
             pane.enter("")
             pane.mode = 0
         if width >= 420:
             split: int = width // 2
-            self.draw_home_locations(ui, pane, "Vị trí đã ghim", "pin", self.pins, x + 15, 352, split - 23, height - 36)
-            self.draw_home_locations(ui, pane, "Đã mở gần đây", "recent", self.recent, x + split + 5, 352, width - split - 20, height - 36)
+            self.draw_home_locations(ui, pane, "Vị trí đã ghim", "pin", self.pins, x + 15, 375, split - 23, height - 36)
+            self.draw_home_locations(ui, pane, "Đã mở gần đây", "recent", self.recent, x + split + 5, 375, width - split - 20, height - 36)
         else:
-            limit: int = min(height - 138, 377 + min(2, len(self.pins)) * 34 + 13)
-            self.draw_home_locations(ui, pane, "Vị trí đã ghim", "pin", self.pins, x + 15, 352, width - 30, limit)
-            self.draw_home_locations(ui, pane, "Đã mở gần đây", "recent", self.recent, x + 15, max(412, limit + 8), width - 30, height - 36)
+            limit: int = min(height - 138, 400 + min(2, len(self.pins)) * 34 + 13)
+            self.draw_home_locations(ui, pane, "Vị trí đã ghim", "pin", self.pins, x + 15, 375, width - 30, limit)
+            self.draw_home_locations(ui, pane, "Đã mở gần đây", "recent", self.recent, x + 15, max(435, limit + 8), width - 30, height - 36)
         return len(self.pins) + len(self.recent)
 
     def draw_home_locations(self, ui: Ui, pane: DesktopPane, title: str, key: str, places: list[str], x: int, y: int, width: int, end: int) -> None:
@@ -1284,8 +1472,8 @@ class DesktopView:
             message = "Không thể lập chỉ mục. Hãy thử cập nhật lại."
         elif self.search.starting and count == 0:
             message = "Đang chuẩn bị tìm kiếm…"
-        label(ui, x + 24, 285, width - 44, message, self.small, MUTED)
-        top: int = 307
+        label(ui, x + 24, 311, width - 44, message, self.small, MUTED)
+        top: int = 332
         row_h: int = 44
         end: int = height - 36
         shown: int = max(1, (end - top) // row_h)
@@ -1296,25 +1484,36 @@ class DesktopView:
         y: int = top
         for i in range(self.search.scroll, min(count, self.search.scroll + shown + 1)):
             item: DesktopRow = self.search.rows[i]
-            selected: bool = pane.highlighted(item)
-            id: int = ui.make_id("result-" + item.path)
+            local: bool = item.workspace == ""
+            selected: bool = local and pane.highlighted(item)
+            id: int = ui.make_id("result-" + item.workspace + chr(0) + item.path)
             ui.interact(id, x + 14, y + 1, width - 28, row_h - 2, DUI_SENSE_CLICK | DUI_SENSE_HOVER | DUI_SENSE_FOCUS, "button")
-            ui.inspect_label(id, item.entry.name)
+            ui.inspect_label(id, item.entry.name if local else "Mở vị trí của " + item.entry.name)
             if selected or ui.last.hovered or ui.last.focused:
                 rect(ui, x + 14, y + 1, width - 28, row_h - 2, 8, ACTIVE)
-            thumb: int = self.media.thumbnail(item.path, item.entry.size, item.entry.modified) if item.entry.kind == "file" else 0
+            thumb: int = self.media.thumbnail(item.path, item.entry.size, item.entry.modified) if local and item.entry.kind == "file" else 0
             if thumb > 0:
                 self.paint_media(ui, thumb, x + 22, y + 6, 27, 30)
             else:
                 file_icon(ui, x + 23, y + 11, item.entry.kind)
-            self.draw_search_name(ui, x + 52, y + 5, width - 72, item.entry.name)
-            label(ui, x + 52, y + 23, width - 72, item.path, self.small, MUTED)
+            detail: str = item.path
+            if not local:
+                detail = host.path_base(item.workspace) + " · " + host.path_join(item.workspace, item.path)
+            self.draw_search_name(ui, x + 52, y + 5, width - (72 if local else 116), item.entry.name)
+            label(ui, x + 52, y + 23, width - 72, detail, self.small, MUTED)
+            if not local:
+                label(ui, x + width - 58, y + 7, 36, "↗", self.font, ACCENT)
+                if ui.last.clicked and not ui.mod_ctrl() and not ui.mod_shift():
+                    pane.clear_selection()
+                    self.request_workspace(item.workspace, item.path, item.entry.kind == "folder")
+                y += row_h
+                continue
             if ui.last.double_clicked and not ui.mod_ctrl() and not ui.mod_shift():
                 pane.enter(item.path if item.entry.kind == "folder" else parent_path(item.path))
                 pane.mode = 0
                 break
             if ui.last.clicked or ui.last.secondary_clicked:
-                pane.pick(item, self.search.rows, ui.mod_ctrl() and not ui.last.secondary_clicked, ui.mod_shift() and not ui.last.secondary_clicked, ui.last.secondary_clicked)
+                pane.pick(item, self.search.local_rows, ui.mod_ctrl() and not ui.last.secondary_clicked, ui.mod_shift() and not ui.last.secondary_clicked, ui.last.secondary_clicked)
                 self.preview_second = False
                 self.preview_scroll = 0
                 if ui.last.secondary_clicked and not self.files.running:
@@ -1450,6 +1649,7 @@ class DesktopView:
             adjust: int = resize_delta(ui, "resize-preview", "Độ rộng khung xem trước", width - preview, height)
             if adjust != 0:
                 self.preview_width = min(410, max(190, preview - adjust))
+        self.draw_location_manager(ui, pane)
         self.draw_history(ui)
         self.shell.draw_properties(ui)
         self.shell.draw_chooser(ui, self.root)

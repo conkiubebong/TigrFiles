@@ -29,6 +29,7 @@ class DesktopRow:
     depth: int
     expanded: bool
     modified_label: str
+    workspace: str
 
     def __init__(self, entry: BrowserEntry, path: str, member: str, depth: int) -> None:
         self.entry = entry
@@ -37,6 +38,7 @@ class DesktopRow:
         self.depth = depth
         self.expanded = False
         self.modified_label = ""
+        self.workspace = ""
 
     def expandable(self) -> bool:
         """Whether the row can show children inline."""

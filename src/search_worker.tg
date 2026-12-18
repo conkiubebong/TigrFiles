@@ -9,21 +9,33 @@ SEARCH_RESULTS = 250
 SEARCH_VISITS = 30000
 SEARCH_DEPTH = 32
 SEARCH_BYTES = 8388608
+SEARCH_PLACES = 4
 
 def index_location(directory: str, slot: str) -> str:
     """Select a fixed snapshot filename inside the private index directory."""
     return host.path_join(directory, "names-" + ("1" if slot == "1" else "0") + ".idx")
 
-def build_search_index(root: str, directory: str, slot: str) -> None:
-    """Publish a snapshot of portable physical paths and case-folded filenames."""
+def index_scope(roots: list[str]) -> str:
+    """Bind the snapshot to its ordered workspace roots."""
+    encoded: list[str] = []
+    for root in roots:
+        encoded.append(bytes_to_hex(utf8(root)))
+    return ",".join(encoded)
+
+def index_folder(root: str, directory: str, index: int, budget: int, bytes: int, records: list[str]) -> list[int]:
+    """Walk one workspace with its own share of the scan budget."""
     stack: list[str] = [""]
     depths: list[int] = [0]
-    records: list[str] = []
     visited: int = 0
     unavailable: int = 0
     used: int = 0
     capped: bool = False
     limited: bool = False
+    try:
+        if host.real_path(root) != root or not host.is_dir(root):
+            return [0, 1]
+    except Exception:
+        return [0, 1]
     while len(stack) > 0 and not capped:
         path: str = stack.pop()
         depth: int = depths.pop()
@@ -34,7 +46,7 @@ def build_search_index(root: str, directory: str, slot: str) -> None:
             folders: list[str] = []
             for item in host.read_dir(absolute):
                 visited += 1
-                if visited > SEARCH_VISITS:
+                if visited > budget:
                     capped = True
                     break
                 if item.kind not in [host.FILE_DIR, host.FILE_REGULAR] or ":" in item.name or chr(92) in item.name:
@@ -46,9 +58,9 @@ def build_search_index(root: str, directory: str, slot: str) -> None:
                 if len(raw) > 4096:
                     limited = True
                     continue
-                row: str = bytes_to_hex(utf8(item.name.lower())) + "|" + bytes_to_hex(raw)
+                row: str = bytes_to_hex(utf8(item.name.lower())) + "|" + str(index) + "|" + bytes_to_hex(raw)
                 used += len(row) + 1
-                if used > SEARCH_BYTES - 128:
+                if used > bytes:
                     capped = True
                     break
                 records.append(row)
@@ -62,7 +74,21 @@ def build_search_index(root: str, directory: str, slot: str) -> None:
                 depths.append(depth + 1)
         except Exception:
             unavailable += 1
-    header: str = "TIGR-NAMES-1|" + ("limited" if capped or limited else "complete") + "|" + str(unavailable) + "\n"
+    return [int(capped or limited), unavailable]
+
+def build_search_index(roots: list[str], directory: str, slot: str) -> None:
+    """Publish the shared snapshot without letting one location consume the budget."""
+    scope: str = index_scope(roots)
+    if len(roots) < 1 or len(roots) > SEARCH_PLACES + 1 or len(scope) > 41000:
+        raise ValueError("Invalid search scope")
+    records: list[str] = []
+    limited: bool = False
+    unavailable: int = 0
+    for index in range(len(roots)):
+        state: list[int] = index_folder(roots[index], directory, index, SEARCH_VISITS // len(roots), (SEARCH_BYTES - len(scope) - 128) // len(roots), records)
+        limited = limited or state[0] != 0
+        unavailable += state[1]
+    header: str = "TIGR-NAMES-2|" + ("limited" if limited else "complete") + "|" + str(unavailable) + "|" + scope + "\n"
     data: list[int] = utf8(header + "\n".join(records))
     host.write_atomic(index_location(directory, slot), data, 384)
     print("ready")
@@ -79,7 +105,7 @@ def contains_name(name: str, needle: str) -> bool:
         remaining = remaining[match + 1:]
     return False
 
-def query_search_index(root: str, directory: str, slot: str, query: str) -> None:
+def query_search_index(roots: list[str], directory: str, slot: str, query: str) -> None:
     """Search recorded names, preferring exact and prefix matches, and stat live hits."""
     needle: str = bytes_to_hex(utf8(query.strip().lower()))
     if needle == "":
@@ -91,9 +117,16 @@ def query_search_index(root: str, directory: str, slot: str, query: str) -> None
         raise ValueError("Index exceeds its bound")
     lines: list[str] = decode_all(data).split("\n")
     header: list[str] = lines[0].split("|")
-    if len(header) != 3 or header[0] != "TIGR-NAMES-1":
+    if len(header) != 4 or header[0] != "TIGR-NAMES-2" or header[3] != index_scope(roots):
         raise ValueError("Invalid filename index")
     hits: list[str] = []
+    seen: dict[str, bool] = {}
+    available: list[bool] = []
+    for root in roots:
+        try:
+            available.append(host.real_path(root) == root and host.is_dir(root))
+        except Exception:
+            available.append(False)
     limited: bool = header[1] == "limited"
     for rank in range(3):
         for i in range(1, len(lines)):
@@ -107,17 +140,26 @@ def query_search_index(root: str, directory: str, slot: str, query: str) -> None
             matches: bool = name == needle if rank == 0 else name != needle and name.startswith(needle) if rank == 1 else not name.startswith(needle) and contains_name(name, needle)
             if not matches:
                 continue
-            encoded: str = row[separator + 1:]
             try:
+                fields: list[str] = row[separator + 1:].split("|")
+                index: int = int(fields[0])
+                if len(fields) != 2 or index < 0 or index >= len(roots) or not available[index]:
+                    continue
+                encoded: str = fields[1]
                 path: str = decode_path(encoded)
-                info = host.lstat(resolve(root, path))
+                absolute: str = resolve(roots[index], path)
+                key: str = absolute.lower() if host.IS_WINDOWS else absolute
+                if key in seen:
+                    continue
+                info = host.lstat(absolute)
                 if not info.is_dir() and not info.is_file():
                     continue
                 if len(hits) == SEARCH_RESULTS:
                     limited = True
                     break
                 kind: str = "folder" if info.is_dir() else "zip" if path.lower().endswith(".zip") else "file"
-                hits.append(kind + "|" + str(info.size if info.is_file() else 0) + "|" + str(info.mtime_sec) + "|" + encoded)
+                seen[key] = True
+                hits.append(kind + "|" + str(info.size if info.is_file() else 0) + "|" + str(info.mtime_sec) + "|" + encoded + "|" + str(index))
             except Exception:
                 continue
         if len(hits) == SEARCH_RESULTS:

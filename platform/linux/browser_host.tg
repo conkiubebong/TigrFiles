@@ -20,3 +20,17 @@ def user_state_dir() -> str:
         return configured
     home: str = environment_value("HOME")
     return path_join(home, ".local/state") if home.startswith("/") else ""
+
+def location_presets() -> list[str]:
+    """Offer home, the filesystem root and common mount directories."""
+    home: str = environment_value("HOME")
+    user: str = environment_value("USER")
+    locations: list[str] = []
+    if home.startswith("/"):
+        locations.append(home)
+    locations.append("/")
+    locations.append("/media")
+    locations.append("/mnt")
+    if user != "" and "/" not in user and user not in [".", ".."]:
+        locations.append("/run/media/" + user)
+    return locations

@@ -16,7 +16,9 @@ from preview_worker import run_preview
 from shell_worker import run_shell
 from tigr_http.loopback import Loopback
 from hexcodec import bytes_to_hex
-from desktop_model import DesktopPane
+from desktop_model import DesktopPane, DesktopRow, parent_path
+from browser_core import resolve
+from file_operations import same_path
 from desktop_ops_smoke import OperationSmoke, locate
 from workspace_smoke import WorkspaceSmoke
 from workspace_session import SessionStore, workspace_state_directory
@@ -32,11 +34,11 @@ def main() -> None:
     if len(args) > 0 and args[0] in ["--file-op", "--file-op-framed"]:
         execute_file_operation(args)
         return
-    if len(args) == 4 and args[0] == "--search-index-build":
-        build_search_index(host.real_path(args[1]), host.real_path(args[2]), args[3])
+    if len(args) >= 4 and args[0] == "--search-index-build":
+        build_search_index([host.real_path(args[1])] + args[4:], host.real_path(args[2]), args[3])
         return
-    if len(args) == 5 and args[0] == "--search-index-query":
-        query_search_index(host.real_path(args[1]), host.real_path(args[2]), args[3], args[4])
+    if len(args) >= 5 and args[0] == "--search-index-query":
+        query_search_index([host.real_path(args[1])] + args[5:], host.real_path(args[2]), args[3], args[4])
         return
     if len(args) == 5 and args[0] == "--preview-worker":
         run_preview(args[1], args[2], args[3], args[4] == "thumb")
@@ -61,13 +63,14 @@ def main() -> None:
     app: DesktopView = DesktopView(root, font_id)
     smoke: bool = len(args) == 3 and args[1] == "--smoke"
     smoke_ops: bool = len(args) == 3 and args[1] == "--smoke-ops"
-    smoke_layout: bool = len(args) == 3 and args[1] in ["--smoke-layout", "--smoke-choose-app"]
+    smoke_locations: bool = len(args) == 5 and args[1] == "--smoke-locations"
+    smoke_layout: bool = smoke_locations or (len(args) == 3 and args[1] in ["--smoke-layout", "--smoke-choose-app"])
     smoke_media: bool = len(args) == 3 and args[1] == "--smoke-media"
     smoke_batch: bool = len(args) == 3 and args[1] == "--smoke-batch"
     smoke_history: bool = len(args) == 4 and args[1] in ["--smoke-history-write", "--smoke-history-read"]
     persistent: bool = not (smoke or smoke_ops or smoke_layout or smoke_media or smoke_batch or smoke_history)
     smoke_session: bool = len(args) == 3 and args[1] in ["--smoke-session-write", "--smoke-session-read"]
-    directory: str = args[2] if smoke_session else args[3] if smoke_history else workspace_state_directory() if persistent else ""
+    directory: str = args[2] if smoke_session else args[4] if smoke_locations else args[3] if smoke_history else workspace_state_directory() if persistent else ""
     session: SessionStore = SessionStore(root, directory)
     if persistent:
         app.restore_session(session.load())
@@ -78,6 +81,8 @@ def main() -> None:
     layout: WorkspaceSmoke = WorkspaceSmoke(args[2] if smoke_layout else "")
     if smoke_layout and args[1] == "--smoke-choose-app":
         layout.choose_app()
+    if smoke_locations:
+        layout.check_locations(host.real_path(args[3]), root)
     ops: OperationSmoke = OperationSmoke(args[2] if smoke_ops else "")
     media_smoke: MediaSmoke = MediaSmoke(args[2] if smoke_media else "")
     batch_smoke: BatchSmoke = BatchSmoke(args[2] if smoke_batch else "")
@@ -157,6 +162,43 @@ def main() -> None:
         count += 1
         if server.fd >= 0:
             poll_inspector(server, token, ui, pixels)
+        if app.requested_root != "":
+            target: str = app.requested_root
+            item: str = app.requested_item
+            folder: bool = app.requested_folder
+            app.requested_root = ""
+            try:
+                if not host.is_dir(target) or not same_path(host.real_path(target), target):
+                    raise ValueError("Vị trí không còn truy cập được.")
+                location: str = item if folder else parent_path(item)
+                if not host.is_dir(resolve(target, location)):
+                    raise ValueError("Thư mục không còn truy cập được.")
+                if item != "":
+                    resolve(target, item)
+                if not session.save(app.session_state()):
+                    raise ValueError("Không thể lưu phiên làm việc.")
+                next_app: DesktopView = DesktopView(target, font_id)
+                next_session: SessionStore = SessionStore(target, directory)
+                next_app.restore_session(next_session.load())
+                next_app.history.load(next_session)
+                next_app.previous_root = app.root
+                if item != "":
+                    next_pane: DesktopPane = next_app.tabs[next_app.active]
+                    next_pane.enter(location)
+                    next_pane.mode = 0
+                    if not folder:
+                        for row in next_pane.rows:
+                            if row.path == item:
+                                next_pane.select(row)
+                                break
+                app.search.close()
+                app.shell.stop()
+                app.media.preview.stop()
+                app.media.thumb.stop()
+                app = next_app
+                session = next_session
+            except Exception as error:
+                app.files.notice = str(error)
         if smoke_session:
             break
         if smoke_layout and layout.verify(app, ui, pixels):
