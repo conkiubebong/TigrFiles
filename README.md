@@ -53,6 +53,8 @@ Chọn **Danh sách**, **Lưới** hoặc **Cột** ở đầu khung tệp. Danh
 
 Trong cửa sổ Tigr Files, nhấn **Ctrl+Space** hoặc bấm **Tìm** trên dải tab. Hộp tìm hiển thị cả ứng dụng đã đăng ký và tệp từ chỉ mục của các vị trí đang bật. Ứng dụng được lấy từ AppsFolder của Windows hoặc danh mục GIO của Debian. Dùng **Enter** để mở ứng dụng. **Hiện trong thư mục** áp dụng cho tệp và thư mục. Dùng **↑/↓** để chọn, **Enter** để vào thư mục hoặc mở tệp bằng ứng dụng mặc định, **Ctrl+Enter** để chọn và xem mục trong thư mục chứa, và **Esc** để đóng.
 
+Trong **Tìm nhanh**, chọn **Ghim** để đưa mục lên đầu và hiện mục khi chưa nhập từ khóa. Chọn **Ẩn kết quả** để loại một mục khỏi các truy vấn sau. Mở **Mục đã ẩn** để hiện lại. Có thể dùng **Ctrl+P** để ghim hoặc bỏ ghim và **Ctrl+H** để ẩn hoặc hiện lại. Trong cùng không gian làm việc, các kết quả khớp được ưu tiên theo thứ tự ghim rồi số lần mở qua Tìm nhanh.
+
 Để mở thẳng hộp tìm khi khởi động, dùng `tigr-files --launcher PATH` với đường dẫn đến thư mục gốc. Bật **Ctrl+Space toàn hệ thống** từ menu tab, hoặc khởi động bằng `tigr-files --global-shortcut PATH`. Cửa sổ Tigr đang chạy sẽ nhận phím khi bạn làm việc trong ứng dụng khác. Tùy chọn áp dụng đến khi tắt trong menu hoặc thoát. Trên Debian, đăng ký trực tiếp dùng X11. Trong phiên Wayland, có thể gán lệnh `tigr-files --launcher PATH` trong cài đặt phím tắt của desktop.
 
 ## Cách hiển thị theo thư mục
@@ -160,7 +162,7 @@ Bộ phát sử dụng libmpv nạp khi cần. Trên Debian 13, cài gói `libmp
 
 ```powershell
 pwsh -File ./build.ps1
-Get-Content out/dist/SHA256SUMS-0.27.0
+Get-Content out/dist/SHA256SUMS-0.28.0
 ```
 
 Nếu checkout module nằm ở vị trí khác, truyền `-ModuleRoot` và `-HttpRepo`. Script kiểm SHA-256 của nguồn libwebp trước khi biên dịch bộ giải mã CPU đi kèm. Hai gói portable chứa bộ giải mã, tài sản giao diện, font DejaVu và thông báo giấy phép. Mỗi gói ghi phiên bản compiler, commit, target và thời điểm build trong `build.json`.

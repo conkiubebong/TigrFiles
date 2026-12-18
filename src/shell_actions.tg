@@ -15,6 +15,7 @@ class ShellActions:
 
     child: ProcChild
     running: bool
+    opened: bool
     command: str
     relative: str
     notice: str
@@ -25,6 +26,7 @@ class ShellActions:
     def __init__(self) -> None:
         self.child = ProcChild()
         self.running = False
+        self.opened = False
         self.command = ""
         self.relative = ""
         self.notice = ""
@@ -38,6 +40,7 @@ class ShellActions:
             return
         self.relative = relative
         self.command = command
+        self.opened = False
         self.info = []
         self.apps = []
         self.page = 0
@@ -70,6 +73,7 @@ class ShellActions:
             if lines[0] == "error" and len(lines) >= 2:
                 self.notice = decode_path(lines[1])
             elif lines[0] == "opened":
+                self.opened = True
                 self.notice = "Đã gửi mục đến ứng dụng hệ thống."
             elif lines[0] == "trash-opened":
                 self.notice = "Đã mở Thùng rác hệ thống."

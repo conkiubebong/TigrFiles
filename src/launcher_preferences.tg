@@ -1,0 +1,160 @@
+"""Local launcher preferences and stable ranking for app and file matches."""
+
+from browser_core import decode_path
+from workspace_session import encode_path
+from tigr_http._bytes import utf8
+
+MAX_LAUNCHER_PREFS = 64
+
+class LauncherEntry:
+    """A registered application or a file result within an indexed root."""
+
+    key: str
+    name: str
+    kind: str
+
+    def __init__(self, key: str = "", name: str = "", kind: str = "") -> None:
+        self.key = key
+        self.name = name
+        self.kind = kind
+
+    def is_app(self) -> bool:
+        """Whether the identifier is an OS application registration."""
+        return self.kind == "app"
+
+    def workspace(self) -> str:
+        """Return the indexed root override for a physical result."""
+        return self.key[5:self.key.find(chr(0))]
+
+    def path(self) -> str:
+        """Return the root-relative path of a physical result."""
+        return self.key[self.key.find(chr(0)) + 1:]
+
+class LauncherChoice:
+    """Saved preference for one exact result identity."""
+
+    item: LauncherEntry
+    pinned: bool
+    hidden: bool
+    opens: int
+
+    def __init__(self, item: LauncherEntry, pinned: bool = False, hidden: bool = False, opens: int = 0) -> None:
+        self.item = item
+        self.pinned = pinned
+        self.hidden = hidden
+        self.opens = opens
+
+class RankedLauncherEntry:
+    """Preserve the search index's order when preferences have equal weight."""
+
+    item: LauncherEntry
+    score: int
+
+    def __init__(self, item: LauncherEntry, score: int) -> None:
+        self.item = item
+        self.score = score
+
+def launcher_score(entry: RankedLauncherEntry) -> int:
+    """Return the priority of a launcher result."""
+    return entry.score
+
+class LauncherPreferences:
+    """Persist bounded preferences within the current workspace session."""
+
+    entries: dict[str, LauncherChoice]
+    revision: int
+
+    def __init__(self) -> None:
+        self.entries = {}
+        self.revision = 0
+
+    def valid(self, item: LauncherEntry) -> bool:
+        """Keep persisted keys and labels bounded and structurally valid."""
+        if item.name == "" or len(utf8(item.name)) > 256 or len(utf8(item.key)) > 1024:
+            return False
+        if item.is_app():
+            return item.key.startswith("app-") and len(item.key) > 4 and chr(0) not in item.key
+        return item.kind in ["file", "zip", "folder"] and item.key.startswith("item-") and len(item.key.split(chr(0))) == 2 and item.path() != ""
+
+    def restore(self, fields: list[str]) -> None:
+        """Read an optional preference record from an existing session."""
+        if len(fields) != 6 or len(self.entries) >= MAX_LAUNCHER_PREFS:
+            return
+        item: LauncherEntry = LauncherEntry(decode_path(fields[1], 1024), decode_path(fields[2], 256), fields[3])
+        if not self.valid(item) or fields[4] not in ["-", "p", "h", "ph"]:
+            return
+        opens: int = int(fields[5])
+        if opens >= 0 and opens <= 999:
+            self.entries[item.key] = LauncherChoice(item, "p" in fields[4], "h" in fields[4], opens)
+            self.revision += 1
+
+    def records(self) -> list[str]:
+        """Serialize preferences without saving the user's search input."""
+        rows: list[str] = []
+        for key in self.entries:
+            choice: LauncherChoice = self.entries[key]
+            flags: str = ("p" if choice.pinned else "") + ("h" if choice.hidden else "")
+            rows.append("launch-pref|" + encode_path(key) + "|" + encode_path(choice.item.name) + "|" +
+                        choice.item.kind + "|" + (flags if flags != "" else "-") + "|" + str(choice.opens))
+        return rows
+
+    def change(self, item: LauncherEntry, kind: str) -> bool:
+        """Toggle a preference or count a successful launch."""
+        if not self.valid(item):
+            return False
+        if item.key not in self.entries and len(self.entries) >= MAX_LAUNCHER_PREFS:
+            discard: str = ""
+            lowest: int = 1000
+            for key in self.entries:
+                other: LauncherChoice = self.entries[key]
+                if not other.pinned and not other.hidden and other.opens < lowest:
+                    lowest = other.opens
+                    discard = key
+            if discard == "":
+                return False
+            del self.entries[discard]
+        if item.key not in self.entries:
+            self.entries[item.key] = LauncherChoice(item)
+        choice: LauncherChoice = self.entries[item.key]
+        choice.item = item
+        if kind == "pin":
+            choice.pinned = not choice.pinned
+        elif kind == "hide":
+            choice.hidden = not choice.hidden
+        else:
+            choice.opens = min(999, choice.opens + 1)
+        if not choice.pinned and not choice.hidden and choice.opens == 0:
+            del self.entries[item.key]
+        self.revision += 1
+        return True
+
+    def saved(self, hidden: bool, locations: list[str]) -> list[LauncherEntry]:
+        """List hidden items for recovery or favorites within the active search scope."""
+        rows: list[LauncherEntry] = []
+        for key in self.entries:
+            choice: LauncherChoice = self.entries[key]
+            item: LauncherEntry = choice.item
+            if hidden:
+                if choice.hidden:
+                    rows.append(item)
+            elif choice.pinned and not choice.hidden:
+                if item.is_app() or item.workspace() == "" or item.workspace() in locations:
+                    rows.append(item)
+        return rows
+
+    def rank(self, matches: list[LauncherEntry]) -> list[LauncherEntry]:
+        """Keep hidden results out and prefer pinned or frequently opened matches."""
+        ranked: list[RankedLauncherEntry] = []
+        for i in range(len(matches)):
+            item: LauncherEntry = matches[i]
+            weight: int = 0
+            if item.key in self.entries:
+                choice: LauncherChoice = self.entries[item.key]
+                if choice.hidden:
+                    continue
+                weight = (1000 if choice.pinned else 0) + choice.opens
+            ranked.append(RankedLauncherEntry(item, weight * 10000 - i))
+        ordered: list[LauncherEntry] = []
+        for result in sorted(ranked, key=launcher_score, reverse=True):
+            ordered.append(result.item)
+        return ordered

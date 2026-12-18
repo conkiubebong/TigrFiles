@@ -69,6 +69,7 @@ class LauncherApps:
     catalog: list[LauncherApp]
     query: str
     rows: list[LauncherApp]
+    results_revision: int
 
     def __init__(self) -> None:
         self.child = ProcChild()
@@ -78,6 +79,7 @@ class LauncherApps:
         self.catalog = []
         self.query = ""
         self.rows = []
+        self.results_revision = 0
 
     def open(self) -> None:
         """Refresh on opening the launcher once the cached catalogue expires."""
@@ -142,6 +144,7 @@ class LauncherApps:
             elif needle in app.folded:
                 later.append(app)
         self.rows += first + later
+        self.results_revision += 1
 
     def close(self) -> None:
         """Reap the catalogue worker when closing its workspace."""

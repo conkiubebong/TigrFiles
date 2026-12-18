@@ -26,6 +26,7 @@ class WorkspaceSearch:
     tab_id: int
     query: str
     rows: list[DesktopRow]
+    results_revision: int
     local_rows: list[DesktopRow]
     locations: list[str]
     status: str
@@ -49,6 +50,7 @@ class WorkspaceSearch:
         self.tab_id = -1
         self.query = ""
         self.rows = []
+        self.results_revision = 0
         self.local_rows = []
         self.locations = []
         self.status = ""
@@ -122,6 +124,7 @@ class WorkspaceSearch:
                 row.workspace = self.locations[index - 1]
             fresh.append(row)
         self.rows = fresh
+        self.results_revision += 1
         self.local_rows = local
         self.status = str(len(self.rows)) + " kết quả"
         if lines[0] == "limited":

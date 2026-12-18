@@ -13,7 +13,8 @@ from daomaiui.views.columns import DvwColumns, dvw_columns_begin, dvw_columns_le
 from file_dialog import FileDialog, MODAL_NAME, verb_label
 from workspace_history import HistoryEntry, WorkspaceHistory
 from workspace_search import WorkspaceSearch
-from launcher_apps import LauncherApps, LauncherApp
+from launcher_apps import LauncherApps
+from launcher_preferences import LauncherEntry, LauncherPreferences
 from file_drag import FileDrag
 from native_clipboard import NativeClipboard
 from clipboard_data import CLIP_ITEMS
@@ -211,6 +212,11 @@ class DesktopView:
     search: WorkspaceSearch
     search_id: int
     launcher_apps: LauncherApps
+    launcher_prefs: LauncherPreferences
+    launcher_pending: LauncherEntry
+    launcher_rows: list[LauncherEntry]
+    launcher_cache: str
+    launcher_hidden: bool
     launcher_query: str
     launcher_focus: bool
     global_shortcut: bool
@@ -284,6 +290,11 @@ class DesktopView:
         self.search = WorkspaceSearch()
         self.search_id = 0
         self.launcher_apps = LauncherApps()
+        self.launcher_prefs = LauncherPreferences()
+        self.launcher_pending = LauncherEntry()
+        self.launcher_rows = []
+        self.launcher_cache = ""
+        self.launcher_hidden = False
         self.global_shortcut = False
         self.shortcut_change = False
         self.launcher_query = ""
@@ -356,6 +367,8 @@ class DesktopView:
                     limit: int = MAX_PINS if fields[0] == "pin" else MAX_RECENT
                     if path != "" and len(places) < limit and path not in places and folder_available(self.root, path):
                         places.append(path)
+                elif fields[0] == "launch-pref":
+                    self.launcher_prefs.restore(fields)
                 elif fields[0] == "search-place" and len(fields) == 2:
                     place: str = decode_path(fields[1])
                     if is_abs(place, host.IS_WINDOWS) and chr(0) not in place:
@@ -424,6 +437,7 @@ class DesktopView:
             rows.append("pin|" + encode_path(pin))
         for place in self.recent:
             rows.append("recent|" + encode_path(place))
+        rows += self.launcher_prefs.records()
         return "\n".join(rows) + "\n"
 
     def activate(self, index: int) -> None:
@@ -1767,6 +1781,7 @@ class DesktopView:
     def open_launcher(self, ui: Ui) -> None:
         """Focus a fresh launcher query while retaining the workspace index."""
         self.launcher_query = ""
+        self.launcher_hidden = False
         self.launcher_focus = True
         self.launcher_result = 0
         self.launcher_selected = ""
@@ -1774,11 +1789,13 @@ class DesktopView:
         self.launcher_apps.open()
         ui.open_modal(LAUNCHER)
 
-    def activate_launcher_item(self, pane: DesktopPane, item: DesktopRow, reveal: bool) -> bool:
+    def activate_launcher_item(self, pane: DesktopPane, item: LauncherEntry, reveal: bool) -> bool:
         """Open or reveal a validated search result from any indexed root."""
-        root: str = self.root if item.workspace == "" else item.workspace
+        workspace: str = item.workspace()
+        relative: str = item.path()
+        root: str = self.root if workspace == "" else workspace
         try:
-            path: str = resolve(root, item.path)
+            path: str = resolve(root, relative)
             if not host.is_file(path) and not host.is_dir(path):
                 raise ValueError("Mục này không còn truy cập được.")
             folder: bool = host.is_dir(path)
@@ -1786,29 +1803,53 @@ class DesktopView:
                 if self.shell.running:
                     raise ValueError("Hãy đợi thao tác mở tệp hiện tại hoàn tất.")
                 self.files.notice = ""
-                self.shell.start(root, item.path, "open")
+                self.shell.start(root, relative, "open")
+                if self.shell.running:
+                    self.launcher_pending = item
                 return True
-            if item.workspace != "":
-                if self.request_workspace(root, item.path, folder and not reveal):
+            if workspace != "":
+                if self.request_workspace(root, relative, folder and not reveal):
+                    if not reveal:
+                        self.launcher_prefs.change(item, "open")
                     return True
                 self.launcher_error = self.files.notice
                 return False
-            location: str = item.path if folder and not reveal else parent_path(item.path)
+            location: str = relative if folder and not reveal else parent_path(relative)
             pane.enter(location)
             pane.mode = 0
             if reveal:
-                self.reveal_in_pane(pane, item.path)
+                self.reveal_in_pane(pane, relative)
+            elif pane.location == location:
+                self.launcher_prefs.change(item, "open")
             return True
         except Exception as error:
             self.launcher_error = str(error)
             return False
 
-    def launcher_identity(self, index: int, app_count: int) -> str:
-        """Keep the selected target stable as background results arrive."""
-        if index < app_count:
-            return "app-" + self.launcher_apps.rows[index].id
-        row: DesktopRow = self.search.rows[index - app_count]
-        return "item-" + row.workspace + chr(0) + row.path
+    def update_launcher_rows(self) -> None:
+        """Refresh the visible order when search results or preferences change."""
+        cache: str = str(self.launcher_hidden) + "|" + str(self.launcher_prefs.revision) + "|" + str(self.search.revision)
+        cache += "|" + str(self.search.results_revision) + "|" + str(len(self.search.rows))
+        cache += "|" + str(self.launcher_apps.results_revision) + "|" + self.launcher_query
+        if cache == self.launcher_cache:
+            return
+        self.launcher_cache = cache
+        needle: str = self.launcher_query.strip().lower()
+        if self.launcher_hidden:
+            self.launcher_rows = []
+            for item in self.launcher_prefs.saved(True, self.search.locations):
+                if needle == "" or needle in item.name.lower():
+                    self.launcher_rows.append(item)
+            return
+        if needle == "":
+            self.launcher_rows = self.launcher_prefs.rank(self.launcher_prefs.saved(False, self.search.locations))
+            return
+        matches: list[LauncherEntry] = []
+        for app in self.launcher_apps.rows:
+            matches.append(LauncherEntry("app-" + app.id, app.name, "app"))
+        for row in self.search.rows:
+            matches.append(LauncherEntry("item-" + row.workspace + chr(0) + row.path, row.entry.name, row.entry.kind))
+        self.launcher_rows = self.launcher_prefs.rank(matches)
 
     def draw_launcher(self, ui: Ui, pane: DesktopPane) -> None:
         """Draw and operate the keyboard-first search dialog over the workspace."""
@@ -1817,7 +1858,7 @@ class DesktopView:
         ui.label(LAUNCHER)
         ui.label_fit("↑ ↓ Chọn   ·   Enter Mở   ·   Ctrl+Enter Hiện vị trí", 0)
         opts: DinLineOpts = DinLineOpts()
-        opts.placeholder = "Nhập tên ứng dụng, tệp hoặc thư mục"
+        opts.placeholder = "Lọc các mục đã ẩn" if self.launcher_hidden else "Nhập tên ứng dụng, tệp hoặc thư mục"
         opts.clear_button = True
         opts.max_len = 300
         opts.skip_vert = True
@@ -1837,32 +1878,36 @@ class DesktopView:
             self.launcher_result = 0
             self.launcher_selected = ""
             self.launcher_error = ""
-        self.search.tick(self.root, LAUNCHER_SEARCH, self.launcher_query)
-        self.launcher_apps.match(self.launcher_query)
-        app_count: int = len(self.launcher_apps.rows)
-        file_count: int = len(self.search.rows) if self.launcher_query.strip() != "" else 0
-        count: int = app_count + file_count
+        if not self.launcher_hidden:
+            self.search.tick(self.root, LAUNCHER_SEARCH, self.launcher_query)
+            self.launcher_apps.match(self.launcher_query)
+        self.update_launcher_rows()
+        count: int = len(self.launcher_rows)
         message: str = self.search.message()
-        if app_count > 0:
-            message = str(app_count) + " ứng dụng" + (" · " + message if message != "" else "")
-        elif self.launcher_apps.error != "" and self.launcher_query.strip() != "":
-            message = self.launcher_apps.error + (" · " + message if message != "" else "")
+        if self.launcher_hidden:
+            message = str(count) + " mục đã ẩn"
+        elif self.launcher_query.strip() == "":
+            message = "Mục đã ghim" if count > 0 else "Tìm ứng dụng hệ thống và các vị trí tệp đang bật."
+        elif self.launcher_apps.error != "":
+            message = self.launcher_apps.error + " · " + str(count) + " kết quả"
+        elif not self.search.running and not self.search.starting and not self.launcher_apps.running:
+            message = str(count) + " kết quả"
         elif message == "":
-            message = "Tìm ứng dụng hệ thống và các vị trí tệp đang bật."
+            message = "Đang tìm…"
         ui.label_fit(self.launcher_error if self.launcher_error != "" else message, 0)
         selected: int = max(0, min(count - 1, self.launcher_result))
         selection_lost: bool = self.launcher_selected != "" and count == 0
-        if self.launcher_selected != "" and count > 0 and self.launcher_identity(selected, app_count) != self.launcher_selected:
+        if self.launcher_selected != "" and count > 0 and self.launcher_rows[selected].key != self.launcher_selected:
             selection_lost = True
             for i in range(count):
-                if self.launcher_identity(i, app_count) == self.launcher_selected:
+                if self.launcher_rows[i].key == self.launcher_selected:
                     selected = i
                     selection_lost = False
                     break
         selected += ui.raw_key_downs(DUI_KEY_DOWN) - ui.raw_key_downs(DUI_KEY_UP)
         self.launcher_result = max(0, min(count - 1, selected))
-        self.launcher_selected = self.launcher_identity(self.launcher_result, app_count) if count > 0 else ""
-        shown: int = max(1, min(6, (ui.screen_h - ui.px(230)) // max(1, ui.px(41))))
+        self.launcher_selected = self.launcher_rows[self.launcher_result].key if count > 0 else ""
+        shown: int = max(1, min(6, (ui.screen_h - ui.px(270)) // max(1, ui.px(41))))
         first: int = max(0, min(self.launcher_result - shown + 1, count - shown))
         row_h: int = ui.px(41)
         row_w: int = ui.available_width()
@@ -1870,66 +1915,102 @@ class DesktopView:
         x: int = ui.ax
         top: int = ui.ay
         request: int = 0
+        preference: str = ""
         if opts.focused and not selection_lost:
             for i in range(0, len(ui.events), DUI_EV_STRIDE):
-                if ui.events[i] == DUI_EV_KEY_DOWN and ui.events[i + 1] == DUI_KEY_ENTER and ui.events[i + 3] == 0:
-                    mods: int = ui.events[i + 2]
-                    if mods == DUI_MOD_CTRL:
-                        request = 2
-                    elif mods == 0:
-                        request = 1
+                if ui.events[i] != DUI_EV_KEY_DOWN or ui.events[i + 3] != 0:
+                    continue
+                mods: int = ui.events[i + 2]
+                pressed: int = ui.events[i + 1]
+                if pressed == DUI_KEY_ENTER and mods == 0:
+                    request = 1
+                elif pressed == DUI_KEY_ENTER and mods == DUI_MOD_CTRL:
+                    request = 2
+                elif pressed == ord("P") and mods == DUI_MOD_CTRL and not self.launcher_hidden:
+                    preference = "pin"
+                elif pressed == ord("H") and mods == DUI_MOD_CTRL:
+                    preference = "hide"
         for i in range(first, min(count, first + shown)):
-            name: str = ""
-            identity: str = self.launcher_identity(i, app_count)
-            detail: str = ""
-            kind: str = "app"
-            if i < app_count:
-                app: LauncherApp = self.launcher_apps.rows[i]
-                name = app.name
-                detail = "Ứng dụng"
-            else:
-                row: DesktopRow = self.search.rows[i - app_count]
-                name = row.entry.name
-                kind = row.entry.kind
-                location: str = self.root if row.workspace == "" else row.workspace
-                detail = host.path_join(location, row.path)
+            item: LauncherEntry = self.launcher_rows[i]
+            identity: str = item.key
+            detail: str = "Ứng dụng"
+            if not item.is_app():
+                location: str = self.root if item.workspace() == "" else item.workspace()
+                detail = host.path_join(location, item.path())
+            pinned: bool = identity in self.launcher_prefs.entries and self.launcher_prefs.entries[identity].pinned
+            if pinned:
+                detail = "Đã ghim · " + detail
             y: int = top + (i - first) * row_h
             id: int = ui.make_id("launcher-" + identity)
             ui.interact(id, x, y, row_w, row_h - 2, DUI_SENSE_CLICK | DUI_SENSE_HOVER, "button")
-            ui.inspect_label(id, name)
+            ui.inspect_label(id, item.name)
             ui.inspect_bool(id, "selected", i == self.launcher_result)
-            ui.inspect_bool(id, "application", i < app_count)
+            ui.inspect_bool(id, "application", item.is_app())
+            ui.inspect_bool(id, "pinned", pinned)
             if i == self.launcher_result or ui.last.hovered:
                 rect(ui, x, y, row_w, row_h - 2, 8, ACTIVE)
-            file_icon(ui, x + 9, y + 9, kind)
-            self.draw_search_name(ui, x + 41, y + 3, row_w - 53, name)
+            file_icon(ui, x + 9, y + 9, item.kind)
+            self.draw_search_name(ui, x + 41, y + 3, row_w - 53, item.name)
             label(ui, x + 41, y + 22, row_w - 53, detail, self.small, MUTED)
-            if ui.last.clicked:
+            if ui.last.clicked or ui.last.secondary_clicked:
                 self.launcher_result = i
                 self.launcher_selected = identity
                 ui.request_focus(key)
+            if ui.last.secondary_clicked:
+                ui.open_popup_at("launcher-item-actions", ui.pointer_x, ui.pointer_y)
             if ui.last.double_clicked:
                 request = 1
+        target: LauncherEntry = self.launcher_rows[self.launcher_result] if count > 0 else LauncherEntry()
         ui.begin_row()
-        ui.begin_disabled(count == 0)
+        ui.begin_disabled(count == 0 or self.launcher_hidden)
         if ui.button("Mở"):
             request = 1
         ui.end_disabled()
-        ui.begin_disabled(count == 0 or self.launcher_result < app_count)
+        ui.begin_disabled(count == 0 or target.is_app() or self.launcher_hidden)
         if ui.button("Hiện trong thư mục"):
             request = 2
         ui.end_disabled()
         cancelled: bool = ui.button("Đóng") or ui.raw_key_downs(DUI_KEY_ESCAPE) > 0
         ui.end_row()
+        ui.begin_row()
+        ui.begin_disabled(count == 0)
+        pinned: bool = target.key in self.launcher_prefs.entries and self.launcher_prefs.entries[target.key].pinned
+        pin_action: str = "Bỏ ghim" if pinned else "Ghim"
+        hide_action: str = "Hiện lại" if self.launcher_hidden else "Ẩn kết quả"
+        if not self.launcher_hidden and ui.button(pin_action):
+            preference = "pin"
+        if ui.button(hide_action):
+            preference = "hide"
+        ui.end_disabled()
+        if ui.button("Kết quả tìm" if self.launcher_hidden else "Mục đã ẩn"):
+            self.launcher_hidden = not self.launcher_hidden
+            self.launcher_query = ""
+            self.launcher_result = 0
+            self.launcher_selected = ""
+            self.launcher_error = ""
+            ui.request_focus(key)
+        ui.end_row()
+        if ui.begin_popup("launcher-item-actions"):
+            if not self.launcher_hidden and ui.menu_item(pin_action + "    Ctrl+P"):
+                preference = "pin"
+            if ui.menu_item(hide_action + "    Ctrl+H"):
+                preference = "hide"
+            ui.end_popup()
+        if not cancelled and count > 0 and preference != "":
+            if not self.launcher_prefs.change(target, preference):
+                self.launcher_error = "Không thể lưu thêm mục này."
+            request = 0
         activated: bool = False
-        if not cancelled and count > 0 and request != 0:
-            if self.launcher_result >= app_count:
-                activated = self.activate_launcher_item(pane, self.search.rows[self.launcher_result - app_count], request == 2)
+        if not cancelled and count > 0 and request != 0 and not self.launcher_hidden:
+            if not target.is_app():
+                activated = self.activate_launcher_item(pane, target, request == 2)
             elif request == 1:
                 if self.shell.running:
                     self.launcher_error = "Hãy đợi thao tác mở hiện tại hoàn tất."
                 else:
-                    self.shell.start(self.root, "", "launch-registered-app", self.launcher_apps.rows[self.launcher_result].id)
+                    self.shell.start(self.root, "", "launch-registered-app", target.key[4:])
+                    if self.shell.running:
+                        self.launcher_pending = target
                     activated = True
         if cancelled or activated:
             self.search.leave()
@@ -2110,6 +2191,10 @@ class DesktopView:
         self.search.poll()
         self.launcher_apps.poll()
         self.shell.poll()
+        if self.launcher_pending.key != "" and not self.shell.running:
+            if self.shell.opened:
+                self.launcher_prefs.change(self.launcher_pending, "open")
+            self.launcher_pending = LauncherEntry()
         self.poll_clipboard(ui)
         if self.pending_properties != "":
             self.desktop_action(ui, self.pending_properties, "properties")
