@@ -18,7 +18,7 @@ class FolderOrder:
     density: int
     grid_size: int
 
-    def __init__(self, field: int = 0, reverse: bool = False, group: int = 0, density: int = 0, grid_size: int = 0) -> None:
+    def __init__(self, field: int = 0, reverse: bool = False, group: int = 0, density: int = -1, grid_size: int = -1) -> None:
         self.sort_field = field
         self.reverse = reverse
         self.group = group

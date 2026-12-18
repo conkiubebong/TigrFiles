@@ -59,6 +59,12 @@ Chọn **Sao chép đường dẫn** hoặc nhấn **Ctrl+Shift+C** để đưa 
 
 Để mở thẳng hộp tìm khi khởi động, dùng `tigr-files --launcher PATH` với đường dẫn đến thư mục gốc. Bật **Ctrl+Space toàn hệ thống** từ menu tab, hoặc khởi động bằng `tigr-files --global-shortcut PATH`. Cửa sổ Tigr đang chạy sẽ nhận phím khi bạn làm việc trong ứng dụng khác. Tùy chọn áp dụng đến khi tắt trong menu hoặc thoát. Trên Debian, đăng ký trực tiếp dùng X11. Trong phiên Wayland, có thể gán lệnh `tigr-files --launcher PATH` trong cài đặt phím tắt của desktop.
 
+## Cài đặt
+
+Mở **Cài đặt** trong menu trên dải tab. Mục **Giao diện** đổi nền sáng hoặc tối, ẩn hiện khung xem trước và đưa các vách ngăn về kích thước mặc định. Mục **Duyệt tệp** đặt mật độ hàng và cỡ biểu tượng chung, cùng chế độ xem và số khung cho tab mới. Trong **Sắp xếp**, chọn **Theo cài đặt chung** để một thư mục dùng lại mặc định của không gian làm việc.
+
+Mục **Phím tắt** chọn **Ctrl+Space**, **Ctrl+K** hoặc **Tắt** cho Tìm nhanh trong cửa sổ. **Ctrl+Space toàn hệ thống** có công tắc riêng cho phiên đang chạy. Các tùy chọn còn lại được lưu theo không gian làm việc.
+
 ## Cách hiển thị theo thư mục
 
 Trong menu **Sắp xếp**, chọn mật độ hàng tiêu chuẩn, gọn hoặc thoáng khi xem Danh sách hay Cột. Trong chế độ Lưới, cùng menu có ba cỡ biểu tượng và ảnh thu nhỏ. Tigr Files lưu cả hai thiết lập theo thư mục, áp dụng khi mở thư mục đó ở tab hoặc khung khác và khôi phục sau khi khởi động lại.
@@ -170,7 +176,7 @@ Bộ phát sử dụng libmpv nạp khi cần. Trên Debian 13, cài gói `libmp
 
 ```powershell
 pwsh -File ./build.ps1
-Get-Content out/dist/SHA256SUMS-0.39.0
+Get-Content out/dist/SHA256SUMS-0.40.0
 ```
 
 Nếu checkout module nằm ở vị trí khác, truyền `-ModuleRoot` và `-HttpRepo`. Script kiểm SHA-256 của nguồn libwebp trước khi biên dịch bộ giải mã CPU đi kèm. Hai gói portable chứa bộ giải mã, tài sản giao diện, font DejaVu và thông báo giấy phép. Mỗi gói ghi phiên bản compiler, commit, target và thời điểm build trong `build.json`.

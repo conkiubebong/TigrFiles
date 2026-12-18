@@ -1,0 +1,51 @@
+"""Defaults and shortcut choices stored in a workspace session."""
+
+from daomaiui.core.types import DUI_KEY_SPACE
+from folder_order import DENSITY_LABELS, GRID_SIZE_LABELS
+
+SETTINGS = "Cài đặt"
+VIEW_LABELS: list[str] = ["Danh sách", "Lưới", "Cột"]
+LAUNCHER_KEYS: list[str] = ["Ctrl+Space", "Ctrl+K", "Tắt"]
+
+class WorkspaceSettings:
+    """The default presentation and key choices for one workspace."""
+
+    density: int
+    grid_size: int
+    tab_view: int
+    split_tab: bool
+    launcher_key: int
+
+    def __init__(self) -> None:
+        self.density = 0
+        self.grid_size = 0
+        self.tab_view = 0
+        self.split_tab = False
+        self.launcher_key = 0
+
+    def restore(self, fields: list[str]) -> None:
+        """Ignore a malformed settings record without partially applying it."""
+        if len(fields) != 6:
+            return
+        density: int = int(fields[1])
+        size: int = int(fields[2])
+        view: int = int(fields[3])
+        key: int = int(fields[5])
+        if 0 <= density < len(DENSITY_LABELS) and 0 <= size < len(GRID_SIZE_LABELS) and 0 <= view < len(VIEW_LABELS) and fields[4] in ["0", "1"] and 0 <= key < len(LAUNCHER_KEYS):
+            self.density = density
+            self.grid_size = size
+            self.tab_view = view
+            self.split_tab = fields[4] == "1"
+            self.launcher_key = key
+
+    def record(self) -> str:
+        """Serialize preferences alongside existing layout and folder records."""
+        return "preferences|" + str(self.density) + "|" + str(self.grid_size) + "|" + str(self.tab_view) + "|" + ("1" if self.split_tab else "0") + "|" + str(self.launcher_key)
+
+    def launch_key(self, key: int) -> bool:
+        """Match the configured workspace-local shortcut."""
+        return (self.launcher_key == 0 and key == DUI_KEY_SPACE) or (self.launcher_key == 1 and key == ord("K"))
+
+    def launcher_label(self) -> str:
+        """Keep the tab menu label synchronized with the local shortcut."""
+        return "Tìm nhanh" + ("    " + LAUNCHER_KEYS[self.launcher_key] if self.launcher_key < 2 else "")

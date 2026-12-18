@@ -26,7 +26,16 @@ def prepare_session_smoke(app: DesktopView, mode: str) -> None:
         app.sidebar_open = False
         app.show_preview = False
         app.preview_width = 276
+        app.settings.density = 2
+        app.settings.grid_size = 1
+        app.settings.tab_view = 2
+        app.settings.split_tab = True
+        app.settings.launcher_key = 1
         return
+    assert app.settings.record() == "preferences|2|1|2|1|1"
+    app.settings.restore(["preferences", "1", "2", "1", "0", "99"])
+    assert app.settings.record() == "preferences|2|1|2|1|1"
+    assert app.settings.launch_key(ord("K"))
     order: FolderOrder = app.orders["Tài liệu"]
     assert order.sort_field == 2 and order.reverse and order.group == 1
     assert order.density == 1 and order.grid_size == 2
