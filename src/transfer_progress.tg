@@ -1,0 +1,27 @@
+"""Track the data copied for one staged source item."""
+
+import browser_host as host
+from archive_pipe import report_transfer
+
+class TransferProgress:
+    """Throttle reports independently of how long the copy runs."""
+
+    enabled: bool
+    total: int
+    bytes: int
+    last_report: int
+
+    def __init__(self, enabled: bool) -> None:
+        self.enabled = enabled
+        self.total = 0
+        self.bytes = 0
+        self.last_report = -1000
+
+    def sample(self, copied: int, force: bool = False) -> None:
+        """Report primary file data bytes, with a separate final sample."""
+        started: bool = self.bytes == 0 and copied > 0
+        self.bytes = max(self.bytes, copied)
+        now: int = host.monotonic_millis()
+        if force or started or now - self.last_report >= 150:
+            report_transfer(self.bytes, self.total)
+            self.last_report = now

@@ -1,0 +1,52 @@
+"""Copy one staged regular file using bounded native Linux I/O."""
+
+import mem
+from tigrfs_linux import _open, _errno, _err_code, __close, __read, __write, fchmod
+from transfer_progress import TransferProgress
+
+COPY_BUFFER = 1048576
+RETRY = 4
+
+def copy_with_progress(source: str, target: str, mode: int, progress: TransferProgress) -> None:
+    """Preserve permission bits and count only data written to the stage."""
+    block: int = mem.alloc(COPY_BUFFER)
+    if block == 0:
+        raise ValueError("Không đủ bộ nhớ để sao chép tệp.")
+    source_fd: int = -1
+    target_fd: int = -1
+    try:
+        # Use O_NOFOLLOW and O_NONBLOCK for the source and O_EXCL for the stage.
+        source_fd = _open(source, 131072 | 2048, 0, "open")
+        target_fd = _open(target, 1 | 64 | 128, mode, "open")
+        while True:
+            size: int = __read(i32(source_fd), block, COPY_BUFFER)
+            if size < 0:
+                code: int = _errno()
+                if code == RETRY:
+                    continue
+                raise _err_code("read", source, code)
+            if size == 0:
+                break
+            offset: int = 0
+            while offset < size:
+                written: int = __write(i32(target_fd), block + offset, size - offset)
+                if written < 0:
+                    code: int = _errno()
+                    if code == RETRY:
+                        continue
+                    raise _err_code("write", target, code)
+                if written == 0:
+                    raise ValueError("Không thể ghi tiếp vào tệp đích.")
+                offset += written
+                progress.sample(progress.bytes + written)
+        fchmod(i32(target_fd), u32(mode))
+        closed: i32 = __close(i32(target_fd))
+        target_fd = -1
+        if closed != i32(0):
+            raise _err_code("close", target, _errno())
+    finally:
+        if source_fd >= 0:
+            __close(i32(source_fd))
+        if target_fd >= 0:
+            __close(i32(target_fd))
+        mem.free(block)

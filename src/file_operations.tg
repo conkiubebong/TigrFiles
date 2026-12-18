@@ -6,6 +6,8 @@ from archive_task import ArchiveCancelled, ArchiveTask
 from archive_request import ZIP_BYTES, ZIP_ENTRIES
 from undo_guard import guard_digest, undo_fingerprint
 from browser_fs import mount_key, rename_unoccupied
+from copy_transfer import copy_with_progress
+from transfer_progress import TransferProgress
 from tigrfs.types import FileInfo, FsError, KIND_CROSS_DEVICE, KIND_EXISTS, KIND_NOT_FOUND, KIND_NOT_EMPTY
 from zip_file import EntryReader, ZipFile, ZipFileEntry, ZipFileWriter, make_dirs
 from zip_writer import METHOD_DEFLATE
@@ -92,7 +94,7 @@ def publish(source: str, parent: str, name: str, directory: bool, keep_both: boo
                 return FileResult("conflict", target)
     raise ValueError("Đã hết tên thay thế. Hãy chọn tên khác.")
 
-def copy_tree(source: str, target: str, depth: int, mount: int) -> None:
+def copy_tree(source: str, target: str, depth: int, mount: int, transfer: TransferProgress) -> None:
     """Copy regular filesystem entries into a freshly allocated private stage."""
     if depth > MAX_DEPTH:
         raise ValueError("Thư mục lồng quá sâu.")
@@ -100,13 +102,16 @@ def copy_tree(source: str, target: str, depth: int, mount: int) -> None:
         raise ValueError("Thư mục chứa điểm gắn ổ đĩa.")
     info: FileInfo = host.lstat(source)
     if info.is_file():
-        host.copy_file(source, target)
+        if transfer.enabled:
+            copy_with_progress(source, target, info.mode, transfer)
+        else:
+            host.copy_file(source, target)
         return
     if not info.is_dir():
         raise ValueError("Thư mục chứa liên kết hoặc tệp đặc biệt.")
     host.create_dir(target)
     for item in host.read_dir(source):
-        copy_tree(host.path_join(source, item.name), host.path_join(target, item.name), depth + 1, mount)
+        copy_tree(host.path_join(source, item.name), host.path_join(target, item.name), depth + 1, mount, transfer)
 
 def clean_stage(stage: str) -> str:
     """Remove a stage that the current operation allocated."""
@@ -403,23 +408,27 @@ def same_info(before: FileInfo, after: FileInfo) -> bool:
     """Detect a changed source file before removing the original of a cross-volume move."""
     return before.kind == after.kind and before.inode == after.inode and before.size == after.size and before.mtime_sec == after.mtime_sec and before.mtime_nsec == after.mtime_nsec
 
-def snapshot_walk(path: str, relative: str, mount: int, depth: int, rows: list[str]) -> None:
-    """Record a bounded tree while rejecting mount points before visiting them."""
+def snapshot_walk(path: str, relative: str, mount: int, depth: int, rows: list[str], record: bool) -> int:
+    """Measure the tree and optionally record metadata for cross-volume retirement."""
     if depth > MAX_DEPTH or mount_key(path) != mount:
         raise ValueError("Cây nguồn quá sâu hoặc chứa điểm gắn ổ đĩa.")
     info: FileInfo = host.lstat(path)
     if not (info.is_dir() or info.is_file()):
         raise ValueError("Không thể chuyển cây nguồn chứa mục đặc biệt.")
-    rows.append(relative + chr(0) + str(info.kind) + ":" + str(info.inode) + ":" + str(info.size) + ":" + str(info.mtime_sec) + ":" + str(info.mtime_nsec))
-    if info.is_dir():
-        for item in host.read_dir(path):
-            child: str = item.name if relative == "" else relative + "/" + item.name
-            snapshot_walk(host.path_join(path, item.name), child, mount, depth + 1, rows)
+    if record:
+        rows.append(relative + chr(0) + str(info.kind) + ":" + str(info.inode) + ":" + str(info.size) + ":" + str(info.mtime_sec) + ":" + str(info.mtime_nsec))
+    if info.is_file():
+        return info.size
+    size: int = 0
+    for item in host.read_dir(path):
+        child: str = item.name if relative == "" else relative + "/" + item.name
+        size += snapshot_walk(host.path_join(path, item.name), child, mount, depth + 1, rows, record)
+    return size
 
 def snapshot(source: str) -> list[str]:
     """Record relative names and metadata before copying a cross-volume source."""
     rows: list[str] = []
-    snapshot_walk(source, "", mount_key(source), 0, rows)
+    snapshot_walk(source, "", mount_key(source), 0, rows, True)
     return rows
 
 def finish_cross(source: str, target: FileResult, original: list[str], before: FileInfo) -> FileResult:
@@ -447,14 +456,23 @@ def finish_cross(source: str, target: FileResult, original: list[str], before: F
             clean_stage(retire)
         return FileResult("partial", target.path, "Đã sao chép. Không thể dọn mục nguồn tại " + (retire if moved_to_stage else source))
 
-def staged(source: str, destination: str, name: str, info: FileInfo, keep_both: bool, cross_move: bool) -> FileResult:
+def staged(source: str, destination: str, name: str, info: FileInfo, keep_both: bool, cross_move: bool, report_transfer: bool) -> FileResult:
     """Prepare data in the destination volume and publish it only when complete."""
-    original: list[str] = snapshot(source) if cross_move else []
+    transfer: TransferProgress = TransferProgress(report_transfer)
+    original: list[str] = []
+    mount: int = mount_key(source)
+    if cross_move or report_transfer:
+        transfer.total = snapshot_walk(source, "", mount, 0, original, cross_move)
+        if report_transfer:
+            transfer.sample(0, True)
     stage: str = host.make_temp_dir(destination, ".tigr-files-write-")
     payload: str = host.path_join(stage, "payload")
     result: FileResult = FileResult("error")
     try:
-        copy_tree(source, payload, 0, mount_key(source))
+        copy_tree(source, payload, 0, mount, transfer)
+        if report_transfer:
+            transfer.total = transfer.bytes
+            transfer.sample(transfer.bytes, True)
         result = publish(payload, destination, name, info.is_dir(), keep_both)
         if result.state == "done" and cross_move:
             result = finish_cross(source, result, original, info)
@@ -517,7 +535,7 @@ def perform_undo(root: str, relative: str, original: str, expected: str) -> File
             pass
     return result
 
-def perform(root: str, verb: str, relative: str, to_folder: str, new_name: str, keep_both: bool, capture_undo: bool = False) -> FileResult:
+def perform(root: str, verb: str, relative: str, to_folder: str, new_name: str, keep_both: bool, capture_undo: bool = False, report_transfer: bool = False) -> FileResult:
     """Apply one desktop operation within the chosen root without overwriting."""
     if verb == "undo" and capture_undo:
         return perform_undo(root, relative, to_folder, new_name)
@@ -558,7 +576,7 @@ def perform(root: str, verb: str, relative: str, to_folder: str, new_name: str, 
             return result
         if verb == "rename":
             raise ValueError("Không thể đổi tên qua hai ổ đĩa.")
-        return staged(source, destination, name, info, keep_both, True)
+        return staged(source, destination, name, info, keep_both, True, report_transfer)
     if not keep_both and held_name(target):
         return FileResult("conflict", target)
-    return staged(source, destination, name, info, keep_both, False)
+    return staged(source, destination, name, info, keep_both, False, report_transfer)

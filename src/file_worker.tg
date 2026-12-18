@@ -24,7 +24,8 @@ def execute_file_operation(args: list[str]) -> None:
     """Run a file operation in the same executable, without starting the UI."""
     result: FileResult = FileResult("error", "", "Lệnh thao tác tệp không hợp lệ.")
     archive: bool = args[0] in ["--zip-create", "--zip-extract"]
-    framed: bool = archive or args[0] == "--file-op-framed"
+    transfer: bool = args[0] == "--file-op-transfer"
+    framed: bool = archive or transfer or args[0] == "--file-op-framed"
     recycle: bool = len(args) == 7 and args[2] == "trash"
     try:
         if args[0] == "--zip-create" and len(args) in [5, 6]:
@@ -55,9 +56,9 @@ def execute_file_operation(args: list[str]) -> None:
                 source_root: str = host.real_path(host.path_dir(args[3]))
                 source_name: str = host.path_base(args[3])
                 destination: str = resolve(root, args[4])
-                result = perform(source_root, args[2], source_name, "absolute:" + destination, "", args[6] == "keep")
+                result = perform(source_root, args[2], source_name, "absolute:" + destination, "", args[6] == "keep", False, transfer)
             else:
-                result = perform(root, args[2], args[3], args[4], args[5], args[6] == "keep", framed)
+                result = perform(root, args[2], args[3], args[4], args[5], args[6] == "keep", framed, transfer)
     except ArchiveCancelled as error:
         result = FileResult("cancelled", "", str(error))
     except ValueError as error:

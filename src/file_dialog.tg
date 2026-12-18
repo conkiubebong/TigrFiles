@@ -97,8 +97,9 @@ class FileDialog:
     archive_items: list[str]
     archive_count: int
     archive_bytes: int
-    archive_offset: int
     archive_total: int
+    transfer_bytes: int
+    transfer_total: int
     archive_control: str
     archive_cancel: int
 
@@ -139,8 +140,9 @@ class FileDialog:
         self.archive_items = []
         self.archive_count = 0
         self.archive_bytes = 0
-        self.archive_offset = 0
         self.archive_total = -1
+        self.transfer_bytes = 0
+        self.transfer_total = -1
         self.archive_control = ""
         self.archive_cancel = 0
 
@@ -291,14 +293,16 @@ class FileDialog:
             elif self.verb == "extract":
                 cmd.args = ["--zip-extract", self.root, self.source, to, policy]
             else:
-                cmd.args = ["--file-op-framed", self.root, self.verb, self.source, to, name, policy]
+                entry: str = "--file-op-transfer" if self.verb in ["copy", "move"] else "--file-op-framed"
+                cmd.args = [entry, self.root, self.verb, self.source, to, name, policy]
+            self.transfer_bytes = 0
+            self.transfer_total = -1
             if self.verb in ["compress", "extract"]:
                 self.archive_control = host.make_temp_dir("", ".tigr-files-zip-")
                 self.archive_cancel = 0
                 self.archive_total = -1
                 self.archive_count = 0
                 self.archive_bytes = 0
-                self.archive_offset = 0
                 cmd.args.append(self.archive_control)
             self.child = proc_spawn(cmd)
             self.running = True
@@ -327,14 +331,15 @@ class FileDialog:
         cmd.args = ["--zip-create", self.root, destination, name, policy]
         cmd.input_text("\n".join(rows))
 
-    def read_archive_progress(self) -> None:
+    def read_worker_progress(self) -> None:
         """Consume complete progress records while leaving stdout for the result."""
         data: list[int] = self.child.err_buf.data
-        for i in range(self.archive_offset, len(data)):
+        consumed: int = 0
+        for i in range(len(data)):
             if data[i] != 10:
                 continue
-            fields: list[str] = decode_all(data[self.archive_offset:i]).split("|")
-            self.archive_offset = i + 1
+            fields: list[str] = decode_all(data[consumed:i]).split("|")
+            consumed = i + 1
             if len(fields) in [3, 4] and fields[0] == "zip":
                 try:
                     self.archive_count = int(fields[1])
@@ -343,6 +348,14 @@ class FileDialog:
                         self.archive_total = int(fields[3])
                 except Exception:
                     pass
+            elif len(fields) == 3 and fields[0] == "file":
+                try:
+                    self.transfer_bytes = int(fields[1])
+                    self.transfer_total = int(fields[2])
+                except Exception:
+                    pass
+        if consumed > 0:
+            self.child.err_buf.data = data[consumed:]
 
     def poll(self, wait_ms: int = 0) -> None:
         """Collect a finished worker result on the UI thread."""
@@ -354,8 +367,8 @@ class FileDialog:
         if not self.running:
             return
         active: bool = self.child.pump(wait_ms)
-        if self.archive_control != "":
-            self.read_archive_progress()
+        if self.archive_control != "" or self.verb in ["copy", "move"]:
+            self.read_worker_progress()
         if active:
             return
         self.running = False
@@ -503,6 +516,15 @@ class FileDialog:
                     ui.progress(self.archive_bytes, self.archive_total)
             elif self.verb == "extract":
                 ui.label("Đang kiểm tra nội dung ZIP…")
+            elif self.transfer_total >= 0 and self.verb in ["copy", "move"]:
+                if self.transfer_bytes <= self.transfer_total:
+                    ui.label("Đã sao chép " + str(self.transfer_bytes) + " / " + str(self.transfer_total) + " byte")
+                    if self.transfer_total > 0:
+                        factor: int = 1 + self.transfer_total // 9000000000000000
+                        ui.set_next_width_fill()
+                        ui.progress(self.transfer_bytes // factor, self.transfer_total // factor)
+                else:
+                    ui.label("Đã sao chép " + str(self.transfer_bytes) + " byte")
             else:
                 ui.label("Đang thực hiện. Hãy chờ tác vụ hoàn tất…")
             ui.begin_row()

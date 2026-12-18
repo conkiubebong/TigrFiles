@@ -17,3 +17,7 @@ def read_selection(limit: int) -> list[int]:
 def report_zip(count: int, processed: int, total: int) -> None:
     """Write one progress record independently of the final reply."""
     posix_write_all(2, ascii_bytes(zip_progress_line(count, processed, total)))
+
+def report_transfer(processed: int, total: int) -> None:
+    """Send the copied data bytes and estimated source size to the UI."""
+    posix_write_all(2, ascii_bytes("file|" + str(processed) + "|" + str(total) + "\n"))

@@ -38,7 +38,7 @@ def main() -> None:
     if len(args) == 1 and args[0] == "--clipboard-read":
         clipboard_worker()
         return
-    if len(args) > 0 and args[0] in ["--file-op", "--file-op-framed", "--zip-create", "--zip-extract"]:
+    if len(args) > 0 and args[0] in ["--file-op", "--file-op-framed", "--file-op-transfer", "--zip-create", "--zip-extract"]:
         execute_file_operation(args)
         return
     if len(args) >= 4 and args[0] == "--search-index-build":
