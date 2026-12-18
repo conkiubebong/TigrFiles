@@ -131,6 +131,8 @@ Chọn một hoặc nhiều mục, mở **Thao tác → Chuyển vào Thùng rá
 
 Chọn **Mở Thùng rác** trong menu tab, hoặc **Khôi phục trong Thùng rác…** ở lịch sử, để mở giao diện khôi phục của hệ điều hành. Windows dùng Recycle Bin. Debian dùng Thùng rác tương thích freedesktop qua GIO và cần trình quản lý tệp có hỗ trợ URI để mở. Nếu hệ điều hành từ chối chuyển một mục vào Thùng rác, tác vụ báo lỗi và giữ mục tại nguồn.
 
+Chọn **Duyệt Thùng rác** trong menu tab để xem đường dẫn gốc, ngày xóa và khôi phục từng mục ngay trong Tigr. Khi đã có một mục tại tên gốc, Tigr báo trùng tên. Dùng **Làm mới** để cập nhật danh sách sau khi thay đổi Thùng rác ở nơi khác.
+
 
 **Thuộc tính…** hoặc **Alt+Enter** hiển thị tên, đường dẫn, loại, dung lượng tệp và ngày sửa. Hộp thoại còn hiển thị thuộc tính chỉ đọc trên Windows hoặc các bit quyền Unix trên Debian.
 
@@ -168,7 +170,7 @@ Bộ phát sử dụng libmpv nạp khi cần. Trên Debian 13, cài gói `libmp
 
 ```powershell
 pwsh -File ./build.ps1
-Get-Content out/dist/SHA256SUMS-0.38.0
+Get-Content out/dist/SHA256SUMS-0.39.0
 ```
 
 Nếu checkout module nằm ở vị trí khác, truyền `-ModuleRoot` và `-HttpRepo`. Script kiểm SHA-256 của nguồn libwebp trước khi biên dịch bộ giải mã CPU đi kèm. Hai gói portable chứa bộ giải mã, tài sản giao diện, font DejaVu và thông báo giấy phép. Mỗi gói ghi phiên bản compiler, commit, target và thời điểm build trong `build.json`.

@@ -7,7 +7,7 @@ from daomaiui.text.layout import dui_text_ellipsis, dui_text_wrap
 from workspace_media import WorkspaceMedia
 from preview_packet import PAGE_EDGES, PAGE_ZOOM, PREVIEW_EDGE
 from workspace_video import WorkspaceVideo, video_format, video_time
-from shell_actions import CHOOSE_APP, PROPERTIES, ShellActions
+from shell_actions import CHOOSE_APP, PROPERTIES, TRASH_VIEW, ShellActions
 from desktop_model import ColumnRows, DesktopPane, DesktopRow, parent_path, rebase_path
 from daomaiui.core.types import DUI_EV_KEY_DOWN, DUI_EV_WHEEL, DUI_EV_STRIDE, DUI_KEY_DELETE, DUI_KEY_ENTER, DUI_KEY_ESCAPE, DUI_KEY_UP, DUI_KEY_DOWN, DUI_KEY_SPACE, DUI_KEY_LEFT, DUI_KEY_RIGHT, DUI_KEY_TAB, DUI_CURSOR_RESIZE_H, DUI_CURSOR_GRAB, DUI_CURSOR_GRABBING, DUI_CURSOR_COPY, DUI_CURSOR_MOVE, DUI_CURSOR_NOT_ALLOWED, DUI_MOD_ALT, DUI_MOD_CTRL, DUI_MOD_SHIFT
 from daomaiui.views.columns import DvwColumns, dvw_columns_begin, dvw_columns_level, dvw_columns_count, dvw_columns_next, dvw_columns_item, dvw_columns_end
@@ -613,7 +613,7 @@ class DesktopView:
 
     def tab_keys(self, ui: Ui) -> None:
         """Read Chrome-like shortcuts from the platform-independent key events."""
-        if ui.modal_is_open(MODAL_NAME) or ui.modal_is_open("Lịch sử thao tác") or ui.modal_is_open(PROPERTIES) or ui.modal_is_open(CHOOSE_APP) or ui.modal_is_open(LOCATIONS) or ui.modal_is_open(LAUNCHER):
+        if ui.modal_is_open(MODAL_NAME) or ui.modal_is_open("Lịch sử thao tác") or ui.modal_is_open(PROPERTIES) or ui.modal_is_open(CHOOSE_APP) or ui.modal_is_open(LOCATIONS) or ui.modal_is_open(LAUNCHER) or ui.modal_is_open(TRASH_VIEW):
             return
         i: int = 0
         while i + 3 < len(ui.events):
@@ -814,6 +814,8 @@ class DesktopView:
                 self.shortcut_change = True
             if ui.menu_item("Lịch sử thao tác"):
                 self.open_history(ui)
+            if ui.menu_item_enabled("Duyệt Thùng rác", not self.shell.running and not self.files.running and not self.files.continuing):
+                self.desktop_action(ui, "", "trash-list")
             if ui.menu_item_enabled("Mở Thùng rác", not self.shell.running and not self.files.running):
                 self.desktop_action(ui, "", "open-trash")
             if ui.menu_item("Dùng nền sáng" if self.night else "Dùng nền tối"):
@@ -1289,12 +1291,14 @@ class DesktopView:
 
     def desktop_action(self, ui: Ui, item: str, verb: str) -> None:
         """Start a shell operation and open its native Tigr modal when needed."""
-        if (item == "" and verb != "open-trash") or self.shell.running:
+        if (item == "" and verb not in ["open-trash", "trash-list"]) or self.shell.running:
             return
         if verb == "properties":
             ui.open_modal(PROPERTIES)
         elif verb == "apps":
             ui.open_modal(CHOOSE_APP)
+        elif verb == "trash-list":
+            ui.open_modal(TRASH_VIEW)
         self.files.notice = ""
         self.shell.start(self.root, item, verb)
 
@@ -2382,6 +2386,9 @@ class DesktopView:
         self.search.poll()
         self.launcher_apps.poll()
         self.shell.poll()
+        if self.shell.trash_restored:
+            self.shell.trash_restored = False
+            self.file_dirty = True
         if self.launcher_pending.key != "" and not self.shell.running:
             if self.shell.opened:
                 self.launcher_prefs.change(self.launcher_pending, "open")
@@ -2451,6 +2458,7 @@ class DesktopView:
         self.draw_history(ui)
         self.shell.draw_properties(ui)
         self.shell.draw_chooser(ui, self.root)
+        self.shell.draw_trash(ui, self.root)
         self.files.draw(ui)
         self.draw_launcher(ui, pane)
         self.media.finish(self.root)

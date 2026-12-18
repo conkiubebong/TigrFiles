@@ -40,3 +40,11 @@ def mount_key(path: str) -> int:
     if rc != i32(0):
         raise FsError("Đọc phân vùng", path, code, kind_of_errno(code), "Lỗi hệ thống tệp Linux")
     return key
+
+def begin_undo(expected: str) -> int:
+    """Use the existing atomic rename to claim a result on Linux."""
+    return 0
+
+def end_undo(handle: int) -> None:
+    """There is no additional handle to release on Linux."""
+    pass

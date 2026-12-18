@@ -1,0 +1,53 @@
+"""List and restore real Windows Recycle Bin items through the Shell."""
+
+import browser_host as host
+import mem
+from tigr_http._bytes import decode_all, utf8_valid
+from win32.text import wide
+
+@extern("C", dll="tigr_shell.dll")
+def tigr_recycle_items(key: list[u16], original: list[u16], output: int, capacity: i32) -> i32:
+    pass
+
+def trash_entries() -> list[str]:
+    """Return triples containing the Shell identity, original path and deletion date."""
+    capacity: int = 524288
+    block: int = mem.alloc(capacity)
+    if block == 0:
+        raise ValueError("Không đủ bộ nhớ để đọc Thùng rác.")
+    result: list[str] = []
+    try:
+        length: int = int(tigr_recycle_items(wide(""), wide(""), block, i32(capacity)))
+        if length < 0 or length > capacity:
+            raise ValueError("Windows không đọc được Thùng rác.")
+        field: list[int] = []
+        for at in range(length):
+            value: int = mem.read_u8(block + at)
+            if value == 0:
+                if not utf8_valid(field, 0, len(field)):
+                    raise ValueError("Thùng rác chứa thông tin không hợp lệ.")
+                result.append(decode_all(field))
+                field = []
+            else:
+                field.append(value)
+    finally:
+        mem.free(block)
+    return result
+
+def restore_trash_entry(key: str, original: str) -> str:
+    """Ask the Shell to restore only the matching item to its free original path."""
+    if key == "" or original == "" or chr(0) in key or chr(0) in original:
+        raise ValueError("Mục Thùng rác không hợp lệ.")
+    parent: str = host.path_dir(original)
+    if not host.is_dir(parent) or host.real_path(parent).lower() != parent.lower():
+        raise ValueError("Không truy cập được thư mục gốc hoặc đường dẫn đã đổi.")
+    result: int = int(tigr_recycle_items(wide(key), wide(original), 0, i32(0)))
+    if result == -2:
+        raise ValueError("Mục Thùng rác đã thay đổi hoặc không còn tồn tại. Hãy làm mới danh sách.")
+    if result == -3:
+        raise ValueError("Tên gốc đã được dùng. Hãy chọn cách xử lý mục đang có trước khi khôi phục.")
+    if result == -4:
+        raise ValueError("Không truy cập được thư mục gốc.")
+    if result != 1:
+        raise ValueError("Windows chưa khôi phục được mục này.")
+    return ""

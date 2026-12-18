@@ -7,6 +7,7 @@ from launcher_apps import installed_entries
 from hexcodec import bytes_to_hex
 from tigr_http._bytes import utf8
 from tigrfs.types import FileInfo
+from trash_host import restore_trash_entry, trash_entries
 
 def encoded(value: str) -> str:
     """Make a display field independent of worker line delimiters."""
@@ -32,10 +33,27 @@ def run_shell(root: str, relative: str, command: str, app: str) -> None:
             print(encoded(str(error)))
         finish_shell_worker()
         return
-    if command == "open-trash":
+    if command in ["open-trash", "trash-list", "trash-restore"]:
         try:
-            open_trash()
-            print("trash-opened")
+            if command == "open-trash":
+                open_trash()
+                print("trash-opened")
+            elif command == "trash-list":
+                items: list[str] = trash_entries()
+                print("trash-list")
+                total: int = 0
+                for index in range(0, len(items) - 2, 3):
+                    row: str = encoded(items[index]) + "|" + encoded(items[index + 1]) + "|" + encoded(items[index + 2])
+                    if len(row) > 16384:
+                        continue
+                    total += len(row) + 2
+                    if total > 240000:
+                        break
+                    print(row)
+            else:
+                message: str = restore_trash_entry(relative, app)
+                print("trash-restored")
+                print(encoded(message))
         except Exception as error:
             print("error")
             print(encoded(str(error)))

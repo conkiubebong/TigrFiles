@@ -5,7 +5,7 @@ from browser_core import resolve
 from archive_task import ArchiveCancelled, ArchiveTask
 from archive_request import ZIP_BYTES, ZIP_ENTRIES
 from undo_guard import guard_digest, undo_fingerprint
-from browser_fs import mount_key, rename_unoccupied
+from browser_fs import begin_undo, end_undo, mount_key, rename_unoccupied
 from copy_transfer import copy_with_progress
 from transfer_progress import TransferProgress
 from tigrfs.types import FileInfo, FsError, KIND_CROSS_DEVICE, KIND_EXISTS, KIND_NOT_FOUND, KIND_NOT_EMPTY
@@ -607,10 +607,14 @@ def perform_undo(root: str, relative: str, original: str, expected: str, discard
 
 def perform(root: str, verb: str, relative: str, to_folder: str, new_name: str, keep_both: bool, capture_undo: bool = False, report_transfer: bool = False) -> FileResult:
     """Apply one desktop operation within the chosen root without overwriting."""
-    if verb == "undo" and capture_undo:
-        return perform_undo(root, relative, to_folder, new_name)
-    if verb == "undo-output" and capture_undo and to_folder == "":
-        return perform_undo(root, relative, "", new_name, True)
+    if capture_undo and (verb == "undo" or (verb == "undo-output" and to_folder == "")):
+        if not guard_digest(new_name):
+            raise ValueError("Mục này không có thông tin hoàn tác hợp lệ.")
+        lock: int = begin_undo(new_name)
+        try:
+            return perform_undo(root, relative, to_folder, new_name, verb == "undo-output")
+        finally:
+            end_undo(lock)
     if verb == "mkdir":
         parent: str = resolve(root, to_folder)
         if not host.lstat(parent).is_dir():

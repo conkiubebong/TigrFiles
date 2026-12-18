@@ -1,0 +1,143 @@
+"""Read freedesktop trash metadata and restore without overwriting files."""
+
+import browser_host as host
+import mem
+from browser_fs import rename_unoccupied
+from tigr_http._bytes import decode_all, utf8, utf8_valid
+from tigr_http.serve import percent_decode_path
+from sha2 import Hasher, new_sha256
+from undo_guard import identity
+from tigrfs.types import FileInfo
+from tigrfs_linux import _cstr, calloc, free, statx
+
+@extern("C", dll="libc.so.6")
+def geteuid() -> u32:
+    pass
+
+def mode_owned(path: str, uid: int, sticky: bool) -> bool:
+    """Check that an XDG trash directory is real and has the required ownership or sticky bit."""
+    name: int = _cstr(path)
+    block: int = calloc(256, 1)
+    status: i32 = statx(i32(-100), name, i32(256), u32(10), block)
+    mode: int = mem.read_u16(block + 28)
+    owner: int = mem.read_u32(block + 20)
+    free(name)
+    free(block)
+    return status == i32(0) and mode & 61440 == 16384 and (mode & 512 != 0 if sticky else owner == uid)
+
+def trash_roots() -> list[str]:
+    """Return paired private trash directories and their original-path base."""
+    roots: list[str] = []
+    uid: int = int(geteuid())
+    data: str = host.environment_value("XDG_DATA_HOME")
+    if not data.startswith("/"):
+        home: str = host.environment_value("HOME")
+        data = host.path_join(home, ".local/share") if home.startswith("/") else ""
+    if data != "" and host.is_dir(data):
+        canonical: str = host.real_path(data)
+        roots.extend([host.path_join(canonical, "Trash"), canonical])
+    for mount in host.mounted_locations():
+        shared: str = host.path_join(mount, ".Trash")
+        if mode_owned(shared, uid, True):
+            roots.extend([host.path_join(shared, str(uid)), mount])
+        roots.extend([host.path_join(mount, ".Trash-" + str(uid)), mount])
+    return roots
+
+def decode_trash_path(value: str) -> str:
+    """Decode percent escapes without interpreting plus signs or parent segments."""
+    data: list[int] = percent_decode_path(value)
+    if -1 in data or 0 in data or not utf8_valid(data, 0, len(data)):
+        raise ValueError("Đường dẫn Thùng rác không hợp lệ.")
+    return decode_all(data)
+
+def item_entry(base: str, metadata: str, payload: str) -> list[str]:
+    """Read one bounded metadata record and fingerprint its selection identity."""
+    info: FileInfo = host.lstat(metadata)
+    item: FileInfo = host.lstat(payload)
+    if not info.is_file() or not (item.is_dir() or item.is_file()) or info.size > 16384:
+        return []
+    raw: list[int] = host.read_range(metadata, 0, 16385)
+    if len(raw) > 16384 or not utf8_valid(raw, 0, len(raw)):
+        return []
+    lines: list[str] = decode_all(raw).replace("\r\n", "\n").split("\n")
+    if len(lines) < 3 or lines[0] != "[Trash Info]":
+        return []
+    origin: str = ""
+    date: str = ""
+    for line in lines[1:]:
+        if origin == "" and line.startswith("Path="):
+            origin = decode_trash_path(line[5:])
+        if date == "" and line.startswith("DeletionDate="):
+            date = line[13:]
+    if origin == "" or date == "":
+        return []
+    relative: str = origin[1:] if origin.startswith("/") else origin
+    for part in relative.split("/"):
+        if part in ["", ".", ".."]:
+            return []
+    if not origin.startswith("/"):
+        origin = host.path_join(base, origin)
+    digest: Hasher = new_sha256()
+    digest.update(raw)
+    digest.update(utf8(identity(info) + "|" + identity(item)))
+    return [metadata + "|" + digest.hexdigest(), origin, date.replace("T", " ")]
+
+def scan_trash(wanted: str = "") -> list[str]:
+    """Read current entries in private home and mounted-volume trash locations."""
+    roots: list[str] = trash_roots()
+    uid: int = int(geteuid())
+    result: list[str] = []
+    for i in range(0, len(roots), 2):
+        root: str = roots[i]
+        info_dir: str = host.path_join(root, "info")
+        files: str = host.path_join(root, "files")
+        if not mode_owned(root, uid, False) or not mode_owned(info_dir, uid, False) or not mode_owned(files, uid, False):
+            continue
+        for entry in host.read_dir(info_dir):
+            if entry.kind != host.FILE_REGULAR or not entry.name.endswith(".trashinfo"):
+                continue
+            metadata: str = host.path_join(info_dir, entry.name)
+            if wanted != "" and not wanted.startswith(metadata + "|"):
+                continue
+            name: str = entry.name[0:len(entry.name) - 10]
+            if name in ["", ".", ".."]:
+                continue
+            payload: str = host.path_join(files, name)
+            try:
+                row: list[str] = item_entry(roots[i + 1], metadata, payload)
+                if len(row) != 3:
+                    continue
+                if wanted != "":
+                    if row[0] == wanted:
+                        return [row[1], metadata, payload]
+                else:
+                    result.extend(row)
+                    if len(result) >= 1200:
+                        return result
+            except Exception:
+                pass
+    return result
+
+def trash_entries() -> list[str]:
+    """Return triples containing the selection identity, original path and date."""
+    return scan_trash()
+
+def restore_trash_entry(key: str, original: str) -> str:
+    """Restore a verified current entry to its original name using no-replace rename."""
+    row: list[str] = scan_trash(key) if key != "" else []
+    if len(row) != 3 or row[0] != original:
+        raise ValueError("Mục Thùng rác đã thay đổi hoặc không còn tồn tại. Hãy làm mới danh sách.")
+    parent: str = host.path_dir(original)
+    if not host.is_dir(parent) or host.real_path(parent) != parent:
+        raise ValueError("Không truy cập được thư mục gốc hoặc đường dẫn đã đổi.")
+    try:
+        rename_unoccupied(row[2], original)
+    except Exception:
+        if host.exists(original):
+            raise ValueError("Tên gốc đã được dùng. Hãy chọn cách xử lý mục đang có trước khi khôi phục.")
+        raise ValueError("Không thể đưa mục về thư mục gốc.")
+    try:
+        host.remove_file(row[1])
+    except Exception:
+        return "Đã khôi phục mục. Còn thông tin cũ tại " + row[1]
+    return ""

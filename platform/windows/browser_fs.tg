@@ -3,7 +3,33 @@
 from win32.file import MoveFileExW
 from win32.text import wide
 from win32.errors import last_error
+from win32.process import WaitForSingleObject
+from win32.file import CloseHandle
 from tigrfs.types import FsError, kind_of_win32
+
+@extern("C", dll="kernel32.dll")
+def CreateMutexW(attributes: int, owner: i32, name: list[u16]) -> int:
+    pass
+
+@extern("C", dll="kernel32.dll")
+def ReleaseMutex(handle: int) -> i32:
+    pass
+
+def begin_undo(expected: str) -> int:
+    """Let only one Windows worker acquire handles to the same guarded result."""
+    handle: int = CreateMutexW(0, i32(0), wide("Local\\TigrFilesUndo-" + expected))
+    if handle == 0:
+        raise ValueError("Không thể khóa mục để hoàn tác.")
+    state: int = int(WaitForSingleObject(handle, u32(0)))
+    if state != 0 and state != 128:
+        CloseHandle(handle)
+        raise ValueError("Mục này đang được hoàn tác ở cửa sổ khác.")
+    return handle
+
+def end_undo(handle: int) -> None:
+    """Release the worker's cross-process exclusion."""
+    ReleaseMutex(handle)
+    CloseHandle(handle)
 
 def rename_unoccupied(source: str, target: str) -> None:
     """Rename only if the destination name is free."""
