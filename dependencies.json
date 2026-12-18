@@ -1,6 +1,13 @@
 {
   "toolchain": "DaoMai 0.2.29",
   "native": {
+    "rustFsExt4": {
+      "version": "0.9.0",
+      "toolchain": "1.95.0",
+      "revision": "6fe4050f384e8df0ba48a9b68178095dd4692809",
+      "url": "https://codeload.github.com/antimatter-studios/rust-fs-ext4/tar.gz/6fe4050f384e8df0ba48a9b68178095dd4692809",
+      "sha256": "2f56f5e25d69f59be02c7aa1f73562a9169a13b0415bfade0303e58f2a1152c0"
+    },
     "mpvHeaders": {
       "version": "0.42.0",
       "baseUrl": "https://raw.githubusercontent.com/mpv-player/mpv/v0.42.0/include/mpv",
@@ -28,6 +35,7 @@
     }
   },
   "dependencies": {
+    "tigr_json": "5cc62a128227d8bc6fca0cb1809bebc600a625c8",
     "tigr_http": "1be9fb18da7ecf49b7a4e738fd7d8a4ddcd3d725",
     "tigr_net": "5ee19f8c7780fe63fc2577a080db5ca00bc33db1",
     "tigr_fs": "81af58a9c1e4bc1482766cacfc1f3eb47d6f7504",

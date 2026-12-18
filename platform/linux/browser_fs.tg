@@ -57,10 +57,10 @@ def flock(fd: i32, operation: i32) -> i32:
 def llistxattr(path: int, names: int, length: int) -> int:
     pass
 
-def lock_text_edit(path: str) -> int:
+def lock_text_edit(path: str, writable: bool = True) -> int:
     """Require write permission and serialize cooperating editors on the inode."""
     name: int = _cstr(path)
-    fd: int = int(open64(name, i32(2 | 2048 | 131072 | 524288), u32(0)))
+    fd: int = int(open64(name, i32((2 if writable else 0) | 2048 | 131072 | 524288), u32(0)))
     free(name)
     if fd < 0:
         raise ValueError("Không thể mở tệp để ghi.")

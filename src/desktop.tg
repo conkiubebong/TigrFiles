@@ -282,6 +282,7 @@ def main() -> None:
                 next_app.restore_session(next_session.load())
                 next_app.history.load(next_session)
                 next_app.text_editor = app.text_editor
+                next_app.ext4 = app.ext4
                 next_app.previous_root = app.root
                 next_app.global_shortcut = app.global_shortcut
                 next_app.clipboard_native = app.clipboard_native
@@ -358,6 +359,7 @@ def main() -> None:
     server.close()
     if app.clipboard_native:
         app.clipboard.close()
+    app.ext4.job.stop()
     if app.global_shortcut != 0:
         set_global_shortcut(window, 0)
     window.close()

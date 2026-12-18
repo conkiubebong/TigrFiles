@@ -19,7 +19,7 @@ try {
     $toolchain = (& $compiler --version | Select-Object -First 1).Trim()
     if ($toolchain -ne $requested.toolchain) { throw "Cần $($requested.toolchain). Đang dùng $toolchain" }
 
-    $version = "0.42.0"
+    $version = "0.43.0"
     $output = (New-Item -ItemType Directory -Path out/dist -Force).FullName
     $stageRoot = (New-Item -ItemType Directory -Path "out/stage/$version" -Force).FullName
     $cache = (New-Item -ItemType Directory -Path out/sources -Force).FullName
@@ -63,6 +63,20 @@ try {
             throw "SHA-256 mismatch for $header"
         }
     }
+    $ext4 = $requested.native.rustFsExt4
+    $ext4Name = "rust-fs-ext4-$($ext4.revision)"
+    $ext4Archive = Join-Path $cache "$ext4Name.tar.gz"
+    if (-not (Test-Path -LiteralPath $ext4Archive)) {
+        Invoke-WebRequest -Uri $ext4.url -OutFile "$ext4Archive.download"
+        Move-Item -LiteralPath "$ext4Archive.download" -Destination $ext4Archive
+    }
+    if ((Get-FileHash -LiteralPath $ext4Archive -Algorithm SHA256).Hash.ToLowerInvariant() -ne $ext4.sha256) {
+        throw "SHA-256 mismatch for $ext4Archive"
+    }
+    tar -xf $ext4Archive -C $cache
+    $ext4Source = Join-Path $cache $ext4Name
+    $ext4Build = (New-Item -ItemType Directory -Path (Join-Path $cache "$ext4Name-target") -Force).FullName
+    $rust = "+" + $ext4.toolchain
     foreach ($target in @("windows-x64", "linux-x64")) {
         $windows = $target -eq "windows-x64"
         $pdf = $requested.native.pdfium
@@ -80,6 +94,11 @@ try {
         tar -xf $pdfArchive -C $pdfSource
         $selector = if ($windows) { "platform/windows" } else { "platform/linux" }
         $stage = (New-Item -ItemType Directory -Path (Join-Path $stageRoot "tigr-files-$target") -Force).FullName
+        $rustTarget = if ($windows) { "x86_64-pc-windows-gnu" } else { "x86_64-unknown-linux-gnu" }
+        if ($windows) { $env:CARGO_TARGET_X86_64_PC_WINDOWS_GNU_LINKER = "x86_64-w64-mingw32-gcc" }
+        cargo $rust build --manifest-path (Join-Path $ext4Source "Cargo.toml") --release --locked --features cli --bin rust-fs-ext4 --target $rustTarget --target-dir $ext4Build
+        $ext4Binary = if ($windows) { "rust-fs-ext4.exe" } else { "rust-fs-ext4" }
+        Copy-Item -LiteralPath (Join-Path $ext4Build "$rustTarget/release/$ext4Binary") -Destination $stage -Force
         $stamp = (New-Item -ItemType Directory -Path (Join-Path $cache "$target-build-info") -Force).FullName
         "BUILD_INFO: str = `"$version ($source $sourceState) $target $toolchain`"" |
             Set-Content -LiteralPath (Join-Path $stamp "build_info.tg") -Encoding utf8
@@ -120,6 +139,8 @@ try {
         }
         Copy-Item -LiteralPath README.md, DESIGN.md, PARITY.md, dependencies.json, LICENSE -Destination $stage -Force
         $notices = (New-Item -ItemType Directory -Path (Join-Path $stage "licenses") -Force).FullName
+        $ext4Notices = (New-Item -ItemType Directory -Force (Join-Path $stage "licenses/rust-fs-ext4")).FullName
+        Copy-Item -LiteralPath (Join-Path $ext4Source "LICENSE") -Destination $ext4Notices -Force
         $pdfNotices = (New-Item -ItemType Directory -Path (Join-Path $notices "pdfium") -Force).FullName
         Copy-Item -LiteralPath (Join-Path $pdfSource "LICENSE"), (Join-Path $pdfSource "VERSION") -Destination $pdfNotices -Force
         Copy-Item -Path "$pdfSource/licenses/*" -Destination $pdfNotices -Force
@@ -163,7 +184,7 @@ try {
             cc -std=c11 -O2 -fPIC -shared -I $linuxOverlay -I $shimDirectory native/shell/hotkey_x11.c -lX11 -o "$stage/libdaomaiui_x11.so"
             cc -std=c11 -O2 -fPIC -shared -I $mpvInclude native/video/mpv_bridge.c -ldl -o "$stage/libtigr_video.so"
             Copy-Item -LiteralPath platform/linux/tigr-files, platform/linux/register-launcher.sh -Destination $stage
-            chmod +x "$stage/tigr-files" "$stage/tigr-files-bin" "$stage/tigr-files-web"
+            chmod +x "$stage/tigr-files" "$stage/tigr-files-bin" "$stage/tigr-files-web" "$stage/rust-fs-ext4"
             tar -C $stageRoot -czf "$output/tigr-files-$version-linux-x64.tar.gz" "tigr-files-$target"
         }
     }

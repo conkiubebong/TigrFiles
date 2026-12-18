@@ -1,0 +1,121 @@
+"""Run the packaged ext4 helper on a regular partition image."""
+
+import browser_host as host
+from browser_fs import lock_text_edit, unlock_text_edit
+from browser_process import ProcChild, proc_spawn
+from proc_command import ProcCommand, ProcResult
+from tigr_http._bytes import utf8, utf8_valid
+from tigr_json import JsonArray, JsonObject, parse_array, parse_object
+from tigrfs.path import is_abs
+
+EXT4_OUTPUT = 524288
+
+def image_name(path: str) -> bool:
+    """Recognize partition image extensions offered in the preview."""
+    return host.path_ext(path).lower() in [".img", ".ext4"]
+
+def image_component(name: str) -> bool:
+    """Accept a single displayable ext4 name and prevent path traversal."""
+    if name in ["", ".", ".."] or "/" in name or len(utf8(name)) > 255:
+        return False
+    for char in name:
+        if ord(char) < 32 or ord(char) == 127 or ord(char) == 65533:
+            return False
+    return True
+
+def image_child(parent: str, name: str) -> str:
+    """Build an absolute path in the partition image."""
+    if not image_component(name):
+        raise ValueError("Hãy nhập một tên ext4 hợp lệ.")
+    return "/" + name if parent == "/" else parent + "/" + name
+
+def host_regular(path: str) -> str:
+    """Use a canonical local file and reject devices, links and reparse points."""
+    if not is_abs(path, host.IS_WINDOWS) or (host.IS_WINDOWS and path.startswith(chr(92) + chr(92) + "." + chr(92))) or not host.lstat(path).is_file():
+        raise ValueError("Cần đường dẫn tuyệt đối đến một tệp thường.")
+    return host.real_path(path)
+
+class ImageRow:
+    """A validated name, type and size from an ext4 directory listing."""
+    name: str
+    kind: str
+    size: int
+
+    def __init__(self, name: str, kind: str, size: int) -> None:
+        self.name = name
+        self.kind = kind
+        self.size = size
+
+def parse_image_listing(reply: ProcResult) -> list[ImageRow]:
+    """Reject incomplete or malformed listings instead of presenting partial data."""
+    if reply.stdout_truncated or not utf8_valid(reply.stdout, 0, len(reply.stdout)):
+        raise ValueError("Thư mục vượt quá giới hạn đọc hoặc có dữ liệu không hợp lệ.")
+    array: JsonArray = parse_array(reply.out_text(), EXT4_OUTPUT, 8)
+    if array.error_code != 0:
+        raise ValueError("Không đọc được danh sách mục ext4.")
+    rows: list[ImageRow] = []
+    for token in array.values:
+        entry: JsonObject = parse_object(token, 4096, 4)
+        name: str = entry.text("name", "")
+        if entry.error_code != 0 or not image_component(name):
+            continue
+        rows.append(ImageRow(name, entry.text("type", "other"), entry.integer("size", 0)))
+    return rows
+
+class Ext4Job:
+    """One bounded helper process and its image lock."""
+
+    child: ProcChild
+    lock: int
+    running: bool
+    notice: str
+
+    def __init__(self) -> None:
+        self.child = ProcChild()
+        self.lock = -1
+        self.running = False
+        self.notice = ""
+
+    def start(self, image: str, operation: str, args: list[str], writing: bool) -> bool:
+        """Send an argv vector to the pinned helper next to the desktop binary."""
+        if self.running:
+            return False
+        try:
+            target: str = host_regular(image)
+            if not image_name(target) or host.lstat(target).nlink != 1:
+                raise ValueError("Hãy chọn ảnh phân vùng .img hoặc .ext4 có một liên kết.")
+            helper: str = host.path_join(host.path_dir(host.module_path()), "rust-fs-ext4.exe" if host.IS_WINDOWS else "rust-fs-ext4")
+            command: ProcCommand = ProcCommand(helper)
+            command.args = ["fs", target, operation] + args
+            command.max_output = EXT4_OUTPUT
+            command.timeout_ms = 20000 if operation == "ls" else -1
+            self.lock = lock_text_edit(target, writing)
+            self.child = proc_spawn(command)
+            self.running = True
+            self.notice = "Đang đọc ảnh ext4…" if not writing else "Đang ghi ảnh ext4…"
+            return True
+        except Exception as error:
+            self.release()
+            self.notice = str(error)
+            return False
+
+    def release(self) -> None:
+        """Release the lock after the helper can no longer access the image."""
+        if self.lock >= 0:
+            unlock_text_edit(self.lock)
+            self.lock = -1
+
+    def poll(self) -> bool:
+        """Collect an exited helper while keeping the native frame loop responsive."""
+        if not self.running or self.child.pump(0):
+            return False
+        self.release()
+        self.running = False
+        return True
+
+    def stop(self) -> None:
+        """Let an in-flight journal commit finish before detaching the image."""
+        if self.running:
+            self.child.wait()
+            self.release()
+            self.running = False

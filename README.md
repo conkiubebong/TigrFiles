@@ -148,6 +148,12 @@ Mở **Lịch sử thao tác** từ menu ở đầu cửa sổ hoặc nhấn Ctr
 
 Với di chuyển hoặc đổi tên, Tigr trả mục về tên và vị trí cũ bên trong thư mục gốc. Khi hoàn tác di chuyển qua hai ổ, Tigr kiểm tra bản sao khôi phục trước khi dọn mục ở ổ đích. Với sao chép, tạo thư mục, nén hoặc giải nén ZIP bên trong thư mục gốc, hộp thoại yêu cầu xác nhận trước khi xóa vĩnh viễn kết quả đã tạo. Tigr kiểm tra định danh, cây thư mục và SHA-256 của dữ liệu trước khi hoàn tác. Tên gốc đã được dùng hoặc kết quả bị sửa sẽ làm thao tác dừng. Giới hạn kiểm tra là 2.048 mục, 32 cấp con và 32 MiB dữ liệu.
 
+## Ảnh phân vùng ext4
+
+Mở **Ảnh phân vùng ext4** từ menu tab hoặc chọn **Duyệt ảnh ext4** ở khung xem trước của tệp `.img` hay `.ext4`. Dùng ảnh của một phân vùng ext4 bắt đầu tại byte 0 và đang ngoại tuyến. Trình duyệt ảnh chạy trên Windows và Debian. Một ảnh mới mở ở chế độ chỉ đọc. Bật **Cho phép ghi vào ảnh** để tạo thư mục, đổi tên và nhập tệp. Nhập và xuất kiểm dữ liệu sau khi sao chép và từ chối tên đích đã có.
+
+Tigr đóng gói trình trợ giúp [rust-fs-ext4 0.9.0](https://github.com/antimatter-studios/rust-fs-ext4/releases/tag/v0.9.0). Build trên Debian cần thêm Rust 1.95.0 và đích `x86_64-pc-windows-gnu`.
+
 ## Sửa văn bản
 
 Chọn **Sửa văn bản** ở khung xem trước để sửa tệp UTF-8 tối đa 64 KiB. Tigr giữ BOM và kiểu xuống dòng LF hoặc CRLF của tệp. Nếu nội dung hoặc danh tính của tệp thay đổi trong lúc sửa, Tigr giữ bản nháp để bạn có thể sao chép lại. Sau khi dùng Esc, mở menu tab và chọn **Tiếp tục sửa văn bản** để trở về bản nháp của phiên hiện tại.
@@ -180,7 +186,7 @@ Bộ phát sử dụng libmpv nạp khi cần. Trên Debian 13, cài gói `libmp
 
 ```powershell
 pwsh -File ./build.ps1
-Get-Content out/dist/SHA256SUMS-0.42.0
+Get-Content out/dist/SHA256SUMS-0.43.0
 ```
 
 Nếu checkout module nằm ở vị trí khác, truyền `-ModuleRoot` và `-HttpRepo`. Script kiểm SHA-256 của nguồn libwebp trước khi biên dịch bộ giải mã CPU đi kèm. Hai gói portable chứa bộ giải mã, tài sản giao diện, font DejaVu và thông báo giấy phép. Mỗi gói ghi phiên bản compiler, commit, target và thời điểm build trong `build.json`.

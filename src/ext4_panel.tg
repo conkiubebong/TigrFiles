@@ -1,0 +1,182 @@
+"""DaoMaiUI browser and file transfer for a raw ext4 partition image."""
+
+import browser_host as host
+from daomaiui.core.context import Ui
+from file_operations import same_path
+from ext4_image import Ext4Job, ImageRow, host_regular, image_child, parse_image_listing
+from proc_command import ProcResult
+from tigr_json import JsonObject, parse_object
+from tigrfs.path import is_abs
+
+EXT4 = "Ảnh phân vùng ext4"
+EXT4_PAGE = 7
+
+class Ext4Panel:
+    """Show an offline image separately from the host's mounted workspaces."""
+
+    job: Ext4Job
+    image: str
+    image_draft: str
+    folder: str
+    pending_folder: str
+    operation: str
+    rows: list[ImageRow]
+    selected: int
+    page: int
+    writing: bool
+    name: str
+    transfer: str
+    opened: bool
+
+    def __init__(self) -> None:
+        self.job = Ext4Job()
+        self.image = ""
+        self.image_draft = ""
+        self.folder = "/"
+        self.pending_folder = "/"
+        self.operation = ""
+        self.rows = []
+        self.selected = -1
+        self.page = 0
+        self.writing = False
+        self.name = ""
+        self.transfer = ""
+        self.opened = False
+
+    def open(self, ui: Ui, image: str = "") -> None:
+        """Open the image picker or prefill a selected image from the main pane."""
+        if image != "" and not self.job.running:
+            self.image_draft = image
+        ui.open_modal(EXT4)
+
+    def list_folder(self, folder: str) -> None:
+        """Retain the current directory until the replacement listing succeeds."""
+        if self.job.start(self.image, "ls", [folder], False):
+            self.pending_folder = folder
+            self.operation = "ls"
+
+    def open_image(self) -> None:
+        """Start in read-only mode for each newly opened image."""
+        try:
+            target: str = host_regular(self.image_draft)
+            self.image = target
+            self.rows = []
+            self.folder = "/"
+            self.writing = False
+            self.opened = False
+            self.selected = -1
+            self.list_folder("/")
+        except Exception as error:
+            self.job.notice = str(error)
+
+    def poll(self) -> None:
+        """Finish a command and reload the listing after an image mutation."""
+        if not self.job.poll():
+            return
+        reply: ProcResult = self.job.child.result()
+        if not reply.success():
+            report: JsonObject = parse_object(reply.err_text(), 16384, 6)
+            self.job.notice = "ext4 · " + report.text("error", reply.error if reply.error != "" else reply.status_text())
+            return
+        self.job.notice = "Đã hoàn thành thao tác ext4."
+        if self.operation == "ls":
+            try:
+                self.rows = parse_image_listing(reply)
+                self.folder = self.pending_folder
+                self.selected = -1
+                self.page = 0
+                self.opened = True
+                self.job.notice = "" if len(self.rows) > 0 else "Thư mục trống."
+            except Exception as error:
+                self.job.notice = str(error)
+        elif self.operation != "export":
+            self.list_folder(self.folder)
+
+    def run(self, verb: str) -> None:
+        """Validate host and image paths before starting a transfer or rename."""
+        try:
+            selected_path: str = image_child(self.folder, self.rows[self.selected].name) if self.selected >= 0 else ""
+            args: list[str] = []
+            if verb == "mkdir":
+                args = [image_child(self.folder, self.name)]
+            elif verb == "mv":
+                args = [selected_path, image_child(self.folder, self.name)]
+            elif verb == "import":
+                source: str = host_regular(self.transfer)
+                if same_path(source, self.image):
+                    raise ValueError("Không thể nhập ảnh đang mở vào chính ảnh đó.")
+                args = ["--verify", source, image_child(self.folder, self.name if self.name != "" else host.path_base(source))]
+            elif verb == "export":
+                path: str = self.transfer
+                if not is_abs(path, host.IS_WINDOWS) or host.path_base(path) in ["", ".", ".."]:
+                    raise ValueError("Hãy nhập đường dẫn tuyệt đối tới tệp xuất.")
+                args = ["--verify", selected_path, path]
+            if self.job.start(self.image, verb, args, verb != "export"):
+                self.operation = verb
+        except Exception as error:
+            self.job.notice = str(error)
+
+    def draw(self, ui: Ui) -> None:
+        """Display a read-only listing first and enable writes explicitly."""
+        self.poll()
+        if not ui.begin_modal(EXT4, 690):
+            return
+        ui.label("Ảnh của một phân vùng ext4")
+        self.image_draft = ui.text_edit("Đường dẫn ảnh", self.image_draft)
+        ui.begin_row()
+        ui.begin_disabled(self.job.running)
+        if ui.button("Mở ảnh ext4"):
+            self.open_image()
+        if self.opened:
+            self.writing = ui.checkbox("Cho phép ghi vào ảnh", self.writing)
+        ui.end_disabled()
+        ui.end_row()
+        if self.opened:
+            self.draw_files(ui)
+        if self.job.notice != "":
+            ui.label_wrap(self.job.notice[:390], 0)
+        if ui.button("Đóng ảnh ext4"):
+            ui.close_modal()
+        ui.end_modal()
+
+    def draw_files(self, ui: Ui) -> None:
+        """Browse bounded pages and offer actions relevant to the selection."""
+        ui.separator()
+        ui.label_fit(self.folder, 0)
+        ui.begin_disabled(self.job.running)
+        ui.begin_row()
+        if self.folder != "/" and ui.button("Thư mục cha"):
+            end: int = self.folder.rfind("/")
+            self.list_folder(self.folder[:end] if end > 0 else "/")
+        if ui.button("Tải lại ảnh"):
+            self.list_folder(self.folder)
+        if self.page > 0 and ui.button("Trang ext4 trước"):
+            self.page -= 1
+        if (self.page + 1) * EXT4_PAGE < len(self.rows) and ui.button("Trang ext4 sau"):
+            self.page += 1
+        ui.end_row()
+        first: int = self.page * EXT4_PAGE
+        for i in range(first, min(first + EXT4_PAGE, len(self.rows))):
+            row: ImageRow = self.rows[i]
+            if ui.selectable(row.name, self.selected == i):
+                self.selected = i
+        picked: str = self.rows[self.selected].kind if self.selected >= 0 else ""
+        ui.begin_row()
+        if picked == "dir" and ui.button("Vào thư mục ext4"):
+            self.list_folder(image_child(self.folder, self.rows[self.selected].name))
+        if picked == "file" and ui.button("Xuất tệp ext4"):
+            self.run("export")
+        ui.end_row()
+        if picked == "file" or self.writing:
+            self.transfer = ui.text_edit("Đường dẫn tệp trên máy", self.transfer)
+        if self.writing:
+            self.name = ui.text_edit("Tên trong ảnh", self.name)
+            ui.begin_row()
+            if ui.button("Tạo thư mục ext4"):
+                self.run("mkdir")
+            if (picked == "file" or picked == "dir") and ui.button("Đổi tên mục ext4"):
+                self.run("mv")
+            if ui.button("Nhập tệp vào ảnh"):
+                self.run("import")
+            ui.end_row()
+        ui.end_disabled()

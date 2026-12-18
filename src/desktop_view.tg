@@ -24,6 +24,8 @@ from tigr_http._bytes import utf8
 from folder_order import DENSITY_LABELS, GRID_SIZE_LABELS, DATE_GROUPS, GROUP_LABELS, SORT_LABELS, TYPE_GROUPS, FolderOrder, calendar_day, modified_text
 from browser_calendar import current_seconds
 from workspace_session import MAX_PINS, MAX_RECENT, MAX_TABS, encode_path, folder_available, restore_location
+from ext4_image import image_name
+from ext4_panel import EXT4, Ext4Panel
 from desktop_text_editor import EDIT_TEXT, TextEditor
 from text_revision import editable_name
 from workspace_settings import LAUNCHER_KEYS, SETTINGS, VIEW_LABELS, WorkspaceSettings, global_chord_from_event, global_chord_from_text, global_chord_label, global_key_name, GLOBAL_MODIFIERS
@@ -233,6 +235,7 @@ class DesktopView:
     shortcut_mod: int
     shortcut_notice: str
     text_editor: TextEditor
+    ext4: Ext4Panel
     launcher_result: int
     launcher_selected: str
     launcher_error: str
@@ -317,6 +320,7 @@ class DesktopView:
         self.shortcut_mod = 0
         self.shortcut_notice = ""
         self.text_editor = TextEditor()
+        self.ext4 = Ext4Panel()
         self.launcher_query = ""
         self.launcher_focus = False
         self.launcher_result = 0
@@ -852,6 +856,8 @@ class DesktopView:
                 self.night = not self.night
             if self.text_editor.relative != "" and ui.menu_item("Tiếp tục sửa văn bản"):
                 ui.open_modal(EDIT_TEXT)
+            if ui.menu_item(EXT4):
+                self.ext4.open(ui)
             if ui.menu_item(SETTINGS):
                 ui.open_modal(SETTINGS)
             ui.end_popup()
@@ -2492,6 +2498,10 @@ class DesktopView:
                 self.draw_video(ui, pane, format, x, width, height)
                 return
             ext: str = host.path_ext(selected).lower()
+            if pane.preview_member == "" and image_name(pane.preview_file):
+                if action(ui, "open-ext4-image", "Duyệt ảnh ext4", x + 23, top, min(173, width - 46), 30, self.small):
+                    self.ext4.open(ui, host.path_join(self.root, pane.preview_file))
+                return
             if pane.preview_member == "" and editable_name(pane.preview_file):
                 if action(ui, "edit-text", EDIT_TEXT, x + 23, top, min(158, width - 46), 30, self.small, False, not self.files.running and not self.files.continuing):
                     self.text_editor.open(ui, self.root, pane.preview_file)
@@ -2622,6 +2632,7 @@ class DesktopView:
         if self.text_editor.draw(ui, self.files.running or self.files.continuing):
             self.files.notice = "Đã lưu văn bản."
             self.file_dirty = True
+        self.ext4.draw(ui)
         self.draw_settings(ui)
         self.draw_location_manager(ui, pane)
         self.draw_history(ui)
