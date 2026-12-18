@@ -13,6 +13,8 @@ MAX_STATE = 262144
 MAX_TABS = 32
 MAX_RECENT = 10
 MAX_PINS = 7
+MAX_COLUMN_TRAIL = 4096
+MAX_COLUMN_STATE = 65536
 
 def folder_available(root: str, relative: str) -> bool:
     """Check a saved location using the same boundary as normal navigation."""
@@ -33,6 +35,36 @@ def restore_location(root: str, encoded: str) -> str:
 def encode_path(relative: str) -> str:
     """Encode a relative name for writing to a line-oriented state file."""
     return bytes_to_hex(utf8(relative))
+
+def encode_column_trail(trail: list[str], budget: int) -> str:
+    """Record a prefix of the route that fits in the bounded workspace state."""
+    parts: list[str] = []
+    length: int = 0
+    for item in trail:
+        split: int = item.find(chr(0))
+        if split < 1:
+            break
+        encoded: str = item[:split] + ":" + encode_path(item[split + 1:])
+        length += len(encoded) + 1
+        if length > min(MAX_COLUMN_TRAIL, budget):
+            break
+        parts.append(encoded)
+    return ",".join(parts)
+
+def decode_column_trail(encoded: str) -> list[str]:
+    """Read row identities that are later matched against actual folder entries."""
+    trail: list[str] = []
+    if encoded == "" or len(encoded) > MAX_COLUMN_TRAIL:
+        return trail
+    for part in encoded.split(","):
+        fields: list[str] = part.split(":")
+        if len(fields) != 2 or fields[0] not in ["folder", "file", "zip", "zip-folder", "zip-file", "special"]:
+            return []
+        name: str = decode_path(fields[1])
+        if name == "" or "/" in name or chr(0) in name:
+            return []
+        trail.append(fields[0] + chr(0) + name)
+    return trail
 
 class SessionStore:
     """Read and atomically replace one state file per canonical workspace root."""

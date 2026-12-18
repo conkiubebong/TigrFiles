@@ -24,7 +24,7 @@ from search_worker import SEARCH_PLACES
 from tigr_http._bytes import utf8
 from folder_order import DENSITY_LABELS, GRID_SIZE_LABELS, DATE_GROUPS, GROUP_LABELS, SORT_LABELS, TYPE_GROUPS, FolderOrder, calendar_day, modified_text
 from browser_calendar import current_seconds
-from workspace_session import MAX_PINS, MAX_RECENT, MAX_TABS, encode_path, folder_available, restore_location
+from workspace_session import MAX_PINS, MAX_RECENT, MAX_TABS, MAX_STATE, MAX_COLUMN_STATE, decode_column_trail, encode_column_trail, encode_path, folder_available, restore_location
 from ext4_image import image_name
 from ext4_media import EXT4_MEDIA
 from ext4_panel import EXT4, Ext4Panel
@@ -404,6 +404,7 @@ class DesktopView:
     def restore_session(self, lines: list[str]) -> None:
         """Restore saved tabs and settings while ignoring invalid records."""
         restored: list[DesktopPane] = []
+        original_locations: dict[str, bool] = {}
         active: int = 0
         for line in lines:
             fields: list[str] = line.split("|")
@@ -454,6 +455,7 @@ class DesktopView:
                     pane: DesktopPane = DesktopPane(self.root, location)
                     pane.tab_id = len(restored)
                     pane.mode = mode
+                    original_locations[str(pane.tab_id) + "/0"] = location == decode_path(fields[2])
                     if fields[3] in ["open", "closed"]:
                         secondary_location: str = restore_location(self.root, fields[4])
                         secondary_mode: int = max(0, min(2, int(fields[5])))
@@ -463,7 +465,19 @@ class DesktopView:
                         split.pane.mode = secondary_mode
                         split.shift = shift
                         self.splits[pane.tab_id] = split
+                        original_locations[str(pane.tab_id) + "/1"] = secondary_location == decode_path(fields[4])
                     restored.append(pane)
+                elif fields[0] == "columns" and len(fields) == 4 and fields[2] in ["0", "1"]:
+                    index: int = int(fields[1])
+                    key: str = str(index) + "/" + fields[2]
+                    if index < 0 or index >= len(restored) or key not in original_locations or not original_locations[key]:
+                        continue
+                    viewer: DesktopPane = restored[index]
+                    if fields[2] == "1":
+                        viewer = self.splits[index].pane
+                    if viewer.mode == 2:
+                        viewer.column_trail = decode_column_trail(fields[3])
+                        viewer.restoring_columns = len(viewer.column_trail) > 0
             except Exception:
                 continue
         self.update_search_scope()
@@ -498,7 +512,26 @@ class DesktopView:
         for place in self.recent:
             rows.append("recent|" + encode_path(place))
         rows += self.launcher_prefs.records()
-        return "\n".join(rows) + "\n"
+        base: str = "\n".join(rows) + "\n"
+        identity: str = self.root.lower() if host.IS_WINDOWS else self.root
+        header_size: int = len("TIGR-FILES-SESSION-1|\n") + len(encode_path(identity))
+        column_budget: int = min(MAX_COLUMN_STATE, MAX_STATE - len(utf8(base)) - header_size)
+        routes: list[str] = []
+        for index in range(len(self.tabs)):
+            tab: DesktopPane = self.tabs[index]
+            for side in range(2):
+                viewer: DesktopPane = tab
+                if side == 1:
+                    if tab.tab_id not in self.splits:
+                        continue
+                    viewer = self.splits[tab.tab_id].pane
+                if viewer.mode == 2:
+                    prefix: str = "columns|" + str(index) + "|" + str(side) + "|"
+                    trail: str = encode_column_trail(viewer.column_trail, column_budget - len(prefix) - 1)
+                    if trail != "":
+                        routes.append(prefix + trail + "\n")
+                        column_budget -= len(prefix) + len(trail) + 1
+        return base + "".join(routes)
 
     def activate(self, index: int) -> None:
         """Switch to a tab without discarding its view or history."""
@@ -545,6 +578,8 @@ class DesktopView:
         pane.mode = 0
         pane.pending_reveal = item
         pane.pending_zip = False
+        pane.restoring_columns = False
+        pane.column_trail = []
 
     def browse_zip(self, pane: DesktopPane, item: str, secondary: bool) -> None:
         """Open the archive in the next Miller column when its parent is ready."""
@@ -1449,6 +1484,8 @@ class DesktopView:
         if job.poll(key, self.root, pane.location, "listing", "", pane.rows_cursor):
             first: bool = not pane.rows_loaded
             pane.load_rows(job.listing, job.failed)
+            if job.failed or job.listing.changed:
+                pane.restoring_columns = False
             if first and pane.location == "" and not self.shortcuts_ready:
                 self.set_shortcuts(job.listing)
         if pane.mode != 3 and pane.rows_loaded and pane.pending_reveal != "":
@@ -1703,6 +1740,8 @@ class DesktopView:
             count = self.draw_details(ui, pane, x, width, height, secondary, density)
         rect(ui, x, height - 34, width, 1, 0, LINE)
         status: str = tr("Đang đọc thư mục…") if pane.mode != 3 and not pane.rows_loaded else pane.error if pane.error != "" else str(count) + tr(" mục")
+        if pane.mode == 2 and pane.restoring_columns:
+            status = tr("Đang khôi phục các cột…")
         if len(pane.checked) > 1:
             status += tr("    ·    Đã chọn ") + str(len(pane.checked))
         if self.files.running:
@@ -2037,6 +2076,46 @@ class DesktopView:
             kind = row.entry.kind
             title = row.entry.name
         return len(cv.path) + 1
+
+    def resume_column_trail(self, pane: DesktopPane, levels: list[ColumnRows], secondary: bool) -> int:
+        """Resolve the next remembered row through the regular column workers."""
+        depth: int = len(pane.columns.path)
+        if depth >= len(pane.column_trail) or depth >= len(levels):
+            pane.restoring_columns = False
+            return -1
+        level: ColumnRows = levels[depth]
+        if level.pending:
+            return -1
+        identity: str = pane.column_trail[depth]
+        for index in range(len(level.rows)):
+            row: DesktopRow = level.rows[index]
+            if row.entry.kind + chr(0) + row.entry.name == identity:
+                dvw_columns_select(pane.columns, depth, index)
+                pane.select(row)
+                if len(pane.column_trail) == depth + 1:
+                    self.preview_second = secondary
+                    self.preview_scroll = 0
+                    pane.restoring_columns = False
+                return -1
+        if depth == 0 and pane.rows_cursor != "":
+            pane.rows_next = True
+        elif level.cursor != "":
+            level.pending = True
+            return depth
+        else:
+            pane.restoring_columns = False
+        return -1
+
+    def remember_column_trail(self, pane: DesktopPane, levels: list[ColumnRows]) -> None:
+        """Record the selected path by names and kinds in place of row indices."""
+        trail: list[str] = []
+        for depth in range(min(len(levels), len(pane.columns.path))):
+            index: int = pane.columns.path[depth]
+            if index < 0 or index >= len(levels[depth].rows):
+                break
+            row: DesktopRow = levels[depth].rows[index]
+            trail.append(row.entry.kind + chr(0) + row.entry.name)
+        pane.column_trail = trail
     def draw_columns(self, ui: Ui, pane: DesktopPane, x: int, width: int, height: int, secondary: bool, density: int, job: FolderJob) -> int:
         """Draw a Miller view using the DaoMaiUI column widget and cached children."""
         if width < 80 or height < 262:
@@ -2159,12 +2238,24 @@ class DesktopView:
                     pane.pick(item, levels[level].rows, ui.mod_ctrl(), ui.mod_shift(), False)
                     self.preview_second = secondary
                     self.preview_scroll = 0
+        if revision == pane.load_version:
+            if left_press or right_click or cv.changed or cv.activated:
+                pane.restoring_columns = False
+            if pane.restoring_columns:
+                next_level: int = self.resume_column_trail(pane, levels, secondary)
+                if next_level >= 0:
+                    request = levels[next_level]
+                    request_level = next_level
+            if not pane.restoring_columns:
+                self.remember_column_trail(pane, levels)
         if request.pending and revision == pane.load_version:
             key: str = str(pane.tab_id) + "/column/" + str(revision) + "/" + request.path + chr(0) + request.member + chr(0) + request.cursor
             if job.poll(key, self.root, request.path, "listing" if request.kind == "folder" else "archive", request.member, request.cursor):
                 selected_identity: str = pane.column_identity(request, request_level)
                 pane.load_column(request, job.listing, job.failed)
                 pane.preserve_column_selection(request, request_level, selected_identity)
+                if job.failed or job.listing.changed:
+                    pane.restoring_columns = False
         else:
             job.poll("", self.root, "", "listing")
         return shown

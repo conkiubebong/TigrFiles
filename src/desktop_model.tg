@@ -114,6 +114,8 @@ class DesktopPane:
     mode: int
     grid_scroll: int
     columns: DvwColumns
+    column_trail: list[str]
+    restoring_columns: bool
     column_cache: dict[str, ColumnRows]
     column_filter: str
     home_query: str
@@ -224,6 +226,8 @@ class DesktopPane:
         self.scroll = 0
         self.grid_scroll = 0
         self.columns = DvwColumns()
+        self.column_trail = []
+        self.restoring_columns = False
         self.column_cache = {}
         self.column_filter = self.filter
         self.clear_selection()
