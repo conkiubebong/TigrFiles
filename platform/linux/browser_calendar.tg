@@ -27,3 +27,18 @@ def time(slot: int) -> int:
 def current_seconds() -> int:
     """Return the current time as Unix whole seconds."""
     return time(0)
+
+@extern("C", dll="libc.so.6")
+def gettimeofday(value: int, zone: int) -> i32:
+    pass
+
+def current_millis() -> int:
+    """Return wall-clock milliseconds for ordering persistent records."""
+    value: int = calloc(1, 16)
+    if value == 0:
+        return current_seconds() * 1000
+    result: int = current_seconds() * 1000
+    if gettimeofday(value, 0) == i32(0):
+        result = mem.read_i64(value) * 1000 + mem.read_i64(value + 8) // 1000
+    free(value)
+    return result

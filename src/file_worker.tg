@@ -8,15 +8,17 @@ from tigr_http._bytes import utf8
 def execute_file_operation(args: list[str]) -> None:
     """Run a file operation in the same executable, without starting the UI."""
     result: FileResult = FileResult("error", "", "Lệnh thao tác tệp không hợp lệ.")
+    framed: bool = args[0] == "--file-op-framed"
     try:
         if len(args) == 7:
             root: str = host.real_path(args[1])
-            result = perform(root, args[2], args[3], args[4], args[5], args[6] == "keep")
+            result = perform(root, args[2], args[3], args[4], args[5], args[6] == "keep", framed)
     except ValueError as error:
         result = FileResult("error", "", str(error))
     except Exception as error:
         result = FileResult("error", "", str(error))
     print(result.state)
-    framed: bool = args[0] == "--file-op-framed"
     print(bytes_to_hex(utf8(result.path)) if framed else result.path)
     print(bytes_to_hex(utf8(result.message)) if framed else result.message)
+    if framed:
+        print(result.guard)

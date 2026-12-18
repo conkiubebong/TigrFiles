@@ -22,6 +22,7 @@ from workspace_session import SessionStore, workspace_state_directory
 from session_smoke import prepare_session_smoke
 from media_smoke import MediaSmoke
 from batch_smoke import BatchSmoke
+from history_smoke import HistorySmoke
 from desktop_view import DesktopView, ACCENT, ACTIVE, BG, INK, LINE, MUTED, SURFACE
 
 def main() -> None:
@@ -56,18 +57,22 @@ def main() -> None:
     smoke_layout: bool = len(args) == 3 and args[1] == "--smoke-layout"
     smoke_media: bool = len(args) == 3 and args[1] == "--smoke-media"
     smoke_batch: bool = len(args) == 3 and args[1] == "--smoke-batch"
-    persistent: bool = not (smoke or smoke_ops or smoke_layout or smoke_media or smoke_batch)
+    smoke_history: bool = len(args) == 4 and args[1] in ["--smoke-history-write", "--smoke-history-read"]
+    persistent: bool = not (smoke or smoke_ops or smoke_layout or smoke_media or smoke_batch or smoke_history)
     smoke_session: bool = len(args) == 3 and args[1] in ["--smoke-session-write", "--smoke-session-read"]
-    directory: str = args[2] if smoke_session else workspace_state_directory() if persistent else ""
+    directory: str = args[2] if smoke_session else args[3] if smoke_history else workspace_state_directory() if persistent else ""
     session: SessionStore = SessionStore(root, directory)
     if persistent:
         app.restore_session(session.load())
+    if persistent or smoke_history:
+        app.history.load(session)
     if smoke_session:
         prepare_session_smoke(app, args[1])
     layout: WorkspaceSmoke = WorkspaceSmoke(args[2] if smoke_layout else "")
     ops: OperationSmoke = OperationSmoke(args[2] if smoke_ops else "")
     media_smoke: MediaSmoke = MediaSmoke(args[2] if smoke_media else "")
     batch_smoke: BatchSmoke = BatchSmoke(args[2] if smoke_batch else "")
+    history_smoke: HistorySmoke = HistorySmoke(args[2] if smoke_history else "", smoke_history and args[1] == "--smoke-history-read")
     if smoke:
         pane: DesktopPane = app.tabs[app.active]
         for i in range(len(pane.rows)):
@@ -89,7 +94,7 @@ def main() -> None:
         random: list[int] = host.os_random_bytes(24)
         token = bytes_to_hex(random)
         print("Inspector port " + str(server.port) + " token " + token)
-    ui.inspect = smoke or smoke_ops or smoke_layout or smoke_media or smoke_batch or server.fd >= 0
+    ui.inspect = smoke or smoke_ops or smoke_layout or smoke_media or smoke_batch or smoke_history or server.fd >= 0
     if font_id >= 0:
         ui.style.font_id = font_id
     ui.style.col_field = BG
@@ -132,6 +137,8 @@ def main() -> None:
             media_smoke.feed(frame, ui)
         if smoke_batch:
             batch_smoke.feed(frame, ui)
+        if smoke_history:
+            history_smoke.feed(frame, ui)
         app.poll_files()
         ui.begin_frame(frame)
         app.draw(ui)
@@ -148,6 +155,8 @@ def main() -> None:
         if smoke_media and media_smoke.verify(app, ui, pixels):
             break
         if smoke_batch and batch_smoke.verify(app, ui, pixels):
+            break
+        if smoke_history and history_smoke.verify(app, ui, pixels):
             break
         if smoke_ops and ops.verify(app, ui, pixels):
             break

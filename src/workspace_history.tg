@@ -1,0 +1,144 @@
+"""Independent atomic records for one workspace's file-operation history."""
+
+import browser_host as host
+from browser_calendar import current_millis
+from browser_core import decode_path
+from hexcodec import bytes_to_hex
+from tigr_http._bytes import decode_all, utf8, utf8_valid
+from undo_guard import guard_digest
+from workspace_session import SessionStore, encode_path
+
+VISIBLE_RECORDS = 36
+RETAIN_RECORDS = 72
+MAX_RECORD_BYTES = 32768
+
+class HistoryEntry:
+    """The original operation, its destination and optional undo proof."""
+
+    id: str
+    verb: str
+    source: str
+    target: str
+    destination: str
+    state: str
+    guard: str
+
+    def __init__(self, id: str, verb: str, source: str, target: str, destination: str, state: str, guard: str) -> None:
+        self.id = id
+        self.verb = verb
+        self.source = source
+        self.target = target
+        self.destination = destination
+        self.state = state
+        self.guard = guard
+
+    def reversible(self) -> bool:
+        """Only a verified same-volume move or rename within the root qualifies."""
+        return self.state == "done" and self.verb in ["move", "rename"] and self.source != "" and self.target != "" and guard_digest(self.guard)
+
+class WorkspaceHistory:
+    """Keep recent changes across runs without overwriting another window's log."""
+
+    directory: str
+    header: str
+    entries: list[HistoryEntry]
+    since_prune: int
+
+    def __init__(self) -> None:
+        self.directory = ""
+        self.header = ""
+        self.entries = []
+        self.since_prune = 0
+
+    def load(self, store: SessionStore) -> None:
+        """Read history independently of restoring the tab and layout session."""
+        if store.path != "":
+            self.directory = store.path + ".history"
+            self.header = store.header
+            self.refresh()
+
+    def read(self, name: str) -> list[HistoryEntry]:
+        """Read and validate one record from the current workspace."""
+        try:
+            path: str = host.path_join(self.directory, name)
+            if host.lstat(path).kind != host.FILE_REGULAR:
+                return []
+            data: list[int] = host.read_range(path, 0, MAX_RECORD_BYTES + 1)
+            if len(data) > MAX_RECORD_BYTES or not utf8_valid(data, 0, len(data)):
+                return []
+            lines: list[str] = decode_all(data).split("\n")
+            if len(lines) != 8 or lines[0] != self.header:
+                return []
+            verb: str = lines[1]
+            state: str = lines[5]
+            if verb not in ["copy", "move", "rename", "compress", "extract", "mkdir", "undo"] or state not in ["done", "partial", "undone"]:
+                return []
+            return [HistoryEntry(name, verb, decode_path(lines[2]), decode_path(lines[3]), decode_path(lines[4]), state, lines[6])]
+        except Exception:
+            return []
+
+    def refresh(self, prune: bool = False) -> None:
+        """Load the newest records and cap durable storage to this workspace."""
+        if self.directory == "" or not host.is_dir(self.directory):
+            return
+        records: list[HistoryEntry] = []
+        try:
+            names: list[str] = []
+            for item in host.read_dir(self.directory):
+                if item.kind == host.FILE_REGULAR and item.name.endswith(".entry"):
+                    names.append(item.name)
+            names = sorted(names, reverse=True)
+            accepted: int = 0
+            for name in names:
+                entry: list[HistoryEntry] = self.read(name)
+                if len(entry) == 0:
+                    continue
+                accepted += 1
+                if accepted <= VISIBLE_RECORDS:
+                    records.append(entry[0])
+                elif prune and accepted > RETAIN_RECORDS:
+                    try:
+                        host.remove_file(host.path_join(self.directory, name))
+                    except Exception:
+                        pass
+                if not prune and accepted >= VISIBLE_RECORDS:
+                    break
+            self.entries = records
+        except Exception:
+            pass
+
+    def save(self, entry: HistoryEntry) -> bool:
+        """Replace exactly one record, leaving other windows' records intact."""
+        if self.directory == "":
+            return True
+        fields: list[str] = [self.header, entry.verb, encode_path(entry.source), encode_path(entry.target), encode_path(entry.destination), entry.state, entry.guard, ""]
+        try:
+            host.create_dir_all(self.directory)
+            packet: list[int] = utf8("\n".join(fields))
+            if len(packet) > MAX_RECORD_BYTES:
+                return False
+            host.write_atomic(host.path_join(self.directory, entry.id), packet, 384)
+            return True
+        except Exception:
+            return False
+
+    def record(self, verb: str, source: str, target: str, destination: str, state: str, guard: str) -> bool:
+        """Record a completed or partial mutation and return its durability status."""
+        name: str = str(current_millis()) + "-" + bytes_to_hex(host.os_random_bytes(12)) + ".entry"
+        entry: HistoryEntry = HistoryEntry(name, verb, source, target, destination, state, guard)
+        persisted: bool = self.save(entry)
+        self.entries = [entry] + self.entries[0:VISIBLE_RECORDS - 1]
+        if self.directory != "" and persisted:
+            self.since_prune += 1
+            if self.since_prune >= 12:
+                self.since_prune = 0
+                self.refresh(True)
+        return persisted
+
+    def undone(self, id: str) -> bool:
+        """Mark the original record undone only after its reverse operation succeeds."""
+        for entry in self.entries:
+            if entry.id == id:
+                entry.state = "undone"
+                return self.save(entry)
+        return False

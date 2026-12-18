@@ -8,7 +8,8 @@ from workspace_media import WorkspaceMedia
 from desktop_model import ColumnRows, DesktopPane, DesktopRow, parent_path, rebase_path
 from daomaiui.core.types import DUI_EV_KEY_DOWN, DUI_EV_STRIDE, DUI_KEY_ESCAPE, DUI_KEY_LEFT, DUI_KEY_RIGHT, DUI_KEY_TAB, DUI_CURSOR_RESIZE_H, DUI_MOD_CTRL, DUI_MOD_SHIFT
 from daomaiui.views.columns import DvwColumns, dvw_columns_begin, dvw_columns_level, dvw_columns_count, dvw_columns_next, dvw_columns_item, dvw_columns_end
-from file_dialog import FileDialog
+from file_dialog import FileDialog, MODAL_NAME, verb_label
+from workspace_history import HistoryEntry, WorkspaceHistory
 from workspace_search import WorkspaceSearch
 from folder_order import DATE_GROUPS, GROUP_LABELS, SORT_LABELS, TYPE_GROUPS, FolderOrder, calendar_day, modified_text
 from browser_calendar import current_seconds
@@ -166,6 +167,8 @@ class DesktopView:
     root: str
     files: FileDialog
     file_dirty: bool
+    history: WorkspaceHistory
+    history_page: int
     tabs: list[DesktopPane]
     active: int
     tab_first: int
@@ -210,6 +213,8 @@ class DesktopView:
         self.root = root
         self.files = FileDialog(root)
         self.file_dirty = False
+        self.history = WorkspaceHistory()
+        self.history_page = 0
         self.tabs = [DesktopPane(root, "")]
         self.active = 0
         self.tab_first = 0
@@ -393,7 +398,7 @@ class DesktopView:
 
     def tab_keys(self, ui: Ui) -> None:
         """Read Chrome-like shortcuts from the platform-independent key events."""
-        if ui.modal_is_open("Tác vụ tệp"):
+        if ui.modal_is_open(MODAL_NAME) or ui.modal_is_open("Lịch sử thao tác"):
             return
         i: int = 0
         while i + 3 < len(ui.events):
@@ -410,6 +415,8 @@ class DesktopView:
                     self.address = self.root if pane.location == "" else host.path_join(self.root, pane.location)
                     self.address_edit = True
                     self.address_focus = True
+                elif key == ord("H"):
+                    self.open_history(ui)
                 elif key == ord("W"):
                     self.close_tab(self.active)
                 elif key == DUI_KEY_TAB:
@@ -420,7 +427,9 @@ class DesktopView:
                     target: DesktopPane = current
                     if self.preview_second and current.tab_id in self.splits and self.splits[current.tab_id].enabled:
                         target = self.splits[current.tab_id].pane
-                    if key == ord("C") or key == ord("X"):
+                    if key == ord("Z") and not self.files.running and not self.files.continuing:
+                        self.undo_latest(ui)
+                    elif key == ord("C") or key == ord("X"):
                         self.copy_selection(target, key == ord("X"))
                     elif key == ord("V"):
                         self.paste_selection(ui, target)
@@ -508,6 +517,8 @@ class DesktopView:
             if ui.menu_item_enabled("Mở lại tab vừa đóng", len(self.restore_tabs) > 0):
                 self.reopen_tab()
             ui.menu_separator()
+            if ui.menu_item("Lịch sử thao tác"):
+                self.open_history(ui)
             if ui.menu_item("Dùng nền sáng" if self.night else "Dùng nền tối"):
                 self.night = not self.night
             ui.end_popup()
@@ -689,6 +700,13 @@ class DesktopView:
         """Rebase bookmarks and clipboard as each successful move is reported."""
         old: str = self.files.source
         new: str = self.files.relocated
+        saved: bool = True
+        if self.files.verb == "undo" and self.files.result_state == "done":
+            saved = self.history.undone(self.files.undo_id)
+        else:
+            saved = self.history.record(self.files.verb, old, new, self.files.result_path, self.files.result_state, self.files.result_guard)
+        if not saved:
+            self.files.notice += " · Không thể lưu lịch sử"
         updated_clipboard: list[str] = []
         for path in self.clipboard_paths:
             if not (self.clipboard_running and self.clipboard_mode == "move" and self.files.moved and path == old):
@@ -722,6 +740,68 @@ class DesktopView:
                     self.short_names.append(item.name)
         except Exception:
             pass
+
+    def open_history(self, ui: Ui) -> None:
+        """Open the workspace's recent file changes."""
+        self.history.refresh()
+        self.history_page = 0
+        ui.open_modal("Lịch sử thao tác")
+
+    def start_undo(self, ui: Ui, entry: HistoryEntry) -> None:
+        """Start a guarded reversal without placing anything on the clipboard."""
+        self.clipboard_running = False
+        self.files.open_undo(ui, entry.id, entry.target, entry.source, entry.guard)
+
+    def undo_latest(self, ui: Ui) -> None:
+        """Find the most recent change with an available reversal."""
+        self.history.refresh()
+        for entry in self.history.entries:
+            if entry.reversible():
+                self.start_undo(ui, entry)
+                return
+        self.files.notice = "Chưa có thao tác có thể hoàn tác."
+
+    def draw_history(self, ui: Ui) -> None:
+        """Show recent outcomes and offer undo for individually verified items."""
+        if not ui.begin_modal("Lịch sử thao tác", 634):
+            return
+        ui.label("Lịch sử thao tác")
+        ui.separator()
+        count: int = len(self.history.entries)
+        requested: int = -1
+        if count == 0:
+            ui.label("Chưa có thao tác tệp nào.")
+        first: int = self.history_page * 5
+        for index in range(first, min(first + 5, count)):
+            ui.push_id_int(index)
+            entry: HistoryEntry = self.history.entries[index]
+            state: str = "Đã hoàn tác" if entry.state == "undone" else "Chưa hoàn tất" if entry.state == "partial" else "Đã thực hiện"
+            ui.label(verb_label(entry.verb) + " · " + state)
+            destination: str = entry.target if entry.target != "" else entry.destination
+            if entry.source != "":
+                ui.label_fit(entry.source + "  →  " + destination, 0)
+            else:
+                ui.label_fit(destination, 0)
+            if entry.reversible() and not self.files.running and not self.files.continuing:
+                if ui.button("Hoàn tác mục này"):
+                    requested = index
+            ui.separator()
+            ui.pop_id()
+        ui.begin_row()
+        ui.begin_disabled(self.history_page == 0)
+        if ui.button("Trang trước"):
+            self.history_page -= 1
+        ui.end_disabled()
+        ui.begin_disabled((self.history_page + 1) * 5 >= count)
+        if ui.button("Trang sau"):
+            self.history_page += 1
+        ui.end_disabled()
+        if ui.button("Đóng lịch sử") or requested >= 0:
+            ui.close_modal()
+        ui.end_row()
+        ui.end_modal()
+        if requested >= 0:
+            self.start_undo(ui, self.history.entries[requested])
 
     def draw_file_menu(self, ui: Ui, pane: DesktopPane, secondary: bool, has_second: bool) -> None:
         """Offer write actions for the selected physical file or directory."""
@@ -1303,5 +1383,6 @@ class DesktopView:
             adjust: int = resize_delta(ui, "resize-preview", "Độ rộng khung xem trước", width - preview, height)
             if adjust != 0:
                 self.preview_width = min(410, max(190, preview - adjust))
+        self.draw_history(ui)
         self.files.draw(ui)
         self.media.finish(self.root)

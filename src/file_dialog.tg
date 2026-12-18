@@ -21,6 +21,8 @@ def verb_label(verb: str) -> str:
         return "Sao chép"
     if verb == "move":
         return "Di chuyển"
+    if verb == "undo":
+        return "Hoàn tác"
     if verb == "rename":
         return "Đổi tên"
     if verb == "mkdir":
@@ -74,6 +76,10 @@ class FileDialog:
     changed: bool
     relocated: str
     moved: bool
+    result_path: str
+    result_state: str
+    result_guard: str
+    undo_id: str
     sources: list[str]
     progress: int
     succeeded: int
@@ -103,6 +109,10 @@ class FileDialog:
         self.changed = False
         self.relocated = ""
         self.moved = False
+        self.result_path = ""
+        self.result_state = ""
+        self.result_guard = ""
+        self.undo_id = ""
         self.sources = []
         self.progress = 0
         self.succeeded = 0
@@ -126,6 +136,7 @@ class FileDialog:
         self.stopping = False
         self.partial = False
         self.batch_started = False
+        self.undo_id = ""
         self.verb = verb
         self.source = source
         self.name = "" if verb == "mkdir" else source.split("/")[-1]
@@ -136,9 +147,18 @@ class FileDialog:
         self.destination = destination
         self.external = False
         self.external_path = ""
-        if verb not in ["rename", "mkdir"]:
+        if verb not in ["rename", "mkdir", "undo"]:
             self.choose(destination)
         ui.open_modal(MODAL_NAME)
+
+    def open_undo(self, ui: Ui, id: str, current: str, original: str, guard: str) -> None:
+        """Start a single exact reversal from a verified history record."""
+        if self.running or self.continuing:
+            return
+        self.open(ui, "undo", current, original)
+        self.undo_id = id
+        self.name = guard
+        self.start(False)
 
     def open_items(self, ui: Ui, verb: str, items: list[str], destination: str) -> None:
         """Capture the chosen sources before browsing to a destination."""
@@ -253,8 +273,11 @@ class FileDialog:
             if status == "unchanged":
                 self.notice = "Vị trí và tên giữ nguyên."
             self.changed = status != "unchanged"
+            self.result_state = status
+            self.result_path = where
+            self.result_guard = lines[3] if len(lines) > 3 else ""
             self.moved = status == "done" and self.verb == "move"
-            if status == "done" and self.verb in ["move", "rename"] and nested_path(self.root, where):
+            if status == "done" and self.verb in ["move", "rename", "undo"] and nested_path(self.root, where):
                 prefix: str = self.root if self.root.endswith(host.SEP) else self.root + host.SEP
                 self.relocated = where[len(prefix):].replace(host.SEP, "/")
             if len(self.sources) == 1:
@@ -386,7 +409,9 @@ class FileDialog:
                 self.advance()
             ui.end_row()
         else:
-            if self.verb in ["rename", "mkdir"]:
+            if self.verb == "undo":
+                ui.label_fit("Vị trí gốc • " + self.destination, 0)
+            elif self.verb in ["rename", "mkdir"]:
                 opts: DinLineOpts = DinLineOpts()
                 opts.width_pt = 506
                 opts.placeholder = "Tên mới"

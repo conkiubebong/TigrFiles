@@ -2,6 +2,7 @@
 
 import browser_host as host
 from browser_core import resolve
+from undo_guard import guard_digest, undo_fingerprint
 from browser_fs import mount_key, rename_unoccupied
 from tigrfs.types import FileInfo, FsError, KIND_CROSS_DEVICE, KIND_EXISTS, KIND_NOT_FOUND, KIND_NOT_EMPTY
 from zip_file import Extractor, ZipFile, ZipFileWriter
@@ -18,11 +19,13 @@ class FileResult:
     state: str
     path: str
     message: str
+    guard: str
 
     def __init__(self, state: str, path: str = "", message: str = "") -> None:
         self.state = state
         self.path = path
         self.message = message
+        self.guard = ""
 
 def valid_name(name: str) -> bool:
     """Accept a single portable filename, including Unicode letters."""
@@ -300,8 +303,55 @@ def destination_dir(root: str, location: str) -> str:
     return resolve(root, location)
 
 
-def perform(root: str, verb: str, relative: str, to_folder: str, new_name: str, keep_both: bool) -> FileResult:
+def perform_undo(root: str, relative: str, original: str, expected: str) -> FileResult:
+    """Return an unchanged item to its old name without replacing anything."""
+    if relative == "" or original == "" or relative == original or not guard_digest(expected):
+        raise ValueError("Mục này không có thông tin hoàn tác hợp lệ.")
+    current: str = resolve(root, relative)
+    slash: int = original.rfind("/")
+    original_parent: str = original[0:slash] if slash >= 0 else ""
+    original_name: str = original[slash + 1:]
+    if not valid_name(original_name):
+        raise ValueError("Tên gốc không thể khôi phục an toàn.")
+    parent: str = resolve(root, original_parent)
+    target: str = host.path_join(parent, original_name)
+    if not host.lstat(parent).is_dir() or nested_path(current, parent):
+        raise ValueError("Thư mục gốc không còn hợp lệ.")
+    if held_name(target) and not same_path(current, target):
+        raise ValueError("Tên gốc đã được dùng. Hoàn tác đã dừng.")
+    if undo_fingerprint(current) != expected:
+        raise ValueError("Mục đã thay đổi hoặc bị thay thế. Hoàn tác đã dừng.")
+    stage: str = host.make_temp_dir(host.path_dir(current), ".tigr-files-undo-")
+    held: str = host.path_join(stage, "item")
+    moved: bool = False
+    result: FileResult = FileResult("error")
+    try:
+        rename_unoccupied(current, held)
+        moved = True
+        if undo_fingerprint(held) != expected:
+            raise ValueError("Mục thay đổi trong lúc hoàn tác.")
+        rename_unoccupied(held, target)
+        moved = False
+        result = FileResult("done", target, "Đã hoàn tác • " + original_name)
+    except Exception as error:
+        result = FileResult("error", "", str(error))
+        if moved:
+            try:
+                rename_unoccupied(held, current)
+                moved = False
+            except Exception:
+                result = FileResult("partial", held, "Không thể trả mục về vị trí trước khi hoàn tác. Mục được giữ tại " + held)
+    if not moved:
+        try:
+            host.remove_dir(stage)
+        except Exception:
+            pass
+    return result
+
+def perform(root: str, verb: str, relative: str, to_folder: str, new_name: str, keep_both: bool, capture_undo: bool = False) -> FileResult:
     """Apply one desktop operation within the chosen root without overwriting."""
+    if verb == "undo" and capture_undo:
+        return perform_undo(root, relative, to_folder, new_name)
     if verb == "mkdir":
         parent: str = resolve(root, to_folder)
         if not host.lstat(parent).is_dir():
@@ -333,8 +383,13 @@ def perform(root: str, verb: str, relative: str, to_folder: str, new_name: str, 
     if verb in ["move", "rename"]:
         if source == target:
             return FileResult("unchanged", source)
+        guard: str = ""
+        if capture_undo and nested_path(root, destination) and valid_name(host.path_base(source)):
+            guard = undo_fingerprint(source)
         result: FileResult = publish(source, destination, name, info.is_dir(), keep_both)
         if result.state != "cross":
+            if result.state == "done":
+                result.guard = guard
             return result
         if verb == "rename":
             raise ValueError("Không thể đổi tên qua hai ổ đĩa.")

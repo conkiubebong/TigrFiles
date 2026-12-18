@@ -1,0 +1,103 @@
+"""Exercise history and its exact reversal through the native window."""
+
+import browser_host as host
+from daomaiui.core.context import Ui
+from daomaiui.core.types import DUI_MOD_CTRL, UiInput
+from daomaiui.debug.snapshot import dui_debug_snapshot
+from daomaiui.render.raster import UiFramebuffer, dui_fb_to_ppm
+from desktop_ops_smoke import locate
+from desktop_view import DesktopView
+from file_dialog import MODAL_NAME
+
+class HistorySmoke:
+    """Record a rename, undo through history, and undo again after reopening."""
+
+    steps: list[str]
+    prefix: str
+    stage: int
+    pressed: bool
+    frames: int
+    anchor_x: int
+    anchor_y: int
+    stable: int
+
+    def __init__(self, prefix: str, reopen: bool) -> None:
+        self.prefix = prefix
+        self.steps = ["@restored", "@ctrl-z", "@restored-name"] if reopen else [
+            "a.md", "Thao tác ›", "Đổi tên…", "Tên mới", "@type-a", "Đổi tên", "@first-record",
+            "@ctrl-h", "Hoàn tác mục này", "@first-undo",
+            "b.md", "Thao tác ›", "Đổi tên…", "Tên mới", "@type-b", "Đổi tên", "@second-record"
+        ]
+        self.stage = 0
+        self.pressed = False
+        self.frames = 0
+        self.anchor_x = -1
+        self.anchor_y = -1
+        self.stable = 0
+
+    def feed(self, frame: UiInput, ui: Ui) -> None:
+        """Advance using measured controls and ordinary keyboard shortcuts."""
+        if self.stage >= len(self.steps):
+            return
+        if self.pressed:
+            frame.pointer_button(0, False)
+            self.pressed = False
+            self.stable = 0
+            self.stage += 1
+            return
+        action: str = self.steps[self.stage]
+        if action in ["@ctrl-h", "@ctrl-z"]:
+            key: int = ord("H") if action == "@ctrl-h" else ord("Z")
+            frame.modifiers = DUI_MOD_CTRL
+            frame.key(key, True)
+            frame.key(key, False)
+            frame.modifiers = 0
+            self.stage += 1
+        elif action in ["@type-a", "@type-b"]:
+            frame.text("a đã đổi.md" if action == "@type-a" else "b đã đổi.md")
+            self.stage += 1
+        elif not action.startswith("@"):
+            point: list[int] = locate(ui, action)
+            if len(point) != 2:
+                self.stable = 0
+                return
+            if point[0] != self.anchor_x or point[1] != self.anchor_y:
+                self.anchor_x = point[0]
+                self.anchor_y = point[1]
+                self.stable = 0
+                return
+            self.stable += 1
+            if self.stable >= 2:
+                frame.pointer_move(point[0], point[1])
+                frame.pointer_button(0, True)
+                self.pressed = True
+
+    def verify(self, app: DesktopView, ui: Ui, framebuffer: UiFramebuffer) -> bool:
+        """Check the record, exact filesystem result and restored state."""
+        self.frames += 1
+        if self.frames > 280:
+            host.write_text(self.prefix + ".failed.json", dui_debug_snapshot(ui))
+            print("History replay stopped at " + str(self.stage) + " • " + app.files.error)
+            assert False
+        if self.stage >= len(self.steps):
+            return True
+        action: str = self.steps[self.stage]
+        ready: bool = False
+        entries = app.history.entries
+        idle: bool = not ui.modal_is_open(MODAL_NAME) and not app.files.running
+        if action == "@first-record":
+            ready = idle and len(entries) == 1 and entries[0].reversible() and entries[0].target == "a đã đổi.md"
+        elif action == "@first-undo":
+            ready = idle and len(entries) == 1 and entries[0].state == "undone" and host.is_file(host.path_join(app.root, "a.md"))
+        elif action in ["@second-record", "@restored"]:
+            ready = idle and len(entries) == 2 and entries[0].reversible() and entries[0].target == "b đã đổi.md" and entries[1].state == "undone"
+        elif action == "@restored-name":
+            ready = idle and len(entries) == 2 and entries[0].state == "undone" and host.is_file(host.path_join(app.root, "b.md"))
+        elif action == "Hoàn tác mục này" and self.stable == 2:
+            host.write_text(self.prefix + ".ppm", dui_fb_to_ppm(framebuffer))
+        if ready:
+            self.stage += 1
+        if self.stage < len(self.steps):
+            return False
+        print("DaoMaiUI file operation history and guarded undo passed")
+        return True

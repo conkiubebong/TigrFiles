@@ -59,6 +59,12 @@ Giữ **Ctrl** khi bấm để thêm hoặc bỏ từng mục. Giữ **Shift** k
 
 Hộp thoại hiển thị số thứ tự mục đang xử lý. Tên bị trùng có thể giữ cả hai, bỏ qua hoặc dừng lô. Nút **Dừng sau mục này** để mục đang chạy kết thúc trước khi dừng. Những mục được xử lý thành công vẫn nằm tại đích. Đổi tên, tạo ZIP và giải nén hiện xử lý một mục mỗi lần.
 
+## Lịch sử thao tác và hoàn tác
+
+Mở **Lịch sử thao tác** từ menu ở đầu cửa sổ hoặc nhấn Ctrl+H. Lịch sử ghi từng mục đã xử lý xong hoặc xử lý một phần và được lưu riêng theo thư mục gốc. Chọn **Hoàn tác mục này** ở một mục đủ điều kiện, hoặc nhấn Ctrl+Z để hoàn tác mục đủ điều kiện gần nhất.
+
+Bản này hỗ trợ hoàn tác di chuyển và đổi tên trong cùng ổ đĩa, bên trong thư mục gốc. Ứng dụng kiểm tra định danh, cấu trúc thư mục và SHA-256 của dữ liệu trước khi trả mục về đúng tên và vị trí cũ. Tên gốc đã được dùng hoặc dữ liệu bị sửa sẽ làm thao tác dừng. Giới hạn kiểm tra là 2.048 mục, 32 cấp con và 32 MiB dữ liệu. Sao chép, tạo thư mục, ZIP và chuyển qua ổ đĩa khác vẫn xuất hiện trong lịch sử khi hoàn tất nhưng chưa có thao tác hoàn tác.
+
 ## Ảnh thu nhỏ và xem trước
 
 Chế độ Lưới và kết quả tìm kiếm hiện ảnh thu nhỏ của PNG, GIF và TIFF ở các mục đang hiển thị. Khung **Xem trước** dùng khung đầu của GIF và trang đầu của TIFF. Việc đọc văn bản, ảnh và thành viên ZIP chạy ở một tiến trình riêng. Đổi mục hoặc đóng khung xem trước sẽ hủy lượt tải đang chờ, và giao diện chỉ nhận kết quả khớp với mục đang chọn.
@@ -77,7 +83,7 @@ Chế độ Lưới và kết quả tìm kiếm hiện ảnh thu nhỏ của PNG
 
 ```powershell
 ./build.ps1
-Get-Content out/dist/SHA256SUMS-0.8.0
+Get-Content out/dist/SHA256SUMS-0.9.0
 ```
 
 Nếu checkout module nằm ở vị trí khác, truyền `-ModuleRoot` và `-HttpRepo`. Script tạo hai gói portable, kèm tài sản giao diện, font DejaVu và thông báo giấy phép. Mỗi gói ghi phiên bản compiler, commit, target và thời điểm build trong `build.json`.

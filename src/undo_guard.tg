@@ -1,0 +1,85 @@
+"""Bounded verification for an identity-preserving file reversal."""
+
+import browser_host as host
+from browser_fs import mount_key
+from hexcodec import bytes_to_hex
+from sha2 import Hasher, new_sha256
+from tigr_http._bytes import utf8
+from tigrfs.types import FileInfo
+
+MAX_GUARD_BYTES = 33554432
+MAX_GUARD_ENTRIES = 2048
+GUARD_DEPTH = 32
+CHUNK = 65536
+
+def guard_digest(value: str) -> bool:
+    """Recognize a recorded lowercase SHA-256 digest."""
+    if len(value) != 64:
+        return False
+    for char in value:
+        if char not in "0123456789abcdef":
+            return False
+    return True
+
+def identity(info: FileInfo) -> str:
+    """Fingerprint metadata preserved by a same-volume rename."""
+    return str(info.kind) + ":" + str(info.inode) + ":" + str(info.nlink) + ":" + str(info.mode) + ":" + str(info.size) + ":" + str(info.mtime_sec) + ":" + str(info.mtime_nsec)
+
+class GuardScan:
+    """Hash names, file identities, metadata and every regular-file byte."""
+
+    digest: Hasher
+    mount: int
+    entries: int
+    bytes: int
+
+    def __init__(self, mount: int) -> None:
+        self.digest = new_sha256()
+        self.mount = mount
+        self.entries = 0
+        self.bytes = 0
+
+    def scan(self, path: str, relative: str, depth: int) -> None:
+        """Collect one item within the depth, entry count and read budget."""
+        self.entries += 1
+        if self.entries > MAX_GUARD_ENTRIES or depth > GUARD_DEPTH or mount_key(path) != self.mount:
+            raise ValueError("Undo verification limit")
+        info: FileInfo = host.lstat(path)
+        if info.inode == 0 or (not info.is_dir() and not info.is_file()):
+            raise ValueError("Undo requires stable file identities")
+        metadata: str = identity(info)
+        header: list[int] = utf8(bytes_to_hex(utf8(relative)) + "|" + metadata + "\n")
+        self.digest.update(header)
+        if info.is_dir():
+            names: list[str] = []
+            for item in host.read_dir(path):
+                names.append(item.name)
+                if len(names) + self.entries > MAX_GUARD_ENTRIES:
+                    raise ValueError("Undo verification limit")
+            ordered: list[str] = sorted(names)
+            for name in ordered:
+                child: str = name if relative == "" else relative + "/" + name
+                self.scan(host.path_join(path, name), child, depth + 1)
+        else:
+            self.bytes += info.size
+            if self.bytes > MAX_GUARD_BYTES:
+                raise ValueError("Undo verification limit")
+            offset: int = 0
+            while offset < info.size:
+                count: int = min(CHUNK, info.size - offset)
+                content: list[int] = host.read_range(path, offset, count)
+                if len(content) != count:
+                    raise ValueError("File changed while reading")
+                self.digest.update(content)
+                offset += count
+        if metadata != identity(host.lstat(path)):
+            raise ValueError("File changed while reading")
+
+def undo_fingerprint(path: str) -> str:
+    """Return an undo guard or an empty string for an unsupported or unstable tree."""
+    try:
+        scan: GuardScan = GuardScan(mount_key(path))
+        scan.scan(path, "", 0)
+        return scan.digest.hexdigest()
+    except Exception:
+        return ""

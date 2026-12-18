@@ -24,9 +24,13 @@ def calendar_parts(seconds: int) -> list[int]:
 def GetSystemTimeAsFileTime(output: list[u32]) -> None:
     pass
 
-def current_seconds() -> int:
-    """Return the current time as Unix whole seconds."""
+def current_millis() -> int:
+    """Return wall-clock milliseconds for ordering persistent records."""
     stamp: list[u32] = [u32(0), u32(0)]
     GetSystemTimeAsFileTime(stamp)
     ticks: int = int(stamp[1]) * 4294967296 + int(stamp[0])
-    return ticks // 10000000 - 11644473600
+    return ticks // 10000 - 11644473600000
+
+def current_seconds() -> int:
+    """Return the current time as Unix whole seconds."""
+    return current_millis() // 1000
