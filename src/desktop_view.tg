@@ -12,6 +12,8 @@ from daomaiui.core.types import DUI_EV_KEY_DOWN, DUI_EV_STRIDE, DUI_KEY_ESCAPE, 
 from daomaiui.views.columns import DvwColumns, dvw_columns_begin, dvw_columns_level, dvw_columns_count, dvw_columns_next, dvw_columns_item, dvw_columns_end
 from file_dialog import FileDialog
 from workspace_search import WorkspaceSearch
+from folder_order import DATE_GROUPS, GROUP_LABELS, SORT_LABELS, TYPE_GROUPS, FolderOrder, calendar_day, modified_text
+from browser_calendar import current_seconds
 from workspace_session import MAX_PINS, MAX_RECENT, MAX_TABS, encode_path, folder_available, restore_location
 import browser_host as host
 from browser_core import decode_path, resolve
@@ -187,6 +189,9 @@ class DesktopView:
     splits: dict[int, TabSplit]
     show_preview: bool
     preview_second: bool
+    orders: dict[str, FolderOrder]
+    local_day: int
+    day_check: int
     pins: list[str]
     recent: list[str]
     seen_primary: str
@@ -226,6 +231,9 @@ class DesktopView:
         self.splits = {}
         self.show_preview = True
         self.preview_second = False
+        self.orders = {}
+        self.local_day = -1
+        self.day_check = 0
         self.pins = []
         self.recent = []
         self.seen_primary = ""
@@ -274,6 +282,12 @@ class DesktopView:
                     limit: int = MAX_PINS if fields[0] == "pin" else MAX_RECENT
                     if path != "" and len(places) < limit and path not in places and folder_available(self.root, path):
                         places.append(path)
+                elif fields[0] == "order" and len(fields) == 5 and len(self.orders) < 128:
+                    location = decode_path(fields[1])
+                    field: int = int(fields[2])
+                    group: int = int(fields[4])
+                    if 0 <= field and field < len(SORT_LABELS) and 0 <= group and group < len(GROUP_LABELS):
+                        self.orders[location] = FolderOrder(field, fields[3] == "1", group)
                 elif fields[0] == "tab" and len(fields) == 7 and len(restored) < MAX_TABS:
                     location: str = restore_location(self.root, fields[2])
                     mode: int = max(0, min(3, int(fields[1])))
@@ -309,6 +323,9 @@ class DesktopView:
             else:
                 line += "|none||0|0"
             rows.append(line)
+        for folder in self.orders:
+            order: FolderOrder = self.orders[folder]
+            rows.append("order|" + encode_path(folder) + "|" + str(order.sort_field) + "|" + str(int(order.reverse)) + "|" + str(order.group))
         for pin in self.pins:
             rows.append("pin|" + encode_path(pin))
         for place in self.recent:
@@ -656,6 +673,10 @@ class DesktopView:
         if new != "":
             self.files.relocated = ""
             self.clipboard_path = rebase_path(self.clipboard_path, old, new)
+            updated_orders: dict[str, FolderOrder] = {}
+            for folder in self.orders:
+                updated_orders[rebase_path(folder, old, new)] = self.orders[folder]
+            self.orders = updated_orders
             for pane in self.tabs:
                 pane.rebase(old, new)
             for id in self.splits:
@@ -738,7 +759,13 @@ class DesktopView:
         if action(ui, "file-actions-button", "Thao tác ›", x + width - 96, 129, 82, 34, self.small, False, (pane.mode != 3 or pane.selected_item() != "") and not self.files.running):
             ui.open_popup("file-actions")
         path_label: str = self.root if pane.location == "" else pane.location
-        label(ui, x + 20, 169, width - 36, path_label, self.small, MUTED)
+        order: FolderOrder = FolderOrder()
+        if pane.location in self.orders:
+            order = self.orders[pane.location]
+        if pane.mode != 3:
+            self.draw_order_menu(ui, pane, order, x, width)
+            pane.apply_order(order)
+        label(ui, x + 20, 169, width - (155 if pane.mode != 3 and width >= 220 else 36), path_label, self.small, MUTED)
         count: int = 0
         if pane.mode == 1:
             count = self.draw_grid(ui, pane, x, width, height, secondary)
@@ -759,17 +786,56 @@ class DesktopView:
         self.draw_file_menu(ui, pane, secondary, has_second)
         ui.pop_id()
 
+    def draw_order_menu(self, ui: Ui, pane: DesktopPane, order: FolderOrder, x: int, width: int) -> None:
+        """Choose saved ordering for the current folder."""
+        if width < 220:
+            return
+        name: str = "Hôm nay" if order.group == 1 and pane.mode == 0 else "Sắp xếp"
+        if action(ui, "file-order", name + " ▾", x + width - 130, 164, 115, 28, self.small):
+            ui.open_popup("file-order-menu")
+        changed: bool = False
+        if ui.begin_popup("file-order-menu"):
+            for field in range(len(SORT_LABELS)):
+                if ui.menu_item(SORT_LABELS[field] + (" ✓" if field == order.sort_field else "")):
+                    order.sort_field = field
+                    order.reverse = field in [1, 2]
+                    changed = True
+            if ui.menu_item("Tăng dần" if order.reverse else "Giảm dần"):
+                order.reverse = not order.reverse
+                changed = True
+            ui.menu_separator()
+            for group in range(len(GROUP_LABELS)):
+                if ui.menu_item(GROUP_LABELS[group] + (" ✓" if group == order.group else "")):
+                    order.group = group
+                    pane.mode = 0
+                    changed = True
+            ui.end_popup()
+        if changed and pane.location not in self.orders:
+            if len(self.orders) >= 128:
+                for oldest in self.orders:
+                    del self.orders[oldest]
+                    break
+            self.orders[pane.location] = order
+
+    def today(self) -> int:
+        """Refresh the system's local day without recomputing it every frame."""
+        now: int = host.monotonic_millis()
+        if self.day_check == 0 or now >= self.day_check:
+            self.local_day = calendar_day(current_seconds())
+            self.day_check = now + 1000
+        return self.local_day
+
     def draw_details(self, ui: Ui, pane: DesktopPane, x: int, width: int, height: int, secondary: bool) -> int:
         """Draw the existing expandable details list."""
         outlined(ui, x + 12, 195, width - 24, 34, 9, BG, SOFT_LINE)
         label(ui, x + 46, 204, width - 100, "Tên", self.small, MUTED)
         if width > 275:
             label(ui, x + width - 95, 204, 77, "Dung lượng", self.small, MUTED)
-        visible: list[int] = []
-        pattern: str = pane.filter.lower()
-        for idx in range(len(pane.rows)):
-            if pattern == "" or pattern in pane.rows[idx].entry.name.lower():
-                visible.append(idx)
+        show_date: bool = width >= 630
+        if show_date:
+            label(ui, x + width - 204, 204, 96, "Ngày sửa", self.small, MUTED)
+        day: int = self.today() if pane.group == 1 else -1
+        visible: list[int] = pane.details(day)
         body_top: int = 231
         body_end: int = height - 34
         slots: int = max(1, (body_end - body_top) // ROW_H)
@@ -782,6 +848,14 @@ class DesktopView:
         i: int = pane.scroll
         while i < min(len(visible), pane.scroll + slots + 1):
             number: int = visible[i]
+            if number < 0:
+                captions: list[str] = DATE_GROUPS if pane.group == 1 else TYPE_GROUPS
+                title: str = captions[-number - 1]
+                rect(ui, x + 12, y + 3, width - 24, ROW_H - 7, 7, BG)
+                label(ui, x + 24, y + 10, width - 48, title, self.small, MUTED)
+                y += ROW_H
+                i += 1
+                continue
             row: DesktopRow = pane.rows[number]
             left: int = x + 12 + min(7, row.depth) * 17
             selected: bool = pane.selection == row.path + chr(0) + row.member
@@ -797,7 +871,7 @@ class DesktopView:
                 break
             file_icon(ui, left + 25, y + 7, row.entry.kind)
             text_x: int = left + 48
-            name_w: int = x + width - text_x - (84 if width > 275 else 16)
+            name_w: int = x + width - text_x - (193 if show_date else 84 if width > 275 else 16)
             if name_w > 15:
                 clicked: bool = action(ui, "entry-" + str(number), row.entry.name, text_x, y + 2, name_w, 31, self.font)
                 if ui.last.double_clicked and row.entry.kind == "folder":
@@ -811,6 +885,10 @@ class DesktopView:
                     pane.select(row)
                     self.preview_second = secondary
                     self.preview_scroll = 0
+            if show_date:
+                if row.modified_label == "":
+                    row.modified_label = modified_text(row.entry.modified)
+                label(ui, x + width - 204, y + 11, 96, row.modified_label, self.small, MUTED)
             if width > 275 and row.entry.kind not in ["folder", "zip-folder", "special"]:
                 label(ui, x + width - 95, y + 11, 75, size_text(row.entry.size), self.small, MUTED)
             if not selected:
@@ -820,7 +898,7 @@ class DesktopView:
         if len(visible) == 0:
             label(ui, x + 21, body_top + 14, width - 43, "Không có mục để hiển thị.", self.font, MUTED)
         ui.pop_clip()
-        return len(visible)
+        return pane.detail_count
 
     def draw_modes(self, ui: Ui, pane: DesktopPane, right: int, width: int) -> None:
         """A segmented view switch that collapses to a menu in narrow panes."""

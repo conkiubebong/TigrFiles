@@ -7,7 +7,7 @@ Phạm vi dựa trên [trang sản phẩm Filesmash](https://www.filesmash.app/)
 | Nhóm | Hiện trạng Tigr | Mốc còn lại |
 | --- | --- | --- |
 | Trang chủ và vị trí | Trang chủ, thư mục gốc, vị trí ghim và thư mục gần đây được lưu, thanh bên thu gọn | Duyệt ổ đĩa và vị trí người dùng |
-| Chế độ hiển thị | Danh sách tệp có cây bung tại chỗ, lưới biểu tượng và cột Miller | Chế độ Today, sắp xếp và nhóm theo tiêu chí, cỡ biểu tượng, tùy chọn riêng từng thư mục |
+| Chế độ hiển thị | Danh sách tệp có cây bung tại chỗ, lưới biểu tượng, cột Miller, nhóm Hôm nay theo giờ địa phương, nhóm loại và sắp xếp theo tên, dung lượng, ngày sửa hoặc phần mở rộng. Lưu lựa chọn sắp xếp và nhóm theo từng thư mục | Cỡ biểu tượng và các tùy chọn hiển thị khác theo từng thư mục |
 | Tab và bố cục | Dải tab trên cùng, đóng/mở lại, đổi vị trí, lối tắt, vách kéo, khôi phục phiên và trạng thái hai khung theo từng tab | Đích kéo thả giữa hai khung |
 | Tìm kiếm | Lọc trong vị trí hiện tại và tìm theo tên đệ quy từ Trang chủ. Worker hủy lượt tìm cũ khi đổi truy vấn hoặc rời Trang chủ | Chỉ mục công việc nền, kết quả theo nhiều ổ đĩa, làm nổi phần khớp |
 | Xem trước | Văn bản UTF-8, PNG và duyệt ZIP, có khung xem trước | Thumbnail lưới và kết quả tìm kiếm, ảnh bổ sung, PDF, âm thanh/video, worker xem trước và kết quả theo lựa chọn mới nhất |

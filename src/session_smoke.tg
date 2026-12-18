@@ -2,6 +2,7 @@
 
 import browser_host as host
 from desktop_view import DesktopView, TabSplit
+from folder_order import FolderOrder
 
 def prepare_session_smoke(app: DesktopView, mode: str) -> None:
     """Seed or verify two independently configured tabs with Unicode paths."""
@@ -14,6 +15,7 @@ def prepare_session_smoke(app: DesktopView, mode: str) -> None:
         split.shift = 18
         split.pane.mode = 1
         app.splits[0] = split
+        app.orders["Tài liệu"] = FolderOrder(2, True, 1)
         app.pins = ["Tài liệu/Ghi chú", "Tài liệu"]
         app.remember_location("Tài liệu")
         app.remember_location("Hình ảnh")
@@ -25,6 +27,8 @@ def prepare_session_smoke(app: DesktopView, mode: str) -> None:
         app.show_preview = False
         app.preview_width = 276
         return
+    order: FolderOrder = app.orders["Tài liệu"]
+    assert order.sort_field == 2 and order.reverse and order.group == 1
     assert len(app.tabs) == 2 and app.active == 1
     assert app.tabs[1].location == "Hình ảnh" and app.tabs[1].mode == 1
     assert app.tabs[1].tab_id not in app.splits

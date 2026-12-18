@@ -4,6 +4,7 @@ import browser_host as host
 from browser_core import BrowserEntry, BrowserListing, archive_entries, list_entries, preview_data, preview_type, resolve
 from tigr_http._bytes import decode_all, utf8_valid
 from daomaiui.views.columns import DvwColumns
+from folder_order import DATE_GROUPS, TYPE_GROUPS, FolderOrder, date_group, type_group
 
 def parent_path(path: str) -> str:
     """Return the relative parent of a file or directory."""
@@ -28,6 +29,7 @@ class DesktopRow:
     member: str
     depth: int
     expanded: bool
+    modified_label: str
 
     def __init__(self, entry: BrowserEntry, path: str, member: str, depth: int) -> None:
         self.entry = entry
@@ -35,10 +37,45 @@ class DesktopRow:
         self.member = member
         self.depth = depth
         self.expanded = False
+        self.modified_label = ""
 
     def expandable(self) -> bool:
         """Whether the row can show children inline."""
         return self.entry.kind in ["folder", "zip", "zip-folder"]
+
+def row_name(row: DesktopRow) -> str:
+    """Case-insensitive name key for stable sibling ordering."""
+    return row.entry.name.lower()
+
+def row_type(row: DesktopRow) -> str:
+    """Order file types by extension within the existing folder partition."""
+    return host.path_ext(row.entry.name).lower() if type_group(row.entry.kind) != 0 else ""
+
+def row_size(row: DesktopRow) -> int:
+    """Return the displayed size for sorting."""
+    return row.entry.size
+
+def row_modified(row: DesktopRow) -> int:
+    """Return the stored Unix modification time."""
+    return row.entry.modified
+
+def ordered_siblings(rows: list[DesktopRow], field: int, reverse: bool) -> list[DesktopRow]:
+    """Sort a single level with folders and expandable ZIPs first."""
+    ordered: list[DesktopRow] = []
+    for group in range(2):
+        peers: list[DesktopRow] = []
+        for row in rows:
+            if row.expandable() == (group == 0):
+                peers.append(row)
+        peers = sorted(peers, key=row_name, reverse=reverse and field == 0)
+        if field == 1:
+            peers = sorted(peers, key=row_size, reverse=reverse)
+        elif field == 2:
+            peers = sorted(peers, key=row_modified, reverse=reverse)
+        elif field == 3:
+            peers = sorted(peers, key=row_type, reverse=reverse)
+        ordered += peers
+    return ordered
 
 class ColumnRows:
     """One cached location in the Miller browser."""
@@ -76,6 +113,14 @@ class DesktopPane:
     preview_png: list[int]
     error: str
     filter: str
+    sort_field: int
+    sort_reverse: bool
+    group: int
+    detail_slots: list[int]
+    detail_count: int
+    detail_valid: bool
+    detail_query: str
+    detail_day: int
 
     def __init__(self, root: str, location: str) -> None:
         self.root = root
@@ -103,6 +148,14 @@ class DesktopPane:
         self.preview_png = []
         self.error = ""
         self.filter = ""
+        self.sort_field = 0
+        self.sort_reverse = False
+        self.group = 0
+        self.detail_slots = []
+        self.detail_count = 0
+        self.detail_valid = False
+        self.detail_query = ""
+        self.detail_day = -1
         self.refresh()
 
     def name(self) -> str:
@@ -113,6 +166,7 @@ class DesktopPane:
 
     def refresh(self) -> None:
         """Reload the current directory and reset its visible rows."""
+        self.detail_valid = False
         self.rows = []
         self.scroll = 0
         self.grid_scroll = 0
@@ -135,16 +189,90 @@ class DesktopPane:
             self.error = "Không thể đọc thư mục."
 
     def append_rows(self, listing: BrowserListing, path: str, member: str, depth: int, inside_zip: bool, output: list[DesktopRow]) -> None:
-        """Append folders first while retaining the filesystem's name ordering."""
-        for group in range(2):
-            for entry in listing.entries:
-                container: bool = entry.kind in ["folder", "zip-folder", "zip"]
-                if container != (group == 0):
-                    continue
-                if inside_zip:
-                    output.append(DesktopRow(entry, path, join_path(member, entry.name), depth))
-                else:
-                    output.append(DesktopRow(entry, join_path(path, entry.name), "", depth))
+        """Append one sorted level without moving descendants to other parents."""
+        siblings: list[DesktopRow] = []
+        for entry in listing.entries:
+            if inside_zip:
+                siblings.append(DesktopRow(entry, path, join_path(member, entry.name), depth))
+            else:
+                siblings.append(DesktopRow(entry, join_path(path, entry.name), "", depth))
+        for row in ordered_siblings(siblings, self.sort_field, self.sort_reverse):
+            output.append(row)
+
+    def reorder_level(self, first: int, end: int, result: list[DesktopRow]) -> None:
+        """Reorder loaded siblings while retaining their already expanded subtrees."""
+        siblings: list[DesktopRow] = []
+        starts: dict[str, int] = {}
+        ends: dict[str, int] = {}
+        index: int = first
+        while index < end:
+            row: DesktopRow = self.rows[index]
+            key: str = row.path + chr(0) + row.member
+            siblings.append(row)
+            starts[key] = index + 1
+            index += 1
+            while index < end and self.rows[index].depth > row.depth:
+                index += 1
+            ends[key] = index
+        for ordered in ordered_siblings(siblings, self.sort_field, self.sort_reverse):
+            key = ordered.path + chr(0) + ordered.member
+            result.append(ordered)
+            if starts[key] < ends[key]:
+                self.reorder_level(starts[key], ends[key], result)
+
+    def apply_order(self, order: FolderOrder) -> None:
+        """Apply the active location's settings to this pane."""
+        if self.group != order.group:
+            self.group = order.group
+            self.detail_valid = False
+            self.scroll = 0
+        if self.sort_field != order.sort_field or self.sort_reverse != order.reverse:
+            self.sort_field = order.sort_field
+            self.sort_reverse = order.reverse
+            result: list[DesktopRow] = []
+            self.reorder_level(0, len(self.rows), result)
+            self.rows = result
+            self.columns = DvwColumns()
+            self.column_cache = {}
+            self.scroll = 0
+            self.grid_scroll = 0
+            self.detail_valid = False
+
+    def details(self, today: int) -> list[int]:
+        """Build visible row indexes and group headers once per view change."""
+        if self.detail_valid and self.detail_query == self.filter and self.detail_day == today:
+            return self.detail_slots
+        query: str = self.filter.lower()
+        buckets: list[list[int]] = []
+        count: int = len(DATE_GROUPS) if self.group == 1 else len(TYPE_GROUPS) if self.group == 2 else 1
+        for i in range(count):
+            empty: list[int] = []
+            buckets.append(empty)
+        group: int = 0
+        self.detail_count = 0
+        for index in range(len(self.rows)):
+            row: DesktopRow = self.rows[index]
+            if row.depth == 0:
+                if self.group == 1:
+                    group = date_group(row.entry.modified, today)
+                elif self.group == 2:
+                    group = type_group(row.entry.kind)
+            if query == "" or query in row.entry.name.lower():
+                buckets[group].append(index)
+                self.detail_count += 1
+        slots: list[int] = []
+        for group_index in range(count):
+            bucket: list[int] = buckets[group_index]
+            if len(bucket) == 0:
+                continue
+            if self.group != 0:
+                slots.append(-group_index - 1)
+            slots += bucket
+        self.detail_slots = slots
+        self.detail_query = self.filter
+        self.detail_day = today
+        self.detail_valid = True
+        return self.detail_slots
 
     def enter(self, location: str) -> None:
         """Navigate within the root and record the previous location."""
@@ -175,6 +303,7 @@ class DesktopPane:
         """Open one branch on demand or hide its descendants."""
         target: DesktopRow = self.rows[index]
         self.error = ""
+        self.detail_valid = False
         if target.expanded:
             target.expanded = False
             end: int = index + 1

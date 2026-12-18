@@ -1,0 +1,29 @@
+"""The local Gregorian date for a Unix timestamp on Debian x64."""
+
+import mem
+from tigrfs_linux import calloc, free
+
+@extern("C", dll="libc.so.6")
+def localtime_r(timestamp: int, broken: int) -> int:
+    pass
+
+def calendar_parts(seconds: int) -> list[int]:
+    """Return year, month and day in the system timezone."""
+    buffer: int = calloc(1, 72)
+    if buffer == 0:
+        return []
+    stamp: int = buffer + 64
+    mem.write_i64(stamp, seconds)
+    parts: list[int] = []
+    if localtime_r(stamp, buffer) != 0:
+        parts = [1900 + mem.read_i32(buffer + 20), 1 + mem.read_i32(buffer + 16), mem.read_i32(buffer + 12)]
+    free(buffer)
+    return parts
+
+@extern("C", dll="libc.so.6")
+def time(slot: int) -> int:
+    pass
+
+def current_seconds() -> int:
+    """Return the current time as Unix whole seconds."""
+    return time(0)

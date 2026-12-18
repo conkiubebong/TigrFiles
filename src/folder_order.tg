@@ -1,0 +1,67 @@
+"""Sort and grouping preferences shared by panes in a workspace."""
+
+from browser_calendar import calendar_parts
+
+SORT_LABELS: list[str] = ["Tên", "Dung lượng", "Ngày sửa", "Loại"]
+GROUP_LABELS: list[str] = ["Không nhóm", "Theo ngày sửa", "Theo loại"]
+DATE_GROUPS: list[str] = ["Ngày tương lai", "Hôm nay", "Hôm qua", "7 ngày qua", "30 ngày qua", "Cũ hơn", "Không rõ ngày"]
+TYPE_GROUPS: list[str] = ["Thư mục", "Tệp nén", "Tệp", "Mục đặc biệt"]
+
+class FolderOrder:
+    """An independent way to present one folder's immediate children."""
+
+    sort_field: int
+    reverse: bool
+    group: int
+
+    def __init__(self, field: int = 0, reverse: bool = False, group: int = 0) -> None:
+        self.sort_field = field
+        self.reverse = reverse
+        self.group = group
+
+def calendar_day(seconds: int) -> int:
+    """Map a local date to an ordinal so daylight saving cannot move day boundaries."""
+    parts: list[int] = calendar_parts(seconds)
+    if len(parts) != 3:
+        return -1
+    year: int = parts[0]
+    month: int = parts[1]
+    if year < 1 or month < 1 or month > 12:
+        return -1
+    previous: int = year - 1
+    monthly: list[int] = [0, 31, 59, 90, 120, 151, 181, 212, 243, 273, 304, 334]
+    leap: bool = year % 4 == 0 and (year % 100 != 0 or year % 400 == 0)
+    return 365 * previous + previous // 4 - previous // 100 + previous // 400 + monthly[month - 1] + parts[2] + (1 if leap and month > 2 else 0)
+
+def date_group(seconds: int, today: int) -> int:
+    """Return the date section for a modified timestamp."""
+    if seconds == 0 or today < 0:
+        return 6
+    day: int = calendar_day(seconds)
+    if day < 0:
+        return 6
+    age: int = today - day
+    if age < 2:
+        return 0 if age < 0 else age + 1
+    if age < 7:
+        return 3
+    return 4 if age < 30 else 5
+
+def type_group(kind: str) -> int:
+    """Return the type section for physical or virtual entries."""
+    if kind in ["folder", "zip-folder"]:
+        return 0
+    if kind == "zip":
+        return 1
+    return 3 if kind == "special" else 2
+
+def modified_text(seconds: int) -> str:
+    """Format a timestamp for the details column in the local timezone."""
+    if seconds == 0:
+        return "—"
+    date: list[int] = calendar_parts(seconds)
+    if len(date) != 3:
+        return "—"
+    day: str = ("0" if date[2] < 10 else "") + str(date[2])
+    month: str = ("0" if date[1] < 10 else "") + str(date[1])
+    return day + "/" + month + "/" + str(date[0])

@@ -5,7 +5,7 @@ from daomaiui.core.context import Ui
 from daomaiui.core.types import UiInput, DUI_KEY_TAB, DUI_MOD_CTRL, DUI_MOD_SHIFT
 from daomaiui.debug.snapshot import dui_debug_snapshot
 from daomaiui.render.raster import UiFramebuffer, dui_fb_to_ppm
-from desktop_model import ColumnRows, DesktopPane
+from desktop_model import ColumnRows, DesktopPane, DesktopRow
 from desktop_ops_smoke import locate
 from desktop_view import DesktopView
 
@@ -45,6 +45,7 @@ class WorkspaceSmoke:
     pressed: bool
     count: int
     saved: bool
+    today_saved: bool
     drag_step: int
     drag_x: int
     drag_y: int
@@ -60,12 +61,15 @@ class WorkspaceSmoke:
             "Danh sách", "Trang chủ", "@home", "Duyệt thư mục gốc", "@details",
             "Cột", "0:README.md", "Thao tác ›", "Sao chép đến…", "Sao chép", "Giữ cả hai", "@copied", "@drag", "@reordered",
             "Trang chủ", "Tìm tệp trong thư mục gốc", "@query", "thiết kế.md", "@search-copy", "@clear-query",
-            "Duyệt thư mục gốc", "@paste", "@pasted"
+            "Duyệt thư mục gốc", "@paste", "@pasted", "Bung Tài liệu", "@expanded",
+            "Sắp xếp ▾", "Dung lượng", "@sorted", "Sắp xếp ▾", "Theo ngày sửa", "@date-groups",
+            "Hôm nay ▾", "Theo loại", "@type-groups"
         ]
         self.stage = 0
         self.pressed = False
         self.count = 0
         self.saved = False
+        self.today_saved = False
         self.drag_step = 0
         self.drag_x = 0
         self.drag_y = 0
@@ -163,6 +167,28 @@ class WorkspaceSmoke:
                 ready = True
             elif action == "@pasted":
                 ready = not app.files.running and host.is_file(host.path_join(app.root, "thiết kế.md"))
+            elif action == "@expanded":
+                ready = self.check_expanded(pane)
+            elif action == "@sorted":
+                ready = pane.sort_field == 1 and pane.sort_reverse and self.check_expanded(pane)
+                if ready:
+                    previous: int = 9223372036854775807
+                    for item in pane.rows:
+                        if item.depth == 0 and not item.expandable():
+                            assert item.entry.size <= previous
+                            previous = item.entry.size
+            elif action == "@date-groups":
+                if pane.group == 1:
+                    slots: list[int] = pane.details(app.today())
+                    assert app.today() > 0
+                    assert -2 in slots
+                    assert pane.detail_count == len(pane.rows) and self.check_expanded(pane)
+                    ready = True
+            elif action == "@type-groups":
+                if pane.group == 2:
+                    sections: list[int] = pane.details(-1)
+                    assert -1 in sections and -2 in sections and -3 in sections
+                    ready = self.check_expanded(pane)
             if ready:
                 self.stage += 1
             return
@@ -181,10 +207,19 @@ class WorkspaceSmoke:
             frame.pointer_button(0, True)
             self.pressed = True
 
+    def check_expanded(self, pane: DesktopPane) -> bool:
+        """Confirm the expanded branch still owns its children."""
+        for index in range(len(pane.rows) - 1):
+            row: DesktopRow = pane.rows[index]
+            if row.path == "Tài liệu" and row.expanded:
+                child: DesktopRow = pane.rows[index + 1]
+                return child.depth == 1 and child.path.startswith("Tài liệu/")
+        return False
+
     def verify(self, app: DesktopView, ui: Ui, pixels: UiFramebuffer) -> bool:
         """Save a frame showing Miller columns and assert the replay completed."""
         self.count += 1
-        if self.count > 300:
+        if self.count > 430:
             host.write_text(self.prefix + ".failed.json", dui_debug_snapshot(ui))
             print("Workspace replay stopped at " + str(self.stage))
             assert False
@@ -193,9 +228,12 @@ class WorkspaceSmoke:
             host.write_text(self.prefix + ".json", dui_debug_snapshot(ui))
             host.write_text(self.prefix + ".ppm", dui_fb_to_ppm(pixels))
             self.saved = True
+        if not self.today_saved and self.stage > 0 and self.steps[self.stage - 1] == "@date-groups":
+            host.write_text(self.prefix + ".today.ppm", dui_fb_to_ppm(pixels))
+            self.today_saved = True
         if self.stage < len(self.steps):
             return False
         assert self.saved
         assert host.read_text(host.path_join(app.root, "README.md")) == host.read_text(host.path_join(app.root, "README (2).md"))
-        print("DaoMaiUI columns, grid, home, tab reorder, search and clipboard passed")
+        print("DaoMaiUI columns, grid, home, tab reorder, search, clipboard, sorting and grouping passed")
         return True

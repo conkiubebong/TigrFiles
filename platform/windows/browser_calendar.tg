@@ -1,0 +1,32 @@
+"""The local Gregorian date for a Unix timestamp on Windows x64."""
+
+@extern("C", dll="kernel32.dll")
+def FileTimeToSystemTime(file_time: list[u32], system_time: list[u16]) -> i32:
+    pass
+
+@extern("C", dll="kernel32.dll")
+def SystemTimeToTzSpecificLocalTimeEx(zone: int, utc_time: list[u16], local_time: list[u16]) -> i32:
+    pass
+
+def calendar_parts(seconds: int) -> list[int]:
+    """Return year, month and day in the system timezone."""
+    if seconds < -11644473600 or seconds > 253402300799:
+        return []
+    ticks: int = (seconds + 11644473600) * 10000000
+    stamp: list[u32] = [u32(ticks & 4294967295), u32(ticks >> 32)]
+    utc: list[u16] = [u16(0), u16(0), u16(0), u16(0), u16(0), u16(0), u16(0), u16(0)]
+    local: list[u16] = utc.copy()
+    if FileTimeToSystemTime(stamp, utc) == i32(0) or SystemTimeToTzSpecificLocalTimeEx(0, utc, local) == i32(0):
+        return []
+    return [int(local[0]), int(local[1]), int(local[3])]
+
+@extern("C", dll="kernel32.dll")
+def GetSystemTimeAsFileTime(output: list[u32]) -> None:
+    pass
+
+def current_seconds() -> int:
+    """Return the current time as Unix whole seconds."""
+    stamp: list[u32] = [u32(0), u32(0)]
+    GetSystemTimeAsFileTime(stamp)
+    ticks: int = int(stamp[1]) * 4294967296 + int(stamp[0])
+    return ticks // 10000000 - 11644473600

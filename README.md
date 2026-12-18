@@ -29,6 +29,12 @@ Thanh trên cùng có tab với nút mở, đóng, kéo đổi thứ tự và da
 Chọn **Danh sách**, **Lưới** hoặc **Cột** ở đầu khung tệp. Danh sách vẫn bung thư mục ngay trong bảng. Chế độ Cột mở từng cấp sang bên phải và giữ đường đang xem khi chuyển tab. Lưới hiển thị biểu tượng theo loại tệp. **Trang chủ** mở thư mục gốc và các vị trí ghim. Có thể thu thanh vị trí thành dải hẹp, hoặc chọn nền sáng/tối trong menu tab. Bản Web dùng giao diện dự phòng chỉ đọc.
 
 `--smoke-layout OUTPUT_PREFIX` kiểm điều hướng ba cấp bằng cột Miller, giữ cột khi chuyển tab, đóng và khôi phục tab, Lưới, Trang chủ, thao tác tệp từ chế độ Cột kéo đổi thứ tự tab, tìm kiếm theo tên Unicode và sao chép qua clipboard nội bộ. Chạy trên bản sao fixture vì kiểm thử tạo một bản sao tệp.
+## Sắp xếp và nhóm
+
+Trong khung duyệt, chọn **Sắp xếp** để đổi thứ tự theo tên, dung lượng, ngày sửa hoặc phần mở rộng. Có thể đảo chiều sắp xếp. Các thư mục và ZIP bung tại chỗ vẫn đứng trước tệp thông thường khi sắp xếp.
+
+Chọn **Theo ngày sửa** để xem các nhóm **Hôm nay**, **Hôm qua** và các khoảng ngày cũ hơn theo múi giờ hệ thống. Chọn **Theo loại** để nhóm thư mục, tệp nén, tệp và mục đặc biệt. Hai cách nhóm dùng chế độ Danh sách, giữ các nhánh con dưới mục cha. Tigr Files lưu lựa chọn riêng cho từng thư mục.
+
 ## Khôi phục phiên
 
 Khi đóng cửa sổ native, Tigr Files lưu tab đang mở, tab đang dùng, kiểu xem, vị trí ghim và thư mục gần đây theo từng thư mục gốc. **Hai khung** nhớ vị trí và độ rộng riêng ở từng tab. Nền sáng/tối và độ rộng thanh bên, khung xem trước cũng được lưu. Nếu thư mục của một tab đã bị xóa hoặc đổi tên khi ứng dụng đóng, tab mở tại thư mục cha gần nhất còn tồn tại.
@@ -61,7 +67,7 @@ Chọn thư mục đích trong hộp thoại hoặc nhập đường dẫn tuy�
 
 ```powershell
 ./build.ps1
-Get-Content out/dist/SHA256SUMS-0.5.0
+Get-Content out/dist/SHA256SUMS-0.6.0
 ```
 
 Nếu checkout module nằm ở vị trí khác, truyền `-ModuleRoot` và `-HttpRepo`. Script tạo hai gói portable, kèm tài sản giao diện, font DejaVu và thông báo giấy phép. Mỗi gói ghi phiên bản compiler, commit, target và thời điểm build trong `build.json`.

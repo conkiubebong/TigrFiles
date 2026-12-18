@@ -100,13 +100,14 @@ def list_entries(path: str) -> BrowserListing:
         if len(result.entries) >= ROW_LIMIT:
             result.truncated = True
             break
-        if item.kind == host.FILE_DIR:
-            result.entries.append(BrowserEntry(item.name, "folder", 0, 0))
-        elif item.kind == host.FILE_REGULAR:
+        if item.kind in [host.FILE_DIR, host.FILE_REGULAR]:
             try:
                 info = host.lstat(host.path_join(path, item.name))
                 kind: str = "zip" if item.name.lower().endswith(".zip") else "file"
-                result.entries.append(BrowserEntry(item.name, kind, info.size, info.mtime_sec))
+                if info.is_dir():
+                    result.entries.append(BrowserEntry(item.name, "folder", 0, info.mtime_sec))
+                elif info.is_file():
+                    result.entries.append(BrowserEntry(item.name, kind, info.size, info.mtime_sec))
             except Exception:
                 pass
         else:
