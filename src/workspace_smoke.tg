@@ -2,7 +2,7 @@
 
 import browser_host as host
 from daomaiui.core.context import Ui
-from daomaiui.core.types import UiInput, DUI_KEY_TAB, DUI_MOD_CTRL, DUI_MOD_SHIFT
+from daomaiui.core.types import UiInput, DUI_KEY_ENTER, DUI_KEY_TAB, DUI_MOD_ALT, DUI_MOD_CTRL, DUI_MOD_SHIFT
 from daomaiui.debug.snapshot import dui_debug_snapshot
 from daomaiui.render.raster import UiFramebuffer, dui_fb_to_ppm
 from desktop_model import ColumnRows, DesktopPane, DesktopRow
@@ -53,6 +53,7 @@ class WorkspaceSmoke:
     anchor_y: int
     stable: int
     index_slot: int
+    chooser: bool
 
     def __init__(self, prefix: str) -> None:
         self.prefix = prefix
@@ -64,7 +65,7 @@ class WorkspaceSmoke:
             "Trang chủ", "Tìm tệp trong thư mục gốc", "@query", "@indexed-first", "@switch-query", "@indexed-second", "@restore-query", "Cập nhật chỉ mục", "@updated-index", "@auto-refresh", "@auto-updated", "thiết kế.md", "@search-copy", "@clear-query",
             "Duyệt thư mục gốc", "@paste", "@pasted", "Bung Tài liệu", "@expanded",
             "Sắp xếp ▾", "Dung lượng", "@sorted", "Sắp xếp ▾", "Theo ngày sửa", "@date-groups",
-            "Hôm nay ▾", "Theo loại", "@type-groups"
+            "Hôm nay ▾", "Theo loại", "@type-groups", "README.md", "Thao tác ›", "Thuộc tính…", "@properties", "Đóng", "@alt-enter", "@properties"
         ]
         self.stage = 0
         self.pressed = False
@@ -73,11 +74,17 @@ class WorkspaceSmoke:
         self.today_saved = False
         self.drag_step = 0
         self.index_slot = 0
+        self.chooser = False
         self.drag_x = 0
         self.drag_y = 0
         self.anchor_x = -1
         self.anchor_y = -1
         self.stable = 0
+
+    def choose_app(self) -> None:
+        """Replay opening one registered Linux application through the workspace menu."""
+        self.chooser = True
+        self.steps = ["Tài liệu thử.txt", "Thao tác ›", "Mở bằng…", "Ứng dụng thử B", "@chosen"]
 
     def shortcut(self, input: UiInput, key: int, mods: int) -> None:
         """Feed a platform-independent key chord to DaoMaiUI."""
@@ -214,6 +221,13 @@ class WorkspaceSmoke:
                     sections: list[int] = pane.details(-1)
                     assert -1 in sections and -2 in sections and -3 in sections
                     ready = self.check_expanded(pane)
+            elif action == "@chosen":
+                ready = not app.shell.running and app.shell.notice == "Đã gửi mục đến ứng dụng hệ thống."
+            elif action == "@properties":
+                ready = len(app.shell.info) == 5 and app.shell.info[0].endswith("README.md") and app.shell.info[1] == "file" and int(app.shell.info[2]) > 0 and ui.modal_is_open("Thuộc tính")
+            elif action == "@alt-enter" and not ui.modal_is_open("Thuộc tính"):
+                self.shortcut(frame, DUI_KEY_ENTER, DUI_MOD_ALT)
+                ready = True
             if ready:
                 self.stage += 1
             return
@@ -258,9 +272,16 @@ class WorkspaceSmoke:
             self.today_saved = True
         if self.stage > 0 and self.steps[self.stage - 1] == "@auto-updated":
             host.write_text(self.prefix + ".search.ppm", dui_fb_to_ppm(pixels))
+        if self.chooser:
+            if self.stage < len(self.steps):
+                return False
+            print("DaoMaiUI selected and opened a registered desktop application")
+            return True
+        if self.stage == len(self.steps):
+            host.write_text(self.prefix + ".properties.ppm", dui_fb_to_ppm(pixels))
         if self.stage < len(self.steps):
             return False
         assert self.saved
         assert host.read_text(host.path_join(app.root, "README.md")) == host.read_text(host.path_join(app.root, "README (2).md"))
-        print("DaoMaiUI columns, grid, home, tab reorder, indexed search, clipboard, sorting and grouping passed")
+        print("DaoMaiUI columns, grid, home, tab reorder, indexed search, clipboard, sorting, grouping and properties passed")
         return True

@@ -1,0 +1,40 @@
+"""Read file properties and invoke desktop associations in a subprocess."""
+
+import browser_host as host
+from browser_core import resolve
+from browser_shell import finish_shell_worker, shell_apps, shell_open
+from hexcodec import bytes_to_hex
+from tigr_http._bytes import utf8
+from tigrfs.types import FileInfo
+
+def encoded(value: str) -> str:
+    """Make a display field independent of worker line delimiters."""
+    return bytes_to_hex(utf8(value))
+
+def run_shell(root: str, relative: str, command: str, app: str) -> None:
+    """Resolve the selected physical path before calling any desktop API."""
+    try:
+        path: str = resolve(host.real_path(root), relative)
+        info: FileInfo = host.lstat(path)
+        if not info.is_file() and not info.is_dir():
+            raise ValueError("Mục này không phải tệp hoặc thư mục.")
+        if command == "properties":
+            print("properties")
+            print(encoded(path))
+            print("folder" if info.is_dir() else "file")
+            print(info.size)
+            print(info.mtime_sec)
+            print(info.mode)
+        elif command == "apps":
+            options: list[str] = shell_apps(path)
+            print("apps")
+            for index in range(0, len(options), 2):
+                print(encoded(options[index]) + "|" + encoded(options[index + 1]))
+        elif command in ["open", "choose", "open-app"]:
+            print(shell_open(path, command == "choose", app if command == "open-app" else ""))
+        else:
+            raise ValueError("Không nhận ra tác vụ desktop.")
+    except Exception as error:
+        print("error")
+        print(encoded(str(error)))
+    finish_shell_worker()

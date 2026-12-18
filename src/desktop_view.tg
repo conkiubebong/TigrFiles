@@ -5,8 +5,9 @@ from daomaiui.inputs.line_edit import DinLineOpts, din_line_edit
 from daomaiui.text.labels import dui_font_handle, dui_text_width
 from daomaiui.text.layout import dui_text_ellipsis, dui_text_wrap
 from workspace_media import WorkspaceMedia
+from shell_actions import CHOOSE_APP, PROPERTIES, ShellActions
 from desktop_model import ColumnRows, DesktopPane, DesktopRow, parent_path, rebase_path
-from daomaiui.core.types import DUI_EV_KEY_DOWN, DUI_EV_STRIDE, DUI_KEY_ESCAPE, DUI_KEY_LEFT, DUI_KEY_RIGHT, DUI_KEY_TAB, DUI_CURSOR_RESIZE_H, DUI_MOD_CTRL, DUI_MOD_SHIFT
+from daomaiui.core.types import DUI_EV_KEY_DOWN, DUI_EV_STRIDE, DUI_KEY_ENTER, DUI_KEY_ESCAPE, DUI_KEY_LEFT, DUI_KEY_RIGHT, DUI_KEY_TAB, DUI_CURSOR_RESIZE_H, DUI_MOD_ALT, DUI_MOD_CTRL, DUI_MOD_SHIFT
 from daomaiui.views.columns import DvwColumns, dvw_columns_begin, dvw_columns_level, dvw_columns_count, dvw_columns_next, dvw_columns_item, dvw_columns_end
 from file_dialog import FileDialog, MODAL_NAME, verb_label
 from workspace_history import HistoryEntry, WorkspaceHistory
@@ -166,6 +167,8 @@ class DesktopView:
 
     root: str
     files: FileDialog
+    shell: ShellActions
+    pending_properties: str
     file_dirty: bool
     history: WorkspaceHistory
     history_page: int
@@ -212,6 +215,8 @@ class DesktopView:
     def __init__(self, root: str, font_id: int) -> None:
         self.root = root
         self.files = FileDialog(root)
+        self.shell = ShellActions()
+        self.pending_properties = ""
         self.file_dirty = False
         self.history = WorkspaceHistory()
         self.history_page = 0
@@ -398,13 +403,19 @@ class DesktopView:
 
     def tab_keys(self, ui: Ui) -> None:
         """Read Chrome-like shortcuts from the platform-independent key events."""
-        if ui.modal_is_open(MODAL_NAME) or ui.modal_is_open("Lịch sử thao tác"):
+        if ui.modal_is_open(MODAL_NAME) or ui.modal_is_open("Lịch sử thao tác") or ui.modal_is_open(PROPERTIES) or ui.modal_is_open(CHOOSE_APP):
             return
         i: int = 0
         while i + 3 < len(ui.events):
             key: int = ui.events[i + 1]
             mods: int = ui.events[i + 2]
-            if ui.events[i] == DUI_EV_KEY_DOWN and ui.events[i + 3] == 0 and mods & DUI_MOD_CTRL != 0:
+            new_key: bool = ui.events[i] == DUI_EV_KEY_DOWN and ui.events[i + 3] == 0
+            if new_key and key == DUI_KEY_ENTER and mods & DUI_MOD_ALT != 0:
+                active_pane: DesktopPane = self.tabs[self.active]
+                if self.preview_second and active_pane.tab_id in self.splits and self.splits[active_pane.tab_id].enabled:
+                    active_pane = self.splits[active_pane.tab_id].pane
+                self.pending_properties = active_pane.selected_item()
+            elif new_key and mods & DUI_MOD_CTRL != 0:
                 if key == ord("T"):
                     if mods & DUI_MOD_SHIFT != 0:
                         self.reopen_tab()
@@ -805,6 +816,17 @@ class DesktopView:
         if requested >= 0:
             self.start_undo(ui, self.history.entries[requested])
 
+    def desktop_action(self, ui: Ui, item: str, verb: str) -> None:
+        """Start a shell operation and open its native Tigr modal when needed."""
+        if item == "" or self.shell.running:
+            return
+        if verb == "properties":
+            ui.open_modal(PROPERTIES)
+        elif verb == "apps":
+            ui.open_modal(CHOOSE_APP)
+        self.files.notice = ""
+        self.shell.start(self.root, item, verb)
+
     def draw_file_menu(self, ui: Ui, pane: DesktopPane, secondary: bool, has_second: bool) -> None:
         """Offer write actions for the selected physical file or directory."""
         if ui.begin_popup("file-actions"):
@@ -816,6 +838,15 @@ class DesktopView:
                 destination = main.location if secondary else self.splits[main.tab_id].pane.location
             verb: str = ""
             clipboard_action: int = 0
+            shell_action: str = ""
+            host_ready: bool = item != "" and not self.shell.running and not self.files.running
+            if ui.menu_item_enabled("Mở", host_ready):
+                shell_action = "open"
+            if ui.menu_item_enabled("Mở bằng…", host_ready):
+                shell_action = "choose" if host.IS_WINDOWS else "apps"
+            if ui.menu_item_enabled("Thuộc tính…", host_ready):
+                shell_action = "properties"
+            ui.menu_separator()
             if ui.menu_item_enabled("Tạo thư mục…", pane.mode != 3 and not self.files.running):
                 verb = "mkdir"
             if ui.menu_item_enabled("Sao chép    Ctrl+C", any_item):
@@ -836,7 +867,9 @@ class DesktopView:
             if ui.menu_item_enabled("Giải nén ZIP…", item.lower().endswith(".zip") and not self.files.running):
                 verb = "extract"
             ui.end_popup()
-            if clipboard_action == 1 or clipboard_action == 2:
+            if shell_action != "":
+                self.desktop_action(ui, item, shell_action)
+            elif clipboard_action == 1 or clipboard_action == 2:
                 self.copy_selection(pane, clipboard_action == 2)
             elif clipboard_action == 3:
                 self.paste_selection(ui, pane)
@@ -885,6 +918,8 @@ class DesktopView:
             status += "    ·    Đang thực hiện…"
         elif self.files.notice != "":
             status += "    ·    " + self.files.notice
+        elif self.shell.notice != "":
+            status += "    ·    " + self.shell.notice
         label(ui, x + 20, height - 24, width - 39, status, self.small, MUTED)
         ui.pop_clip()
         self.draw_file_menu(ui, pane, secondary, has_second)
@@ -981,6 +1016,8 @@ class DesktopView:
                 if ui.last.double_clicked and row.entry.kind == "folder" and not ui.mod_ctrl() and not ui.mod_shift():
                     pane.enter(row.path)
                     break
+                if ui.last.double_clicked and row.entry.kind == "file" and row.member == "" and not ui.mod_ctrl() and not ui.mod_shift():
+                    self.desktop_action(ui, row.path, "open")
                 if ui.last.secondary_clicked and row.member == "" and row.entry.kind != "special" and not self.files.running:
                     pane.pick(row, [], False, False, True)
                     self.preview_second = secondary
@@ -1075,6 +1112,8 @@ class DesktopView:
             if ui.last.double_clicked and row.entry.kind == "folder" and not ui.mod_ctrl() and not ui.mod_shift():
                 pane.enter(row.path)
                 break
+            if ui.last.double_clicked and row.entry.kind == "file" and not ui.mod_ctrl() and not ui.mod_shift():
+                self.desktop_action(ui, row.path, "open")
             if ui.last.clicked or ui.last.secondary_clicked:
                 pane.pick(row, entries, ui.mod_ctrl() and not ui.last.secondary_clicked, ui.mod_shift() and not ui.last.secondary_clicked, ui.last.secondary_clicked)
                 self.preview_second = secondary
@@ -1172,6 +1211,8 @@ class DesktopView:
                 item: DesktopRow = levels[level].rows[cv.path[level]]
                 if cv.activated and item.entry.kind == "folder" and not ui.mod_ctrl() and not ui.mod_shift():
                     pane.enter(item.path)
+                elif cv.activated and item.entry.kind == "file" and item.member == "" and not ui.mod_ctrl() and not ui.mod_shift():
+                    self.desktop_action(ui, item.path, "open")
                 elif left_press or pane.selection != item.path + chr(0) + item.member:
                     pane.pick(item, levels[level].rows, ui.mod_ctrl(), ui.mod_shift(), False)
                     self.preview_second = secondary
@@ -1350,6 +1391,10 @@ class DesktopView:
         """Render one desktop frame for either native back end."""
         self.media.begin()
         self.search.poll()
+        self.shell.poll()
+        if self.pending_properties != "":
+            self.desktop_action(ui, self.pending_properties, "properties")
+            self.pending_properties = ""
         width: int = ui.screen_w
         height: int = ui.screen_h
         ui.style.col_window = NIGHT if self.night else SURFACE
@@ -1406,5 +1451,7 @@ class DesktopView:
             if adjust != 0:
                 self.preview_width = min(410, max(190, preview - adjust))
         self.draw_history(ui)
+        self.shell.draw_properties(ui)
+        self.shell.draw_chooser(ui, self.root)
         self.files.draw(ui)
         self.media.finish(self.root)

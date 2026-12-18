@@ -1,0 +1,56 @@
+"""Use installed Debian desktop associations from the native shell worker."""
+
+import mem
+from tigrfs_linux import _cstr, _from_c, free
+
+@extern("C", dll="libtigr_shell.so")
+def tigr_gio_associations(path: int, list: i32, app: int, output: int, capacity: i32) -> i32:
+    pass
+
+def desktop_call(path: str, list: bool, app: str, buffer: int, capacity: int) -> int:
+    """Pass subprocess-local strings to the GIO bridge and map errors."""
+    native_path: int = _cstr(path)
+    app_id: int = _cstr(app)
+    code: int = int(tigr_gio_associations(native_path, i32(int(list)), app_id, buffer, i32(capacity)))
+    free(native_path)
+    free(app_id)
+    if code == -1:
+        raise ValueError("Cần thư viện GIO của Debian để mở tệp.")
+    if code == -2:
+        raise ValueError("Không tìm thấy ứng dụng đã đăng ký cho mục này.")
+    if code < 0:
+        raise ValueError("Debian không mở được ứng dụng đã chọn.")
+    return code
+
+def shell_apps(path: str) -> list[str]:
+    """Return alternating desktop IDs and display names."""
+    capacity: int = 65536
+    buffer: int = mem.alloc(capacity)
+    if buffer == 0:
+        raise ValueError("Không thể tải danh sách ứng dụng.")
+    try:
+        size: int = desktop_call(path, True, "", buffer, capacity)
+        result: list[str] = []
+        offset: int = 0
+        while offset < size:
+            value: str = _from_c(buffer + offset, min(512, size - offset))
+            result.append(value)
+            while offset < size and mem.read_u8(buffer + offset) != 0:
+                offset += 1
+            offset += 1
+        return result
+    finally:
+        mem.free(buffer)
+
+def shell_open(path: str, chooser: bool, application: str) -> str:
+    """Open with the default or one explicitly chosen registered application."""
+    desktop_call(path, False, application, 0, 0)
+    return "opened"
+
+@extern("C", dll="libtigr_shell.so")
+def tigr_shell_worker_exit() -> None:
+    pass
+
+def finish_shell_worker() -> None:
+    """Exit the one-shot worker after its reply, even if GIO owns threads."""
+    tigr_shell_worker_exit()

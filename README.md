@@ -61,6 +61,14 @@ Giữ **Ctrl** khi bấm để thêm hoặc bỏ từng mục. Giữ **Shift** k
 
 Hộp thoại hiển thị số thứ tự mục đang xử lý. Tên bị trùng có thể giữ cả hai, bỏ qua hoặc dừng lô. Nút **Dừng sau mục này** để mục đang chạy kết thúc trước khi dừng. Những mục được xử lý thành công vẫn nằm tại đích. Đổi tên, tạo ZIP và giải nén hiện xử lý một mục mỗi lần.
 
+## Mở bằng ứng dụng hệ thống và xem thuộc tính
+
+Chọn một mục vật lý rồi mở menu **Thao tác**. **Mở** dùng ứng dụng mặc định của Windows hoặc Debian. Trong Danh sách, Lưới và Cột, bấm đúp tệp thường để mở. Bấm đúp thư mục vẫn điều hướng trong Tigr Files.
+
+**Mở bằng…** gọi hộp thoại hệ thống trên Windows. Trên Debian, Tigr Files liệt kê các ứng dụng mà GIO đăng ký cho loại tệp và dùng lựa chọn đó cho lần mở hiện tại.
+
+**Thuộc tính…** hoặc **Alt+Enter** hiển thị tên, đường dẫn, loại, dung lượng tệp và ngày sửa. Hộp thoại còn hiển thị thuộc tính chỉ đọc trên Windows hoặc các bit quyền Unix trên Debian.
+
 ## Lịch sử thao tác và hoàn tác
 
 Mở **Lịch sử thao tác** từ menu ở đầu cửa sổ hoặc nhấn Ctrl+H. Lịch sử ghi từng mục đã xử lý xong hoặc xử lý một phần và được lưu riêng theo thư mục gốc. Chọn **Hoàn tác mục này** ở một mục đủ điều kiện, hoặc nhấn Ctrl+Z để hoàn tác mục đủ điều kiện gần nhất.
@@ -85,7 +93,7 @@ Chế độ Lưới và kết quả tìm kiếm hiện ảnh thu nhỏ PNG, JPEG
 
 ```powershell
 ./build.ps1
-Get-Content out/dist/SHA256SUMS-0.11.0
+Get-Content out/dist/SHA256SUMS-0.12.0
 ```
 
 Nếu checkout module nằm ở vị trí khác, truyền `-ModuleRoot` và `-HttpRepo`. Script kiểm SHA-256 của nguồn libwebp trước khi biên dịch bộ giải mã CPU đi kèm. Hai gói portable chứa bộ giải mã, tài sản giao diện, font DejaVu và thông báo giấy phép. Mỗi gói ghi phiên bản compiler, commit, target và thời điểm build trong `build.json`.

@@ -13,7 +13,7 @@ try {
     $toolchain = (daomai --version | Select-Object -First 1).Trim()
     if ($toolchain -ne $requested.toolchain) { throw "Cần $($requested.toolchain). Đang dùng $toolchain" }
 
-    $version = "0.11.0"
+    $version = "0.12.0"
     $output = (New-Item -ItemType Directory -Path out/dist -Force).FullName
     $stageRoot = (New-Item -ItemType Directory -Path "out/stage/$version" -Force).FullName
     $cache = (New-Item -ItemType Directory -Path out/sources -Force).FullName
@@ -93,6 +93,7 @@ try {
             $shimDirectory = Join-Path $sources["tigr_daomaiui"] "native/linux-x11"
             $shim = (wsl.exe -d $WslDistribution --exec wslpath -a $shimDirectory).Trim()
             $stageLinux = (wsl.exe -d $WslDistribution --exec wslpath -a $stage).Trim()
+            wsl.exe -d $WslDistribution --exec cc -std=c11 -O2 -fPIC -shared "$projectWsl/native/shell/gio_bridge.c" -ldl -o "$stageLinux/libtigr_shell.so"
             wsl.exe -d $WslDistribution --exec cc -std=c11 -O2 -fPIC -shared -I $shim "$shim/daomaiui_x11.c" -lX11 -o "$stageLinux/libdaomaiui_x11.so"
             Copy-Item -LiteralPath platform/linux/tigr-files -Destination $stage
             $outputLinux = (wsl.exe -d $WslDistribution --exec wslpath -a $output).Trim()

@@ -1,0 +1,159 @@
+#define _GNU_SOURCE
+#include <dlfcn.h>
+#include <fcntl.h>
+#include <stdlib.h>
+#include <stdio.h>
+#include <unistd.h>
+#include <stddef.h>
+#include <stdint.h>
+#include <string.h>
+
+/* Public GIO/GLib ABI types used while loading the installed desktop service. */
+typedef struct List {
+    void *data;
+    struct List *next;
+    struct List *prev;
+} List;
+
+typedef struct {
+    void *(*file_new)(const char *);
+    void *(*file_info)(void *, const char *, int, void *, void *);
+    void *(*default_handler)(void *, void *, void *);
+    const char *(*content_type)(void *);
+    List *(*apps_for_type)(const char *);
+    const char *(*app_id)(void *);
+    const char *(*app_name)(void *);
+    int (*should_show)(void *);
+    int (*launch)(void *, List *, void *, void *);
+    void *(*get_bus)(int, void *, void *);
+    int (*flush)(void *, void *, void *);
+    void (*unref)(void *);
+    void (*free_list)(List *, void (*)(void *));
+} Gio;
+
+static int load_api(Gio *api, void *module) {
+#define LOAD(member, name) do {                          \
+    api->member = (__typeof__(api->member))dlsym(module, name); \
+    if (!api->member) return 0;                           \
+} while (0)
+    LOAD(file_new, "g_file_new_for_path");
+    LOAD(file_info, "g_file_query_info");
+    LOAD(default_handler, "g_file_query_default_handler");
+    LOAD(content_type, "g_file_info_get_content_type");
+    LOAD(apps_for_type, "g_app_info_get_all_for_type");
+    LOAD(app_id, "g_app_info_get_id");
+    LOAD(app_name, "g_app_info_get_display_name");
+    LOAD(should_show, "g_app_info_should_show");
+    LOAD(launch, "g_app_info_launch");
+    LOAD(get_bus, "g_bus_get_sync");
+    LOAD(flush, "g_dbus_connection_flush_sync");
+    LOAD(unref, "g_object_unref");
+    LOAD(free_list, "g_list_free_full");
+#undef LOAD
+    return 1;
+}
+
+static List *handlers(Gio *api, void *file) {
+    void *info = api->file_info(file, "standard::content-type", 0, NULL, NULL);
+    if (!info) return NULL;
+    const char *type = api->content_type(info);
+    List *apps = type ? api->apps_for_type(type) : NULL;
+    api->unref(info);
+    return apps;
+}
+
+static int list_apps(Gio *api, List *apps, char *buffer, size_t capacity) {
+    size_t used = 0;
+    unsigned count = 0;
+    for (List *node = apps; node && count < 64; node = node->next) {
+        if (!api->should_show(node->data)) continue;
+        const char *id = api->app_id(node->data);
+        const char *name = api->app_name(node->data);
+        if (!id || !name) continue;
+        size_t id_size = strlen(id) + 1;
+        size_t name_size = strlen(name) + 1;
+        if (id_size > 512 || name_size > 512) continue;
+        if (id_size + name_size > capacity - used) break;
+        memcpy(buffer + used, id, id_size);
+        memcpy(buffer + used + id_size, name, name_size);
+        used += id_size + name_size;
+        ++count;
+    }
+    return (int)used;
+}
+
+static int launch_without_pipes(Gio *api, void *app, List *files) {
+    int stdout_copy = fcntl(STDOUT_FILENO, F_DUPFD_CLOEXEC, 3);
+    int stderr_copy = fcntl(STDERR_FILENO, F_DUPFD_CLOEXEC, 3);
+    int sink = open("/dev/null", O_WRONLY | O_CLOEXEC);
+    int accepted = 0;
+    if (stdout_copy >= 0 && stderr_copy >= 0 && sink >= 0 &&
+        dup2(sink, STDOUT_FILENO) >= 0 && dup2(sink, STDERR_FILENO) >= 0) {
+        accepted = api->launch(app, files, NULL, NULL);
+        if (accepted && getenv("DBUS_SESSION_BUS_ADDRESS")) {
+            /* Send queued D-Bus activation before the short-lived worker exits. */
+            void *bus = api->get_bus(2, NULL, NULL);
+            if (bus) {
+                api->flush(bus, NULL, NULL);
+                api->unref(bus);
+            }
+        }
+    }
+    if (stdout_copy >= 0) {
+        dup2(stdout_copy, STDOUT_FILENO);
+        close(stdout_copy);
+    }
+    if (stderr_copy >= 0) {
+        dup2(stderr_copy, STDERR_FILENO);
+        close(stderr_copy);
+    }
+    if (sink >= 0) close(sink);
+    return accepted;
+}
+
+static int open_app(Gio *api, void *file, List *apps, const char *requested) {
+    void *app = NULL;
+    int owned = requested[0] == 0;
+    if (owned) {
+        app = api->default_handler(file, NULL, NULL);
+    } else {
+        for (List *node = apps; node; node = node->next) {
+            const char *id = api->app_id(node->data);
+            if (id && strcmp(id, requested) == 0) {
+                app = node->data;
+                break;
+            }
+        }
+    }
+    if (!app) return -2;
+    List files = {file, NULL, NULL};
+    int accepted = launch_without_pipes(api, app, &files);
+    if (owned) api->unref(app);
+    return accepted ? 1 : -3;
+}
+
+/* A bundled bridge keeps GIO optional for CLI and non-desktop use. */
+__attribute__((visibility("default")))
+int tigr_gio_associations(const char *path, int list, const char *requested,
+                          char *buffer, int capacity) {
+    if (!path || !requested || capacity < 0 || (list && !buffer)) return -3;
+    void *module = dlopen("libgio-2.0.so.0", RTLD_NOW | RTLD_LOCAL);
+    Gio api;
+    if (!module || !load_api(&api, module)) return -1;
+    void *file = api.file_new(path);
+    if (!file) return -3;
+    List *apps = (list || requested[0]) ? handlers(&api, file) : NULL;
+    int result = list ? list_apps(&api, apps, buffer, (size_t)capacity)
+                      : open_app(&api, file, apps, requested);
+    api.free_list(apps, api.unref);
+    api.unref(file);
+    /* GIO may have live worker threads. The short-lived process owns dlopen. */
+    return result;
+}
+
+/* Publish the reply before ending the helper without waiting for GIO threads. */
+__attribute__((visibility("default"), noreturn))
+void tigr_shell_worker_exit(void) {
+    fflush(NULL);
+    _exit(0);
+}

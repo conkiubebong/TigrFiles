@@ -1,0 +1,152 @@
+"""DaoMaiUI properties and desktop application selection."""
+
+import browser_host as host
+from browser_core import decode_path
+from browser_process import ProcChild, proc_spawn
+from daomaiui.core.context import Ui
+from folder_order import modified_text
+from proc_command import ProcCommand, ProcResult
+
+PROPERTIES = "Thuộc tính"
+CHOOSE_APP = "Mở bằng"
+
+class ShellActions:
+    """Poll one desktop operation while keeping the native frame loop responsive."""
+
+    child: ProcChild
+    running: bool
+    command: str
+    relative: str
+    notice: str
+    info: list[str]
+    apps: list[str]
+    page: int
+
+    def __init__(self) -> None:
+        self.child = ProcChild()
+        self.running = False
+        self.command = ""
+        self.relative = ""
+        self.notice = ""
+        self.info = []
+        self.apps = []
+        self.page = 0
+
+    def start(self, root: str, relative: str, command: str, app: str = "") -> None:
+        """Send raw arguments to a helper without a command interpreter."""
+        if self.running:
+            return
+        self.relative = relative
+        self.command = command
+        self.info = []
+        self.apps = []
+        self.page = 0
+        self.notice = "Đang đọc thuộc tính…" if command == "properties" else "Đang mở qua hệ điều hành…"
+        try:
+            args: ProcCommand = ProcCommand(host.module_path())
+            args.args = ["--shell-worker", root, relative, command, app]
+            args.kill_tree = False
+            args.max_output = 262144
+            if command != "choose":
+                args.timeout_ms = 15000
+            self.child = proc_spawn(args)
+            self.running = True
+        except Exception:
+            self.notice = "Không thể bắt đầu tác vụ desktop."
+
+    def poll(self) -> None:
+        """Collect a bounded reply and show the actual result in the workspace."""
+        if not self.running or self.child.pump(0):
+            return
+        self.running = False
+        reply: ProcResult = self.child.result()
+        self.notice = "Hệ điều hành không trả về kết quả mở tệp."
+        if not reply.success() or reply.stdout_truncated:
+            return
+        lines: list[str] = reply.out_text().replace("\r\n", "\n").split("\n")
+        if len(lines) < 1:
+            return
+        try:
+            if lines[0] == "error" and len(lines) >= 2:
+                self.notice = decode_path(lines[1])
+            elif lines[0] == "opened":
+                self.notice = "Đã gửi mục đến ứng dụng hệ thống."
+            elif lines[0] == "cancelled":
+                self.notice = ""
+            elif lines[0] == "properties" and len(lines) >= 6:
+                self.info = [decode_path(lines[1]), lines[2], lines[3], lines[4], lines[5]]
+                self.notice = ""
+            elif lines[0] == "apps":
+                for i in range(1, len(lines)):
+                    fields: list[str] = lines[i].split("|")
+                    if len(fields) == 2:
+                        self.apps.append(decode_path(fields[0]))
+                        self.apps.append(decode_path(fields[1]))
+                self.notice = "" if len(self.apps) > 0 else "Không có ứng dụng đã đăng ký cho loại mục này."
+        except Exception:
+            self.notice = "Không đọc được kết quả từ hệ điều hành."
+
+    def stop(self) -> None:
+        """Stop only the helper, leaving launched desktop applications running."""
+        if self.running:
+            self.child.kill()
+            self.child.wait()
+
+    def draw_properties(self, ui: Ui) -> None:
+        """Render verified on-disk metadata with a platform-appropriate mode."""
+        if not ui.begin_modal(PROPERTIES, 574):
+            return
+        ui.label("Thuộc tính")
+        ui.separator()
+        if len(self.info) == 5:
+            ui.label_fit("Tên  ·  " + host.path_base(self.info[0]), 0)
+            ui.label_fit("Đường dẫn  ·  " + self.info[0], 0)
+            folder: bool = self.info[1] == "folder"
+            extension: str = host.path_ext(self.info[0])
+            kind: str = "Thư mục" if folder else extension.upper()[1:] if extension != "" else "Tệp"
+            ui.label("Loại  ·  " + kind)
+            if not folder:
+                ui.label("Dung lượng  ·  " + self.info[2] + " byte")
+            ui.label("Ngày sửa  ·  " + modified_text(int(self.info[3])))
+            mode: int = int(self.info[4])
+            if host.IS_WINDOWS:
+                ui.label("Chỉ đọc  ·  " + ("Có" if mode & 146 == 0 else "Tắt"))
+            else:
+                ui.label("Quyền Unix  ·  " + str((mode >> 6) & 7) + str((mode >> 3) & 7) + str(mode & 7))
+        else:
+            ui.label_wrap(self.notice, 0)
+        if ui.button("Đóng"):
+            ui.close_modal()
+        ui.end_modal()
+
+    def draw_chooser(self, ui: Ui, root: str) -> None:
+        """Use the desktop's registered Linux apps without editing associations."""
+        if not ui.begin_modal(CHOOSE_APP, 540):
+            return
+        ui.label("Mở bằng")
+        ui.label_fit(self.relative, 0)
+        ui.separator()
+        picked: str = ""
+        count: int = len(self.apps) // 2
+        if count == 0:
+            ui.label_wrap(self.notice, 0)
+        for i in range(self.page * 6, min(count, (self.page + 1) * 6)):
+            ui.push_id_int(i)
+            if ui.button(self.apps[i * 2 + 1]):
+                picked = self.apps[i * 2]
+            ui.pop_id()
+        ui.begin_row()
+        ui.begin_disabled(self.page == 0)
+        if ui.button("Trang trước"):
+            self.page -= 1
+        ui.end_disabled()
+        ui.begin_disabled((self.page + 1) * 6 >= count)
+        if ui.button("Trang sau"):
+            self.page += 1
+        ui.end_disabled()
+        if ui.button("Đóng") or picked != "":
+            ui.close_modal()
+        ui.end_row()
+        ui.end_modal()
+        if picked != "":
+            self.start(root, self.relative, "open-app", picked)

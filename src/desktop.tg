@@ -13,6 +13,7 @@ from native_inspector import poll_inspector
 from file_worker import execute_file_operation
 from search_worker import build_search_index, query_search_index
 from preview_worker import run_preview
+from shell_worker import run_shell
 from tigr_http.loopback import Loopback
 from hexcodec import bytes_to_hex
 from desktop_model import DesktopPane
@@ -40,6 +41,9 @@ def main() -> None:
     if len(args) == 5 and args[0] == "--preview-worker":
         run_preview(args[1], args[2], args[3], args[4] == "thumb")
         return
+    if len(args) == 5 and args[0] == "--shell-worker":
+        run_shell(args[1], args[2], args[3], args[4])
+        return
     if len(args) < 1 or args[0] in ["--help", "--version"]:
         print("Tigr Files " + BUILD_INFO)
         print("Usage: tigr-files ROOT [--inspect PORT | --smoke OUTPUT_PREFIX | --smoke-ops OUTPUT_PREFIX | --smoke-layout OUTPUT_PREFIX | --smoke-media OUTPUT_PREFIX | --smoke-batch OUTPUT_PREFIX]")
@@ -57,7 +61,7 @@ def main() -> None:
     app: DesktopView = DesktopView(root, font_id)
     smoke: bool = len(args) == 3 and args[1] == "--smoke"
     smoke_ops: bool = len(args) == 3 and args[1] == "--smoke-ops"
-    smoke_layout: bool = len(args) == 3 and args[1] == "--smoke-layout"
+    smoke_layout: bool = len(args) == 3 and args[1] in ["--smoke-layout", "--smoke-choose-app"]
     smoke_media: bool = len(args) == 3 and args[1] == "--smoke-media"
     smoke_batch: bool = len(args) == 3 and args[1] == "--smoke-batch"
     smoke_history: bool = len(args) == 4 and args[1] in ["--smoke-history-write", "--smoke-history-read"]
@@ -72,6 +76,8 @@ def main() -> None:
     if smoke_session:
         prepare_session_smoke(app, args[1])
     layout: WorkspaceSmoke = WorkspaceSmoke(args[2] if smoke_layout else "")
+    if smoke_layout and args[1] == "--smoke-choose-app":
+        layout.choose_app()
     ops: OperationSmoke = OperationSmoke(args[2] if smoke_ops else "")
     media_smoke: MediaSmoke = MediaSmoke(args[2] if smoke_media else "")
     batch_smoke: BatchSmoke = BatchSmoke(args[2] if smoke_batch else "")
@@ -172,6 +178,7 @@ def main() -> None:
             print("DaoMaiUI native smoke passed")
             break
     app.search.close()
+    app.shell.stop()
     app.media.preview.stop()
     app.media.thumb.stop()
     app.files.stopping = True
