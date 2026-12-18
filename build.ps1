@@ -13,7 +13,7 @@ try {
     $toolchain = (daomai --version | Select-Object -First 1).Trim()
     if ($toolchain -ne $requested.toolchain) { throw "Cần $($requested.toolchain). Đang dùng $toolchain" }
 
-    $version = "0.9.0"
+    $version = "0.10.0"
     $output = (New-Item -ItemType Directory -Path out/dist -Force).FullName
     $stageRoot = (New-Item -ItemType Directory -Path "out/stage/$version" -Force).FullName
     $cache = (New-Item -ItemType Directory -Path out/sources -Force).FullName
@@ -36,6 +36,17 @@ try {
         $path
     }
 
+    $webp = $requested.native.libwebp
+    $webpName = "libwebp-$($webp.version)"
+    $webpArchive = Join-Path $cache "$webpName.tar.gz"
+    if (-not (Test-Path -LiteralPath $webpArchive)) {
+        Invoke-WebRequest -Uri $webp.url -OutFile $webpArchive
+    }
+    $digest = (Get-FileHash -LiteralPath $webpArchive -Algorithm SHA256).Hash.ToLowerInvariant()
+    if ($digest -ne $webp.sha256) { throw "SHA-256 mismatch for $webpArchive" }
+    $cacheWsl = (wsl.exe -d $WslDistribution --exec wslpath -a $cache).Trim()
+    $projectWsl = (wsl.exe -d $WslDistribution --exec wslpath -a $PSScriptRoot).Trim()
+
     foreach ($target in @("windows-x64", "linux-x64")) {
         $windows = $target -eq "windows-x64"
         $selector = if ($windows) { "platform/windows" } else { "platform/linux" }
@@ -47,6 +58,9 @@ try {
         $desktopName = if ($windows) { "tigr-files.exe" } else { "tigr-files-bin" }
         daomai build src/main.tg --target $target --path $selector --path $stamp @include -o (Join-Path $stage $webName)
         daomai build src/desktop.tg --target $target --path $selector --path $stamp @include -o (Join-Path $stage $desktopName)
+
+        $stageWsl = (wsl.exe -d $WslDistribution --exec wslpath -a $stage).Trim()
+        wsl.exe -d $WslDistribution --exec sh "$projectWsl/native/webp/build.sh" "$cacheWsl/$webpName.tar.gz" $webp.version $target $stageWsl
 
         foreach ($folder in @("assets", "web")) {
             $destination = (New-Item -ItemType Directory -Path (Join-Path $stage $folder) -Force).FullName

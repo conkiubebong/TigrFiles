@@ -1,0 +1,17 @@
+cmake_minimum_required(VERSION 3.16)
+project(tigr_webp C)
+
+set(CMAKE_POSITION_INDEPENDENT_CODE ON)
+set(BUILD_SHARED_LIBS OFF CACHE BOOL "" FORCE)
+foreach(feature ANIM_UTILS CWEBP DWEBP GIF2WEBP IMG2WEBP VWEBP WEBPINFO LIBWEBPMUX WEBPMUX EXTRAS)
+  set(WEBP_BUILD_${feature} OFF CACHE BOOL "" FORCE)
+endforeach()
+set(WEBP_USE_THREAD OFF CACHE BOOL "" FORCE)
+add_subdirectory("${WEBP_SOURCE_DIR}" libwebp EXCLUDE_FROM_ALL)
+
+add_library(tigr_webp SHARED webp_bridge.c)
+target_link_libraries(tigr_webp PRIVATE webpdemux)
+set_target_properties(tigr_webp PROPERTIES C_VISIBILITY_PRESET hidden)
+if(WIN32)
+  set_target_properties(tigr_webp PROPERTIES PREFIX "")
+endif()

@@ -5,6 +5,9 @@ from browser_core import TEXT_LIMIT, preview_data, preview_type, resolve
 from image import PngImage, decode_png_bounded
 from image.gif import GifDecoder
 from image.tiff import TiffImage, decode_tiff
+from jpeg import JpegImage, jpeg_decode
+from preview_orientation import RasterFit, jpeg_orientation
+from preview_webp import webp_packet
 from preview_packet import PACKET_TEXT, PREVIEW_EDGE, THUMB_EDGE, pixel_packet
 from preview_pipe import write_preview_packet
 from tigr_http._bytes import decode_all, utf8, utf8_valid
@@ -16,6 +19,10 @@ def native_image_type(name: str) -> str:
     extension: str = host.path_ext(name).lower()
     if extension == ".png":
         return "image/png"
+    if extension in [".jpg", ".jpeg"]:
+        return "image/jpeg"
+    if extension == ".webp":
+        return "image/webp"
     if extension == ".gif":
         return "image/gif"
     if extension in [".tif", ".tiff"]:
@@ -69,34 +76,33 @@ def gif_packet(data: list[int], bound: int) -> list[int]:
 def tiff_packet(data: list[int], bound: int) -> list[int]:
     """Decode the first TIFF page and orient its bounded display raster."""
     tif: TiffImage = decode_tiff(data, 0, MAX_SOURCE_PIXELS)
-    source_w: int = tif.info.width
-    source_h: int = tif.info.height
-    orientation: int = tif.info.orientation
-    rotated: bool = orientation >= 5
-    width: int = source_h if rotated else source_w
-    height: int = source_w if rotated else source_h
-    flip_x: bool = orientation in [2, 3, 7, 8]
-    flip_y: bool = orientation in [3, 4, 6, 7]
-    size: list[int] = scaled_size(width, height, bound)
-    result: list[int] = pixel_packet(size[0], size[1])
+    fit: RasterFit = RasterFit(tif.info.width, tif.info.height, tif.info.orientation, bound)
+    result: list[int] = pixel_packet(fit.width, fit.height)
     channels: int = tif.channels
     stride: int = tif.sample_depth // 8
-    for y in range(size[1]):
-        for x in range(size[0]):
-            u: int = x * width // size[0]
-            v: int = y * height // size[1]
-            sx: int = v if rotated else u
-            sy: int = u if rotated else v
-            if flip_x:
-                sx = source_w - 1 - sx
-            if flip_y:
-                sy = source_h - 1 - sy
-            index: int = (sy * source_w + sx) * channels * stride
+    for y in range(fit.height):
+        for x in range(fit.width):
+            index: int = fit.index(x, y) * channels * stride
             red: int = int(tif.pixels[index])
             result.append(int(tif.pixels[index + 2 * stride]) if channels >= 3 else red)
             result.append(int(tif.pixels[index + stride]) if channels >= 3 else red)
             result.append(red)
             result.append(int(tif.pixels[index + (channels - 1) * stride]) if channels in [2, 4] else 255)
+    return result
+
+def jpeg_packet(data: list[int], bound: int) -> list[int]:
+    """Decode RGB or grayscale JPEG and apply its EXIF orientation."""
+    photo: JpegImage = jpeg_decode(data, 16777216)
+    fit: RasterFit = RasterFit(photo.width, photo.height, jpeg_orientation(data), bound)
+    result: list[int] = pixel_packet(fit.width, fit.height)
+    for y in range(fit.height):
+        for x in range(fit.width):
+            index: int = fit.index(x, y) * photo.channels
+            red: int = int(photo.pixels[index])
+            result.append(int(photo.pixels[index + 2]) if photo.channels == 3 else red)
+            result.append(int(photo.pixels[index + 1]) if photo.channels == 3 else red)
+            result.append(red)
+            result.append(255)
     return result
 
 def text_packet(text: str) -> list[int]:
@@ -116,6 +122,10 @@ def load_preview(root: str, path: str, member: str, thumb: bool) -> list[int]:
         bound: int = THUMB_EDGE if thumb else PREVIEW_EDGE
         if image_type == "image/png":
             return png_packet(data, bound)
+        if image_type == "image/jpeg":
+            return jpeg_packet(data, bound)
+        if image_type == "image/webp":
+            return webp_packet(data, bound)
         if image_type == "image/gif":
             return gif_packet(data, bound)
         return tiff_packet(data, bound)

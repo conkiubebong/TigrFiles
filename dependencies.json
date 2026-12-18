@@ -1,5 +1,12 @@
 {
   "toolchain": "DaoMai 0.2.29",
+  "native": {
+    "libwebp": {
+      "version": "1.6.0",
+      "url": "https://storage.googleapis.com/downloads.webmproject.org/releases/webp/libwebp-1.6.0.tar.gz",
+      "sha256": "e4ab7009bf0629fd11982d4c2aa83964cf244cffba7347ecd39019a9e38c4564"
+    }
+  },
   "dependencies": {
     "tigr_http": "1be9fb18da7ecf49b7a4e738fd7d8a4ddcd3d725",
     "tigr_net": "5ee19f8c7780fe63fc2577a080db5ca00bc33db1",
@@ -13,6 +20,7 @@
     "tigr_random": "1734623b08f27b9efaa0feb20b9215ac8e9e0837",
     "tigr_daomaiui": "7a5dda07848ff863f760314bc8f8a426bbd3116a",
     "tigr_image": "7d91b54e9229a9a9de19709dcb1c34e66851faac",
+    "tigr_jpeg": "42af72f659b718c523c4d3ff9307f30290ecc2a6",
     "tigr_process": "322569887f3214a8644b17b4885b85924cd7b2ec",
     "tigr_posix": "3614baf8986c5c41a1bda068218ff614b883a724"
   }

@@ -1295,7 +1295,7 @@ class DesktopView:
             rect(ui, x + 30, 194, 29, 28, 8, ACTIVE)
             file_icon(ui, x + 34, 197, "file")
             label(ui, x + 31, 234, width - 61, "Chọn một tệp", self.font, INK)
-            label(ui, x + 31, 262, width - 61, "Văn bản, PNG, GIF, TIFF và ZIP", self.small, MUTED)
+            label(ui, x + 31, 262, width - 61, "Văn bản, ảnh và nội dung ZIP", self.small, MUTED)
             return
         label(ui, x + 18, 181, width - 38, pane.preview_name, self.font, INK)
         label(ui, x + 19, 203, width - 39, pane.preview_path, self.small, MUTED)

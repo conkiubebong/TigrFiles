@@ -1,0 +1,32 @@
+"""Decode bounded WebP samples using the packaged CPU decoder."""
+
+import mem
+from preview_orientation import RasterFit, webp_orientation
+from preview_packet import pixel_packet
+from webp_native import tigr_webp_bgra
+
+def webp_packet(data: list[int], bound: int) -> list[int]:
+    """Produce one oriented BGRA image for the preview worker reply."""
+    capacity: int = bound * bound * 4
+    block: int = mem.alloc(capacity + 8 + len(data))
+    if block == 0:
+        raise ValueError("Cannot allocate WebP buffers")
+    try:
+        dimensions: int = block + capacity
+        input: int = dimensions + 8
+        for i in range(len(data)):
+            mem.write_u8(input + i, data[i])
+        if tigr_webp_bgra(input, i32(len(data)), i32(bound), block, i32(capacity), dimensions) == i32(0):
+            raise ValueError("Invalid WebP or image exceeds preview limits")
+        width: int = mem.read_i32(dimensions)
+        height: int = mem.read_i32(dimensions + 4)
+        fit: RasterFit = RasterFit(width, height, webp_orientation(data), bound)
+        result: list[int] = pixel_packet(fit.width, fit.height)
+        for y in range(fit.height):
+            for x in range(fit.width):
+                address: int = block + fit.index(x, y) * 4
+                for channel in range(4):
+                    result.append(mem.read_u8(address + channel))
+        return result
+    finally:
+        mem.free(block)

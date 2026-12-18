@@ -1,0 +1,111 @@
+"""Small, bounded readers for image orientation and display geometry."""
+
+def word(data: list[int], offset: int, little: bool) -> int:
+    """Read a checked caller's 16-bit unsigned value."""
+    return data[offset] + data[offset + 1] * 256 if little else data[offset] * 256 + data[offset + 1]
+
+def dword(data: list[int], offset: int, little: bool) -> int:
+    """Read a checked caller's 32-bit unsigned value."""
+    if little:
+        return word(data, offset, True) + word(data, offset + 2, True) * 65536
+    return word(data, offset, False) * 65536 + word(data, offset + 2, False)
+
+def exif_orientation(data: list[int], start: int, end: int) -> int:
+    """Read the optional TIFF orientation tag from one bounded EXIF segment."""
+    if end - start >= 6 and data[start:start + 6] == [69, 120, 105, 102, 0, 0]:
+        start += 6
+    if end - start < 8:
+        return 1
+    endian: int = word(data, start, False)
+    if endian not in [18761, 19789]:
+        return 1
+    little: bool = endian == 18761
+    if word(data, start + 2, little) != 42:
+        return 1
+    offset: int = dword(data, start + 4, little)
+    if offset < 8 or offset > end - start - 2:
+        return 1
+    table: int = start + offset
+    count: int = word(data, table, little)
+    if count > (end - table - 2) // 12:
+        return 1
+    for i in range(count):
+        entry: int = table + 2 + i * 12
+        if word(data, entry, little) == 274 and word(data, entry + 2, little) == 3 and dword(data, entry + 4, little) == 1:
+            value: int = word(data, entry + 8, little)
+            return value if 1 <= value and value <= 8 else 1
+    return 1
+
+def jpeg_orientation(data: list[int]) -> int:
+    """Find EXIF metadata before the JPEG scan data."""
+    if len(data) < 4 or data[0] != 255 or data[1] != 216:
+        return 1
+    offset: int = 2
+    while offset + 3 < len(data) and data[offset] == 255:
+        offset += 1
+        while offset + 2 < len(data) and data[offset] == 255:
+            offset += 1
+        marker: int = data[offset]
+        offset += 1
+        if marker in [218, 217] or offset + 1 >= len(data):
+            return 1
+        length: int = word(data, offset, False)
+        if length < 2 or length > len(data) - offset:
+            return 1
+        if marker == 225 and length >= 8 and data[offset + 2:offset + 8] == [69, 120, 105, 102, 0, 0]:
+            return exif_orientation(data, offset + 2, offset + length)
+        offset += length
+    return 1
+
+def webp_orientation(data: list[int]) -> int:
+    """Find the optional EXIF chunk in a WebP RIFF container."""
+    if len(data) < 12 or data[0:4] != [82, 73, 70, 70] or data[8:12] != [87, 69, 66, 80]:
+        return 1
+    end: int = min(len(data), dword(data, 4, True) + 8)
+    offset: int = 12
+    while offset <= end - 8:
+        size: int = dword(data, offset + 4, True)
+        start: int = offset + 8
+        if size > end - start:
+            return 1
+        if data[offset:offset + 4] == [69, 88, 73, 70]:
+            return exif_orientation(data, start, start + size)
+        offset = start + size + (size & 1)
+    return 1
+
+class RasterFit:
+    """Map a downscaled, EXIF-oriented destination onto the stored pixels."""
+
+    width: int
+    height: int
+    source_w: int
+    source_h: int
+    oriented_w: int
+    oriented_h: int
+    rotated: bool
+    flip_x: bool
+    flip_y: bool
+
+    def __init__(self, source_w: int, source_h: int, orientation: int, bound: int) -> None:
+        self.source_w = source_w
+        self.source_h = source_h
+        self.rotated = orientation >= 5
+        self.oriented_w = source_h if self.rotated else source_w
+        self.oriented_h = source_w if self.rotated else source_h
+        self.flip_x = orientation in [2, 3, 7, 8]
+        self.flip_y = orientation in [3, 4, 6, 7]
+        edge: int = max(bound, max(self.oriented_w, self.oriented_h))
+        self.width = max(1, self.oriented_w * bound // edge)
+        self.height = max(1, self.oriented_h * bound // edge)
+
+    def index(self, x: int, y: int) -> int:
+        """Return the stored pixel index for one destination sample."""
+        u: int = x * self.oriented_w // self.width
+        v: int = y * self.oriented_h // self.height
+        sx: int = v if self.rotated else u
+        sy: int = u if self.rotated else v
+        if self.flip_x:
+            sx = self.source_w - 1 - sx
+        if self.flip_y:
+            sy = self.source_h - 1 - sy
+        return sy * self.source_w + sx

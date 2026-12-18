@@ -20,7 +20,7 @@ class MediaSmoke:
         self.prefix = prefix
         self.steps = [
             "Lưới", "@grid", "ảnh lỗi.png", "@error", "ảnh thử.gif", "@green",
-            "ảnh thử.tiff", "@blue", "Trang chủ", "Tìm tệp trong thư mục gốc", "@query", "@search"
+            "ảnh thử.tiff", "@blue", "ảnh thử baseline.jpg", "@jpeg", "ảnh thử động.webp", "@webp", "Trang chủ", "Tìm tệp trong thư mục gốc", "@query", "@search"
         ]
         self.stage = 0
         self.pressed = False
@@ -61,7 +61,7 @@ class MediaSmoke:
                 painted += 1
         ready: bool = False
         if action == "@grid":
-            ready = painted >= 3
+            ready = painted >= 7
         elif action == "@error" and latest and pane.preview_name == "ảnh lỗi.png":
             ready = not app.media.preview_has_image and "Không thể đọc" in app.media.preview_text
         elif action in ["@green", "@blue"] and latest and app.media.preview_has_image:
@@ -69,8 +69,14 @@ class MediaSmoke:
             ready = color == (0xFF1EAA46 if action == "@green" else 0xFF1E46F0)
             if action == "@blue" and ready:
                 host.write_text(self.prefix + ".grid.ppm", dui_fb_to_ppm(framebuffer))
+        elif action == "@jpeg" and latest and app.media.preview_has_image:
+            ready = pane.preview_name == "ảnh thử baseline.jpg" and app.media.images.width(app.media.preview_slot) == 72 and app.media.images.height(app.media.preview_slot) == 144
+            if ready:
+                host.write_text(self.prefix + ".jpeg.ppm", dui_fb_to_ppm(framebuffer))
+        elif action == "@webp" and latest and app.media.preview_has_image:
+            ready = pane.preview_name == "ảnh thử động.webp" and app.media.images.pixel(app.media.preview_slot, 0, 0) == 0xFF1590C5
         elif action == "@search":
-            ready = len(app.search.rows) == 3 and painted >= 3
+            ready = len(app.search.rows) == 7 and painted >= 7
             if ready:
                 host.write_text(self.prefix + ".search.ppm", dui_fb_to_ppm(framebuffer))
         if ready:
