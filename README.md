@@ -53,10 +53,14 @@ Chọn một hàng rồi mở **Thao tác** hoặc bấm chuột phải. Chọn 
 
 Chọn thư mục đích trong hộp thoại hoặc nhập đường dẫn tuyệt đối để chọn một ổ đĩa khác. Khi trùng tên, chọn **Giữ cả hai** để thêm `(2)`, `(3)` trước phần mở rộng, hoặc **Bỏ qua** để giữ nguyên cả hai vị trí. Nén tạo một tệp ZIP từ tệp hoặc thư mục đang chọn. Giải nén tạo một thư mục cùng tên với ZIP. Các thao tác chạy trong một tiến trình riêng để cửa sổ vẫn phản hồi.
 
+## Ảnh thu nhỏ và xem trước
+
+Chế độ Lưới và kết quả tìm kiếm hiện ảnh thu nhỏ của PNG, GIF và TIFF ở các mục đang hiển thị. Khung **Xem trước** dùng khung đầu của GIF và trang đầu của TIFF. Việc đọc văn bản, ảnh và thành viên ZIP chạy ở một tiến trình riêng. Đổi mục hoặc đóng khung xem trước sẽ hủy lượt tải đang chờ, và giao diện chỉ nhận kết quả khớp với mục đang chọn.
+
 ## Phạm vi hỗ trợ
 
 - Đọc văn bản UTF-8 và duyệt ZIP stored hoặc DEFLATE, kể cả tên tệp UTF-8. Nội dung ZIP được đọc tại chỗ.
-- Ảnh PNG trong cửa sổ native. Bản Web thêm JPEG, GIF và WebP. Xem trước ảnh tối đa 8 MiB. Native còn giới hạn 2 triệu điểm ảnh.
+- Native xem trước PNG, GIF và các kiểu TIFF mà tigr_image giải mã được. Bản Web hỗ trợ PNG, JPEG, GIF và WebP với khả năng giải mã của trình duyệt. Nguồn ảnh tối đa 8 MiB và 2 triệu điểm ảnh trong bản native.
 - Khi duyệt danh sách, mỗi lần chỉ đọc một cấp thư mục. Nhánh chưa bung chưa được đọc. Mỗi cấp giới hạn 5.000 hàng và báo khi bị cắt.
 - Danh sách và nguồn thao tác nằm trong thư mục gốc. Đích ngoài thư mục gốc chỉ được dùng khi bạn nhập đường dẫn tuyệt đối. Không sao chép hoặc di chuyển cây thư mục chứa liên kết hay tệp đặc biệt qua hai ổ đĩa. Tệp ZIP bị giới hạn 10.000 mục và 512 MiB sau giải nén.
 - Gói Linux đã kiểm trên Debian 13 x64. Native trên Linux cần X11 hoặc XWayland. Thao tác ghi chỉ có ở bản native. 7z và RAR chưa được hỗ trợ. Ổ Linux phải hỗ trợ đổi tên không ghi đè. Một số ổ Windows gắn qua WSL không đáp ứng, do đó dùng bản Windows cho các ổ đó hoặc dùng thư mục trên hệ thống tệp Debian.
@@ -67,12 +71,12 @@ Chọn thư mục đích trong hộp thoại hoặc nhập đường dẫn tuy�
 
 ```powershell
 ./build.ps1
-Get-Content out/dist/SHA256SUMS-0.6.0
+Get-Content out/dist/SHA256SUMS-0.7.0
 ```
 
 Nếu checkout module nằm ở vị trí khác, truyền `-ModuleRoot` và `-HttpRepo`. Script tạo hai gói portable, kèm tài sản giao diện, font DejaVu và thông báo giấy phép. Mỗi gói ghi phiên bản compiler, commit, target và thời điểm build trong `build.json`.
 
-`tests/fixture.ps1` tạo dữ liệu mẫu. `tests/smoke.mjs` kiểm API trên Windows và Debian, và có thể dùng Playwright để kiểm dải tab, mở nhánh và bố cục hẹp của bản Web. `tests/operations.mjs` kiểm lỗi trùng tên, hai tác vụ đồng thời, ZIP lỗi và di chuyển qua phân vùng. Cửa sổ DaoMaiUI native có chế độ `--smoke OUTPUT_PREFIX` cho fixture, lưu ảnh framebuffer và JSON cây widget. `--smoke-ops OUTPUT_PREFIX` thao tác qua các nút thật của cửa sổ và kiểm tra kết quả trên ổ đĩa. Chạy chế độ này trên bản sao fixture riêng.
+`tests/fixture.ps1` tạo dữ liệu mẫu. `tests/smoke.mjs` kiểm API trên Windows và Debian, và có thể dùng Playwright để kiểm dải tab, mở nhánh và bố cục hẹp của bản Web. `tests/operations.mjs` kiểm lỗi trùng tên, hai tác vụ đồng thời, ZIP lỗi và di chuyển qua phân vùng. "tests/media.mjs" kiểm gói ảnh trong pipe, thumbnail Lưới và tìm kiếm, lỗi giải mã và việc đổi ảnh đang chọn. Cửa sổ DaoMaiUI native có chế độ `--smoke OUTPUT_PREFIX` cho fixture, lưu ảnh framebuffer và JSON cây widget. `--smoke-ops OUTPUT_PREFIX` thao tác qua các nút thật của cửa sổ và kiểm tra kết quả trên ổ đĩa. Chạy chế độ này trên bản sao fixture riêng.
 
 ### Inspector DaoMaiUI
 

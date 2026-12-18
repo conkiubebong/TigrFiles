@@ -1,0 +1,209 @@
+"""Schedule read-only workers and cache pixels for the visible native workspace."""
+
+import browser_host as host
+from browser_process import ProcChild, proc_spawn
+from daomaiui.render.images import UiImages
+from preview_packet import MAX_PREVIEW_PACKET, PACKET_HEADER, PACKET_PIXELS, PACKET_TEXT, PREVIEW_EDGE, THUMB_EDGE
+from preview_worker import native_image_type
+from proc_command import ProcCommand, ProcResult
+from tigr_http._bytes import decode_all, utf8_valid
+
+THUMB_CACHE = 72
+WORKER_TIMEOUT_MS = 5000
+
+class MediaJob:
+    """One preview subprocess with an identity that survives cancellation."""
+
+    child: ProcChild
+    key: str
+    running: bool
+    abandoned: bool
+
+    def __init__(self) -> None:
+        self.child = ProcChild()
+        self.key = ""
+        self.running = False
+        self.abandoned = False
+
+    def start(self, root: str, key: str, path: str, member: str, thumb: bool) -> bool:
+        """Run another copy of the desktop executable with a private pipe."""
+        self.key = key
+        self.abandoned = False
+        try:
+            command: ProcCommand = ProcCommand(host.module_path())
+            command.args = ["--preview-worker", root, path, member, "thumb" if thumb else "preview"]
+            command.timeout_ms = WORKER_TIMEOUT_MS
+            command.max_output = PACKET_HEADER + THUMB_EDGE * THUMB_EDGE * 4 if thumb else MAX_PREVIEW_PACKET
+            self.child = proc_spawn(command)
+            self.running = True
+            return True
+        except Exception:
+            return False
+
+    def cancel(self) -> None:
+        """Request cancellation without waiting on the frame loop."""
+        if self.running and not self.abandoned:
+            self.abandoned = True
+            self.child.kill()
+
+    def stop(self) -> None:
+        """Reap a worker when the window is closing."""
+        if self.running:
+            self.cancel()
+            self.child.wait()
+            self.running = False
+
+    def poll(self) -> bool:
+        """Return true once a result can be inspected and the slot reused."""
+        if self.running and not self.child.pump(0):
+            self.running = False
+            return True
+        return False
+
+    def packet(self) -> list[int]:
+        """Accept only a complete reply from a successful worker."""
+        result: ProcResult = self.child.result()
+        if not self.abandoned and result.success() and not result.stdout_truncated:
+            return result.stdout
+        return []
+
+class MediaPixels:
+    """A validated pixel result ready for DaoMaiUI's CPU image registry."""
+
+    width: int
+    height: int
+    pixels: list[int]
+
+    def __init__(self, packet: list[int], bound: int) -> None:
+        self.width = 0
+        self.height = 0
+        self.pixels = []
+        if len(packet) < PACKET_HEADER or packet[0] != PACKET_PIXELS:
+            return
+        width: int = packet[1] + packet[2] * 256
+        height: int = packet[3] + packet[4] * 256
+        if width < 1 or height < 1 or width > bound or height > bound:
+            return
+        if len(packet) != PACKET_HEADER + width * height * 4:
+            return
+        self.width = width
+        self.height = height
+        for i in range(PACKET_HEADER, len(packet), 4):
+            self.pixels.append(packet[i] | packet[i + 1] << 8 | packet[i + 2] << 16 | packet[i + 3] << 24)
+
+class WorkspaceMedia:
+    """One foreground preview and a bounded FIFO cache of visible thumbnails."""
+
+    images: UiImages
+    preview: MediaJob
+    thumb: MediaJob
+    preview_key: str
+    wanted_preview: str
+    preview_text: str
+    preview_slot: int
+    preview_has_image: bool
+    thumb_ids: dict[str, int]
+    thumb_order: list[str]
+    wanted_thumbs: dict[str, bool]
+    next_thumb: str
+    next_path: str
+
+    def __init__(self) -> None:
+        self.images = UiImages()
+        self.preview = MediaJob()
+        self.thumb = MediaJob()
+        self.preview_key = ""
+        self.wanted_preview = ""
+        self.preview_text = ""
+        self.preview_slot = 0
+        self.preview_has_image = False
+        self.thumb_ids = {}
+        self.thumb_order = []
+        self.wanted_thumbs = {}
+        self.next_thumb = ""
+        self.next_path = ""
+
+    def begin(self) -> None:
+        """Publish completed replies before building this frame's draw commands."""
+        if self.preview.poll() and not self.preview.abandoned and self.preview.key == self.wanted_preview:
+            key: str = self.preview.key
+            packet: list[int] = self.preview.packet()
+            self.preview_key = key
+            self.preview_has_image = False
+            self.preview_text = "Không thể tải bản xem trước."
+            if len(packet) >= PACKET_HEADER and packet[0] == PACKET_TEXT:
+                if utf8_valid(packet, PACKET_HEADER, len(packet)):
+                    self.preview_text = decode_all(packet[PACKET_HEADER:])
+            else:
+                image: MediaPixels = MediaPixels(packet, PREVIEW_EDGE)
+                if image.width > 0:
+                    if self.preview_slot == 0:
+                        self.preview_slot = self.images.register(image.width, image.height, image.pixels)
+                    else:
+                        self.images.update(self.preview_slot, image.width, image.height, image.pixels)
+                    self.preview_has_image = True
+        if self.thumb.poll() and not self.thumb.abandoned and self.thumb.key in self.wanted_thumbs:
+            thumbnail: MediaPixels = MediaPixels(self.thumb.packet(), THUMB_EDGE)
+            if len(self.thumb_order) >= THUMB_CACHE:
+                oldest: str = self.thumb_order[0]
+                if self.thumb_ids[oldest] > 0:
+                    self.images.free(self.thumb_ids[oldest])
+                del self.thumb_ids[oldest]
+                self.thumb_order = self.thumb_order[1:]
+            image_id: int = self.images.register(thumbnail.width, thumbnail.height, thumbnail.pixels) if thumbnail.width > 0 else 0
+            self.thumb_ids[self.thumb.key] = image_id
+            self.thumb_order.append(self.thumb.key)
+        self.wanted_preview = ""
+        self.wanted_thumbs = {}
+        self.next_thumb = ""
+        self.next_path = ""
+
+    def request_preview(self, root: str, key: str, path: str, member: str) -> int:
+        """Return the matching image id or begin an asynchronous load."""
+        self.wanted_preview = key
+        if self.preview_key == key:
+            return self.preview_slot if self.preview_has_image else 0
+        if self.preview.running and self.preview.key != key:
+            self.preview.cancel()
+        if not self.preview.running:
+            if not self.preview.start(root, key, path, member, False):
+                self.preview_key = key
+                self.preview_text = "Không thể mở tiến trình xem trước."
+                self.preview_has_image = False
+        return 0
+
+    def thumbnail(self, path: str, size: int, modified: int) -> int:
+        """Request an image only when its tile is being drawn."""
+        if native_image_type(path) == "":
+            return 0
+        key: str = path + chr(0) + str(size) + "/" + str(modified)
+        if key in self.thumb_ids:
+            return self.thumb_ids[key]
+        self.wanted_thumbs[key] = True
+        if self.next_thumb == "" and (not self.thumb.running or self.thumb.key != key):
+            self.next_thumb = key
+            self.next_path = path
+        return 0
+
+    def finish(self, root: str) -> None:
+        """Retire superseded work and start one visible thumbnail if idle."""
+        if self.wanted_preview == "":
+            self.preview.cancel()
+        if self.thumb.running and self.thumb.key not in self.wanted_thumbs:
+            self.thumb.cancel()
+        if not self.thumb.running and self.next_thumb != "":
+            if not self.thumb.start(root, self.next_thumb, self.next_path, "", True):
+                self.next_thumb = ""
+
+    def clear(self) -> None:
+        """Invalidate media after modifying or reloading the filesystem."""
+        self.preview.cancel()
+        self.thumb.cancel()
+        self.preview_has_image = False
+        self.preview_key = ""
+        for key in self.thumb_order:
+            image: int = self.thumb_ids[key]
+            if image > 0:
+                self.images.free(image)
+        self.thumb_order = []
+        self.thumb_ids = {}

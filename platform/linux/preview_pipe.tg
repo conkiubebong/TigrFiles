@@ -1,0 +1,7 @@
+"""Binary stdout for a private preview subprocess on Debian."""
+
+from posix import posix_write_all
+
+def write_preview_packet(data: list[int]) -> bool:
+    """Write one complete packet to the captured pipe."""
+    return posix_write_all(1, data) == 0

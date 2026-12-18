@@ -1,8 +1,7 @@
 """Desktop state for tabs, inline directory branches and ZIP rows."""
 
 import browser_host as host
-from browser_core import BrowserEntry, BrowserListing, archive_entries, list_entries, preview_data, preview_type, resolve
-from tigr_http._bytes import decode_all, utf8_valid
+from browser_core import BrowserEntry, BrowserListing, archive_entries, list_entries, resolve
 from daomaiui.views.columns import DvwColumns
 from folder_order import DATE_GROUPS, TYPE_GROUPS, FolderOrder, date_group, type_group
 
@@ -110,7 +109,9 @@ class DesktopPane:
     preview_name: str
     preview_path: str
     preview_text: str
-    preview_png: list[int]
+    preview_file: str
+    preview_member: str
+    preview_revision: int
     error: str
     filter: str
     sort_field: int
@@ -145,8 +146,10 @@ class DesktopPane:
         self.preview_name = ""
         self.preview_path = ""
         self.preview_text = ""
-        self.preview_png = []
+        self.preview_file = ""
+        self.preview_member = ""
         self.error = ""
+        self.preview_revision = 0
         self.filter = ""
         self.sort_field = 0
         self.sort_reverse = False
@@ -178,7 +181,8 @@ class DesktopPane:
         self.preview_name = ""
         self.preview_path = ""
         self.preview_text = ""
-        self.preview_png = []
+        self.preview_file = ""
+        self.preview_member = ""
         self.error = ""
         try:
             listing: BrowserListing = list_entries(resolve(self.root, self.location))
@@ -329,40 +333,26 @@ class DesktopPane:
             self.error = "Không thể bung mục này."
 
     def select(self, row: DesktopRow) -> None:
-        """Update the metadata and bounded UTF-8 preview of a selected entry."""
+        """Capture a selection without opening or decoding its data."""
         self.selection = row.path + chr(0) + row.member
         self.disk_selection = row.path if row.member == "" and row.entry.kind != "special" else ""
         self.preview_name = row.entry.name
         self.preview_path = row.path if row.member == "" else row.path + "  ›  " + row.member
+        self.preview_revision += 1
+        self.preview_file = ""
+        self.preview_member = ""
         self.preview_text = ""
-        self.preview_png = []
         if row.expandable():
             self.preview_text = "Bấm mũi tên cạnh tên để bung mục ngay trong danh sách."
-            return
-        if row.entry.kind == "special":
+        elif row.entry.kind == "special":
             self.preview_text = "Đây là liên kết hoặc tệp đặc biệt."
-            return
-        try:
-            selected: str = row.member if row.member != "" else row.path
-            mime: str = preview_type(selected)
-            actual: str = resolve(self.root, row.path)
-            if mime == "image/png":
-                self.preview_png = preview_data(actual, row.member, mime)
-                self.preview_text = "Không thể xem ảnh PNG này."
-                return
-            if mime != "application/octet-stream":
-                self.preview_text = "Mở bản Web để xem định dạng ảnh này."
-                return
-            data: list[int] = preview_data(actual, row.member, "application/octet-stream")
-            if not utf8_valid(data, 0, len(data)) or 0 in data:
-                self.preview_text = "Tệp nhị phân hoặc văn bản không dùng UTF-8."
-                return
-            text: str = decode_all(data)
-            if len(text) > 12000:
-                text = text[0:12000] + "\n\nChỉ hiển thị phần đầu của tệp."
-            self.preview_text = text if text != "" else "(Tệp trống)"
-        except Exception:
-            self.preview_text = "Không thể đọc tệp hoặc tệp vượt giới hạn xem trước."
+        else:
+            self.preview_file = row.path
+            self.preview_member = row.member
+
+    def preview_key(self) -> str:
+        """Identify this exact selection when publishing worker results."""
+        return str(self.tab_id) + "/" + str(self.preview_revision) + "/" + self.selection
 
     def selected_item(self) -> str:
         """Return a selected on-disk item, excluding ZIP members and special files."""

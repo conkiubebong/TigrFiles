@@ -12,6 +12,7 @@ from daomaiui.debug.snapshot import dui_debug_snapshot, dui_debug_accessibility_
 from native_inspector import poll_inspector
 from file_worker import execute_file_operation
 from search_worker import run_search
+from preview_worker import run_preview
 from tigr_http.loopback import Loopback
 from hexcodec import bytes_to_hex
 from desktop_model import DesktopPane
@@ -19,6 +20,7 @@ from desktop_ops_smoke import OperationSmoke, locate
 from workspace_smoke import WorkspaceSmoke
 from workspace_session import SessionStore, workspace_state_directory
 from session_smoke import prepare_session_smoke
+from media_smoke import MediaSmoke
 from desktop_view import DesktopView, ACCENT, ACTIVE, BG, INK, LINE, MUTED, SURFACE
 
 def main() -> None:
@@ -30,9 +32,12 @@ def main() -> None:
     if len(args) == 3 and args[0] == "--search-worker":
         run_search(host.real_path(args[1]), args[2])
         return
+    if len(args) == 5 and args[0] == "--preview-worker":
+        run_preview(args[1], args[2], args[3], args[4] == "thumb")
+        return
     if len(args) < 1 or args[0] in ["--help", "--version"]:
         print("Tigr Files " + BUILD_INFO)
-        print("Usage: tigr-files ROOT [--inspect PORT | --smoke OUTPUT_PREFIX | --smoke-ops OUTPUT_PREFIX | --smoke-layout OUTPUT_PREFIX]")
+        print("Usage: tigr-files ROOT [--inspect PORT | --smoke OUTPUT_PREFIX | --smoke-ops OUTPUT_PREFIX | --smoke-layout OUTPUT_PREFIX | --smoke-media OUTPUT_PREFIX]")
         return
     if not host.is_dir(args[0]):
         print("Choose an existing folder")
@@ -48,7 +53,8 @@ def main() -> None:
     smoke: bool = len(args) == 3 and args[1] == "--smoke"
     smoke_ops: bool = len(args) == 3 and args[1] == "--smoke-ops"
     smoke_layout: bool = len(args) == 3 and args[1] == "--smoke-layout"
-    persistent: bool = not (smoke or smoke_ops or smoke_layout)
+    smoke_media: bool = len(args) == 3 and args[1] == "--smoke-media"
+    persistent: bool = not (smoke or smoke_ops or smoke_layout or smoke_media)
     smoke_session: bool = len(args) == 3 and args[1] in ["--smoke-session-write", "--smoke-session-read"]
     directory: str = args[2] if smoke_session else workspace_state_directory() if persistent else ""
     session: SessionStore = SessionStore(root, directory)
@@ -58,6 +64,7 @@ def main() -> None:
         prepare_session_smoke(app, args[1])
     layout: WorkspaceSmoke = WorkspaceSmoke(args[2] if smoke_layout else "")
     ops: OperationSmoke = OperationSmoke(args[2] if smoke_ops else "")
+    media_smoke: MediaSmoke = MediaSmoke(args[2] if smoke_media else "")
     if smoke:
         pane: DesktopPane = app.tabs[app.active]
         for i in range(len(pane.rows)):
@@ -67,7 +74,6 @@ def main() -> None:
                 pane.toggle(i + 1)
                 assert pane.rows[i + 2].entry.name == "hướng dẫn.txt"
                 pane.select(pane.rows[i + 2])
-                assert "Nội dung trong ZIP" in pane.preview_text
                 break
         assert pane.preview_name == "hướng dẫn.txt"
     ui: Ui = Ui()
@@ -80,7 +86,7 @@ def main() -> None:
         random: list[int] = host.os_random_bytes(24)
         token = bytes_to_hex(random)
         print("Inspector port " + str(server.port) + " token " + token)
-    ui.inspect = smoke or smoke_ops or smoke_layout or server.fd >= 0
+    ui.inspect = smoke or smoke_ops or smoke_layout or smoke_media or server.fd >= 0
     if font_id >= 0:
         ui.style.font_id = font_id
     ui.style.col_field = BG
@@ -119,12 +125,14 @@ def main() -> None:
             ops.feed(frame, ui, app)
         if smoke_layout:
             layout.feed(frame, ui, app)
+        if smoke_media:
+            media_smoke.feed(frame, ui)
         app.poll_files()
         ui.begin_frame(frame)
         app.draw(ui)
         ui.end_frame()
         frame.frame_done()
-        present(window, pixels, ui.draw, app.images)
+        present(window, pixels, ui.draw, app.media.images)
         count += 1
         if server.fd >= 0:
             poll_inspector(server, token, ui, pixels)
@@ -132,15 +140,21 @@ def main() -> None:
             break
         if smoke_layout and layout.verify(app, ui, pixels):
             break
+        if smoke_media and media_smoke.verify(app, ui, pixels):
+            break
         if smoke_ops and ops.verify(app, ui, pixels):
             break
-        if smoke and count >= 6:
+        if smoke and count > 180:
+            assert False
+        if smoke and count >= 6 and "Nội dung trong ZIP" in app.media.preview_text:
             host.write_text(args[2] + ".json", dui_debug_snapshot(ui))
             host.write_text(args[2] + ".a11y.json", dui_debug_accessibility_tree(ui))
             host.write_text(args[2] + ".ppm", dui_fb_to_ppm(pixels))
             print("DaoMaiUI native smoke passed")
             break
     app.search.cancel()
+    app.media.preview.stop()
+    app.media.thumb.stop()
     while app.files.running:
         app.poll_files(50)
     saved: bool = not persistent or session.save(app.session_state())

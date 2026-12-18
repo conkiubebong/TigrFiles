@@ -223,8 +223,8 @@ class WorkspaceSmoke:
             host.write_text(self.prefix + ".failed.json", dui_debug_snapshot(ui))
             print("Workspace replay stopped at " + str(self.stage))
             assert False
-        if not self.saved and self.stage == 4 and app.tabs[app.active].preview_name == "thiết kế.md":
-            assert "Thiết kế" in app.tabs[app.active].preview_text
+        if not self.saved and self.stage == 4 and app.tabs[app.active].preview_name == "thiết kế.md" and app.media.preview_key == app.tabs[app.active].preview_key():
+            assert "Thiết kế" in app.media.preview_text
             host.write_text(self.prefix + ".json", dui_debug_snapshot(ui))
             host.write_text(self.prefix + ".ppm", dui_fb_to_ppm(pixels))
             self.saved = True

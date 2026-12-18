@@ -1,0 +1,25 @@
+"""Binary stdout for a private preview subprocess on Windows."""
+
+import mem
+from win32.console import GetStdHandle, STD_OUTPUT
+from win32.file import WriteFile
+
+def write_preview_packet(data: list[int]) -> bool:
+    """Write one complete packet to the captured pipe."""
+    handle: int = GetStdHandle(u32(STD_OUTPUT))
+    if handle == 0 or handle == -1:
+        return False
+    size: int = len(data)
+    block: int = mem.alloc(size)
+    if block == 0:
+        return False
+    done: list[u32] = [u32(0)]
+    offset: int = 0
+    for index in range(size):
+        mem.write_u8(block + index, data[index])
+    while offset < size:
+        if WriteFile(handle, block + offset, u32(size - offset), done, 0) == i32(0) or int(done[0]) == 0:
+            break
+        offset += int(done[0])
+    mem.free(block)
+    return offset == size

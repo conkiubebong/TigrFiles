@@ -4,9 +4,7 @@ from daomaiui.core.context import Ui, DUI_DIR_VERTICAL, DUI_SENSE_CLICK, DUI_SEN
 from daomaiui.inputs.line_edit import DinLineOpts, din_line_edit
 from daomaiui.text.labels import dui_font_handle, dui_text_width
 from daomaiui.text.layout import dui_text_ellipsis, dui_text_wrap
-from daomaiui.render.images import UiImages
-from daomaiui.render.images_png import dui_image_load_png_bytes
-from image import PngInfo, probe_png
+from workspace_media import WorkspaceMedia
 from desktop_model import ColumnRows, DesktopPane, DesktopRow, parent_path, rebase_path
 from daomaiui.core.types import DUI_EV_KEY_DOWN, DUI_EV_STRIDE, DUI_KEY_ESCAPE, DUI_KEY_LEFT, DUI_KEY_RIGHT, DUI_KEY_TAB, DUI_CURSOR_RESIZE_H, DUI_MOD_CTRL, DUI_MOD_SHIFT
 from daomaiui.views.columns import DvwColumns, dvw_columns_begin, dvw_columns_level, dvw_columns_count, dvw_columns_next, dvw_columns_item, dvw_columns_end
@@ -202,9 +200,10 @@ class DesktopView:
     title_font: int
     small: int
     preview_scroll: int
-    images: UiImages
-    image_key: str
-    image_id: int
+    media: WorkspaceMedia
+    preview_lines: list[str]
+    preview_layout_text: str
+    preview_layout_width: int
 
     def __init__(self, root: str, font_id: int) -> None:
         self.root = root
@@ -241,9 +240,10 @@ class DesktopView:
         self.shortcuts = []
         self.short_names = []
         self.preview_scroll = 0
-        self.images = UiImages()
-        self.image_key = ""
-        self.image_id = 0
+        self.media = WorkspaceMedia()
+        self.preview_lines = []
+        self.preview_layout_text = ""
+        self.preview_layout_width = 0
         self.font = dui_font_handle(font_id, 15) if font_id >= 0 else 16
         self.title_font = dui_font_handle(font_id, 25) if font_id >= 0 else 25
         self.small = dui_font_handle(font_id, 13) if font_id >= 0 else 13
@@ -518,6 +518,7 @@ class DesktopView:
         if action(ui, "parent", "↑", 84, 70, 33, 33, self.font, False, pane.location != ""):
             pane.enter(parent_path(pane.location))
         if action(ui, "reload", "↻", 120, 70, 33, 33, self.font):
+            self.media.clear()
             pane.refresh()
         path_end: int = width - 359 if width >= 810 else width - 208 if width >= 620 else width - 12
         if self.address_edit:
@@ -665,6 +666,7 @@ class DesktopView:
         if not self.files.changed:
             return
         self.files.changed = False
+        self.media.clear()
         if self.clipboard_running and self.files.verb == "move" and self.clipboard_mode == "move" and self.clipboard_path == self.files.source and self.files.relocated != "":
             self.clipboard_path = ""
         self.clipboard_running = False
@@ -953,8 +955,13 @@ class DesktopView:
                 outlined(ui, bx + 3, by + 3, tile_w - 10, tile_h - 9, 12, ACTIVE, 0xFFE1DBF9)
             else:
                 outlined(ui, bx + 3, by + 3, tile_w - 10, tile_h - 9, 12, FIELD, SOFT_LINE)
-            rect(ui, bx + 12, by + 13, 38, 36, 9, BG)
-            file_icon(ui, bx + 20, by + 21, row.entry.kind)
+            thumb: int = self.media.thumbnail(row.path, row.entry.size, row.entry.modified) if row.entry.kind == "file" else 0
+            if thumb > 0:
+                rect(ui, bx + 12, by + 9, tile_w - 33, 45, 7, BG)
+                self.paint_media(ui, thumb, bx + 14, by + 10, tile_w - 37, 43)
+            else:
+                rect(ui, bx + 12, by + 13, 38, 36, 9, BG)
+                file_icon(ui, bx + 20, by + 21, row.entry.kind)
             label(ui, bx + 12, by + 57, tile_w - 33, row.entry.name, self.small, INK)
             caption: str = "Thư mục" if row.entry.kind == "folder" else size_text(row.entry.size)
             label(ui, bx + 12, by + 76, tile_w - 33, caption, self.small, MUTED)
@@ -1134,7 +1141,11 @@ class DesktopView:
             ui.inspect_label(id, item.entry.name)
             if selected or ui.last.hovered or ui.last.focused:
                 rect(ui, x + 14, y + 1, width - 28, row_h - 2, 8, ACTIVE)
-            file_icon(ui, x + 23, y + 11, item.entry.kind)
+            thumb: int = self.media.thumbnail(item.path, item.entry.size, item.entry.modified) if item.entry.kind == "file" else 0
+            if thumb > 0:
+                self.paint_media(ui, thumb, x + 22, y + 6, 27, 30)
+            else:
+                file_icon(ui, x + 23, y + 11, item.entry.kind)
             label(ui, x + 52, y + 5, width - 72, item.entry.name, self.font, INK)
             label(ui, x + 52, y + 23, width - 72, item.path, self.small, MUTED)
             if ui.last.double_clicked:
@@ -1151,6 +1162,17 @@ class DesktopView:
         ui.pop_clip()
         return count
 
+    def paint_media(self, ui: Ui, image: int, x: int, y: int, width: int, height: int) -> None:
+        """Fit registered pixels into the available rectangle."""
+        if width < 1 or height < 1:
+            return
+        iw: int = self.media.images.width(image)
+        ih: int = self.media.images.height(image)
+        scale: int = min(width * 1024 // iw, height * 1024 // ih)
+        draw_w: int = max(1, iw * scale // 1024)
+        draw_h: int = max(1, ih * scale // 1024)
+        ui.paint_image(image, (x + (width - draw_w) // 2) * 256, (y + (height - draw_h) // 2) * 256, draw_w * 256, draw_h * 256, 4 * 256, 0xFFFFFFFF, 1)
+
     def draw_preview(self, ui: Ui, pane: DesktopPane, x: int, width: int, height: int) -> None:
         """Show the selected member without opening another window."""
         rect(ui, x, 114, width, height - 114, 0, BG)
@@ -1162,40 +1184,29 @@ class DesktopView:
             rect(ui, x + 30, 194, 29, 28, 8, ACTIVE)
             file_icon(ui, x + 34, 197, "file")
             label(ui, x + 31, 234, width - 61, "Chọn một tệp", self.font, INK)
-            label(ui, x + 31, 262, width - 61, "Văn bản, ảnh PNG và ZIP", self.small, MUTED)
+            label(ui, x + 31, 262, width - 61, "Văn bản, PNG, GIF, TIFF và ZIP", self.small, MUTED)
             return
         label(ui, x + 18, 181, width - 38, pane.preview_name, self.font, INK)
         label(ui, x + 19, 203, width - 39, pane.preview_path, self.small, MUTED)
         outlined(ui, x + 16, 227, width - 32, height - 243, 11, SURFACE, LINE)
-        if len(pane.preview_png) > 0:
-            if self.image_key != pane.selection:
-                self.images = UiImages()
-                self.image_key = pane.selection
-                self.image_id = 0
-                try:
-                    info: PngInfo = probe_png(pane.preview_png)
-                    if info.width > 0 and info.height > 0 and info.width <= 2000000 // info.height:
-                        self.image_id = dui_image_load_png_bytes(self.images, pane.preview_png)
-                except ValueError:
-                    pass
-            if self.image_id > 0:
-                iw: int = self.images.width(self.image_id)
-                ih: int = self.images.height(self.image_id)
-                scale: int = min(min((width - 46) * 1024 // iw, max(1, height - 259) * 1024 // ih), 2048)
-                draw_w: int = max(1, iw * scale // 1024)
-                draw_h: int = max(1, ih * scale // 1024)
-                ui.paint_image(self.image_id, (x + (width - draw_w) // 2) * 256, 235 * 256, draw_w * 256, draw_h * 256, 4 * 256, 0xFFFFFFFF, 1)
+        text: str = pane.preview_text
+        if pane.preview_file != "":
+            key: str = pane.preview_key()
+            image: int = self.media.request_preview(self.root, key, pane.preview_file, pane.preview_member)
+            if image > 0:
+                self.paint_media(ui, image, x + 23, 235, width - 46, max(1, height - 259))
                 return
-        elif self.image_key != "":
-            self.images = UiImages()
-            self.image_key = ""
-            self.image_id = 0
+            text = self.media.preview_text if self.media.preview_key == key else "Đang tải bản xem trước…"
         if ui.pointer_x >= x and ui.pointer_y > 228 and ui.wheel_y != 0:
             self.preview_scroll = max(0, self.preview_scroll - ui.wheel_y // max(1, abs(ui.wheel_y)) * 3)
         ui.push_clip(x + 21, 235, width - 43, max(1, height - 251))
-        lines: list[str] = dui_text_wrap(pane.preview_text, self.small, width - 49)
-        last: int = min(len(lines), self.preview_scroll + max(1, (height - 246) // 20))
+        if self.preview_layout_text != text or self.preview_layout_width != width:
+            self.preview_layout_text = text
+            self.preview_layout_width = width
+            self.preview_lines = dui_text_wrap(text, self.small, width - 49)
+        lines: list[str] = self.preview_lines
         self.preview_scroll = min(self.preview_scroll, max(0, len(lines) - 1))
+        last: int = min(len(lines), self.preview_scroll + max(1, (height - 246) // 20))
         y: int = 240
         for i in range(self.preview_scroll, last):
             label(ui, x + 24, y, width - 49, lines[i], self.small, INK)
@@ -1204,6 +1215,7 @@ class DesktopView:
 
     def draw(self, ui: Ui) -> None:
         """Render one desktop frame for either native back end."""
+        self.media.begin()
         width: int = ui.screen_w
         height: int = ui.screen_h
         ui.style.col_window = NIGHT if self.night else SURFACE
@@ -1261,3 +1273,4 @@ class DesktopView:
             if adjust != 0:
                 self.preview_width = min(410, max(190, preview - adjust))
         self.files.draw(ui)
+        self.media.finish(self.root)

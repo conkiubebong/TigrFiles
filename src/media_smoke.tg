@@ -1,0 +1,81 @@
+"""Replay the native media workflow with distinct image and error states."""
+
+import browser_host as host
+from daomaiui.core.context import Ui
+from daomaiui.core.types import DUI_CMD_IMAGE, DUI_CMD_STRIDE, UiInput
+from daomaiui.render.raster import UiFramebuffer, dui_fb_to_ppm
+from desktop_ops_smoke import locate
+from desktop_view import DesktopView
+
+class MediaSmoke:
+    """Verify grid thumbnails, preview identity, and search thumbnails."""
+
+    steps: list[str]
+    prefix: str
+    stage: int
+    pressed: bool
+    frames: int
+
+    def __init__(self, prefix: str) -> None:
+        self.prefix = prefix
+        self.steps = [
+            "Lưới", "@grid", "ảnh lỗi.png", "@error", "ảnh thử.gif", "@green",
+            "ảnh thử.tiff", "@blue", "Trang chủ", "Tìm tệp trong thư mục gốc", "@query", "@search"
+        ]
+        self.stage = 0
+        self.pressed = False
+        self.frames = 0
+
+    def feed(self, frame: UiInput, ui: Ui) -> None:
+        """Click actual DaoMaiUI controls and type a Unicode search term."""
+        if self.stage >= len(self.steps):
+            return
+        if self.pressed:
+            frame.pointer_button(0, False)
+            self.pressed = False
+            self.stage += 1
+            return
+        action: str = self.steps[self.stage]
+        if action == "@query":
+            frame.text("ảnh thử")
+            self.stage += 1
+        elif not action.startswith("@"):
+            point: list[int] = locate(ui, action)
+            if len(point) == 2:
+                frame.pointer_move(point[0], point[1])
+                frame.pointer_button(0, True)
+                self.pressed = True
+
+    def verify(self, app: DesktopView, ui: Ui, framebuffer: UiFramebuffer) -> bool:
+        """Require painted image commands and colors from the latest selected file."""
+        self.frames += 1
+        if self.frames > 240:
+            print("Media replay stopped at " + str(self.stage))
+            assert False
+        action: str = self.steps[self.stage] if self.stage < len(self.steps) else ""
+        pane = app.tabs[app.active]
+        latest: bool = app.media.preview_key == pane.preview_key()
+        painted: int = 0
+        for i in range(0, len(ui.draw.cmds), DUI_CMD_STRIDE):
+            if ui.draw.cmds[i] == DUI_CMD_IMAGE:
+                painted += 1
+        ready: bool = False
+        if action == "@grid":
+            ready = painted >= 3
+        elif action == "@error" and latest and pane.preview_name == "ảnh lỗi.png":
+            ready = not app.media.preview_has_image and "Không thể đọc" in app.media.preview_text
+        elif action in ["@green", "@blue"] and latest and app.media.preview_has_image:
+            color: int = app.media.images.pixel(app.media.preview_slot, 0, 0)
+            ready = color == (0xFF1EAA46 if action == "@green" else 0xFF1E46F0)
+            if action == "@blue" and ready:
+                host.write_text(self.prefix + ".grid.ppm", dui_fb_to_ppm(framebuffer))
+        elif action == "@search":
+            ready = len(app.search.rows) == 3 and painted >= 3
+            if ready:
+                host.write_text(self.prefix + ".search.ppm", dui_fb_to_ppm(framebuffer))
+        if ready:
+            self.stage += 1
+        if self.stage < len(self.steps):
+            return False
+        print("DaoMaiUI native thumbnails, preview identity and search thumbnails passed")
+        return True
