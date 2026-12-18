@@ -71,6 +71,13 @@ Chọn một mục vật lý rồi mở menu **Thao tác**. **Mở** dùng ứng
 
 **Mở bằng…** gọi hộp thoại hệ thống trên Windows. Trên Debian, Tigr Files liệt kê các ứng dụng mà GIO đăng ký cho loại tệp và dùng lựa chọn đó cho lần mở hiện tại.
 
+### Thùng rác
+
+Chọn một hoặc nhiều mục, mở **Thao tác → Chuyển vào Thùng rác…** hoặc nhấn **Delete** khi đang ở danh sách tệp, rồi xác nhận. Mỗi mục chuyển thành công được ghi vào **Lịch sử thao tác**. Nếu có lỗi giữa lô, bạn có thể thử lại mục đó, tiếp tục với mục sau hoặc dừng.
+
+Chọn **Mở Thùng rác** trong menu tab, hoặc **Khôi phục trong Thùng rác…** ở lịch sử, để mở giao diện khôi phục của hệ điều hành. Windows dùng Recycle Bin. Debian dùng Thùng rác tương thích freedesktop qua GIO và cần trình quản lý tệp có hỗ trợ URI để mở. Nếu hệ điều hành từ chối chuyển một mục vào Thùng rác, tác vụ báo lỗi và giữ mục tại nguồn.
+
+
 **Thuộc tính…** hoặc **Alt+Enter** hiển thị tên, đường dẫn, loại, dung lượng tệp và ngày sửa. Hộp thoại còn hiển thị thuộc tính chỉ đọc trên Windows hoặc các bit quyền Unix trên Debian.
 
 ## Lịch sử thao tác và hoàn tác
@@ -97,7 +104,7 @@ Chế độ Lưới và kết quả tìm kiếm hiện ảnh thu nhỏ PNG, JPEG
 
 ```powershell
 ./build.ps1
-Get-Content out/dist/SHA256SUMS-0.13.0
+Get-Content out/dist/SHA256SUMS-0.14.0
 ```
 
 Nếu checkout module nằm ở vị trí khác, truyền `-ModuleRoot` và `-HttpRepo`. Script kiểm SHA-256 của nguồn libwebp trước khi biên dịch bộ giải mã CPU đi kèm. Hai gói portable chứa bộ giải mã, tài sản giao diện, font DejaVu và thông báo giấy phép. Mỗi gói ghi phiên bản compiler, commit, target và thời điểm build trong `build.json`.

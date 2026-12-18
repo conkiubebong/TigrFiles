@@ -2,7 +2,7 @@
 
 import browser_host as host
 from daomaiui.core.context import Ui
-from daomaiui.core.types import UiInput, DUI_KEY_ENTER, DUI_KEY_TAB, DUI_MOD_ALT, DUI_MOD_CTRL, DUI_MOD_SHIFT
+from daomaiui.core.types import UiInput, DUI_KEY_DELETE, DUI_KEY_ENTER, DUI_KEY_TAB, DUI_MOD_ALT, DUI_MOD_CTRL, DUI_MOD_SHIFT
 from daomaiui.debug.snapshot import dui_debug_snapshot
 from daomaiui.render.raster import UiFramebuffer, dui_fb_to_ppm
 from desktop_model import ColumnRows, DesktopPane, DesktopRow
@@ -56,6 +56,7 @@ class WorkspaceSmoke:
     chooser: bool
     extra_root: str
     first_root: str
+    trash: bool
 
     def __init__(self, prefix: str) -> None:
         self.prefix = prefix
@@ -79,6 +80,7 @@ class WorkspaceSmoke:
         self.chooser = False
         self.extra_root = ""
         self.first_root = ""
+        self.trash = False
         self.drag_x = 0
         self.drag_y = 0
         self.anchor_x = -1
@@ -101,6 +103,17 @@ class WorkspaceSmoke:
             "Mở vị trí của Bản đồ.txt", "@location-opened", "Vị trí trên máy", "Đường dẫn vị trí",
             "@first-path", "Mở vị trí", "@location-returned"
         ]
+
+    def check_trash(self) -> None:
+        """Replay cancellation, a confirmed multi-select and durable history."""
+        self.trash = True
+        self.steps = [
+            "Ghi chú bỏ.txt", "Thao tác ›", "Chuyển vào Thùng rác…", "@trash-confirm", "Hủy", "@trash-cancelled",
+            "Ghi chú bỏ.txt", "@trash-select-folder", "@trash-delete", "@trash-confirm", "Chuyển vào Thùng rác",
+            "@trash-finished", "@trash-history", "Khôi phục trong Thùng rác…", "@trash-open"
+        ]
+        if host.IS_WINDOWS:
+            self.steps = self.steps[0:13]
 
     def shortcut(self, input: UiInput, key: int, mods: int) -> None:
         """Feed a platform-independent key chord to DaoMaiUI."""
@@ -147,7 +160,44 @@ class WorkspaceSmoke:
         pane: DesktopPane = app.tabs[app.active]
         if action.startswith("@"):
             ready: bool = False
-            if action == "@extra-path" or action == "@first-path":
+            if action == "@trash-confirm":
+                ready = ui.modal_is_open("Tác vụ tệp") and host.is_file(host.path_join(app.root, "Ghi chú bỏ.txt"))
+            elif action == "@trash-cancelled":
+                ready = not ui.modal_is_open("Tác vụ tệp") and len(app.history.entries) == 0
+                assert host.is_file(host.path_join(app.root, "Ghi chú bỏ.txt"))
+            elif action == "@trash-select-folder":
+                if len(pane.checked) == 2:
+                    ready = True
+                elif not self.saved:
+                    target: list[int] = locate(ui, "Thư mục bỏ", app.side_width + 12, 204)
+                    if len(target) == 2:
+                        frame.pointer_move(target[0], target[1])
+                        frame.modifiers = DUI_MOD_CTRL
+                        frame.pointer_button(0, True)
+                        self.saved = True
+                elif self.saved:
+                    frame.modifiers = DUI_MOD_CTRL
+                    frame.pointer_button(0, False)
+                    self.saved = False
+            elif action == "@trash-delete":
+                self.shortcut(frame, DUI_KEY_DELETE, 0)
+                ready = True
+            elif action == "@trash-finished":
+                ready = not app.files.running and not app.files.continuing and len(app.history.entries) == 2
+                if ready:
+                    assert not host.is_file(host.path_join(app.root, "Ghi chú bỏ.txt"))
+                    assert not host.is_dir(host.path_join(app.root, "Thư mục bỏ"))
+                    assert app.files.succeeded == 2
+                    for entry in app.history.entries:
+                        assert entry.verb == "trash" and entry.state == "done"
+            elif action == "@trash-history":
+                if ui.modal_is_open("Lịch sử thao tác"):
+                    ready = True
+                else:
+                    self.shortcut(frame, ord("H"), DUI_MOD_CTRL)
+            elif action == "@trash-open":
+                ready = app.shell.notice == "Đã mở Thùng rác hệ thống."
+            elif action == "@extra-path" or action == "@first-path":
                 frame.text(self.extra_root if action == "@extra-path" else self.first_root)
                 ready = True
             elif action == "@location-added":
@@ -296,6 +346,15 @@ class WorkspaceSmoke:
             host.write_text(self.prefix + ".failed.json", dui_debug_snapshot(ui))
             print("Workspace replay stopped at " + str(self.stage))
             assert False
+        if self.trash:
+            if self.stage == 4 and not self.today_saved:
+                host.write_text(self.prefix + ".confirmation.ppm", dui_fb_to_ppm(pixels))
+                self.today_saved = True
+            if self.stage < len(self.steps):
+                return False
+            assert len(locate(ui, "Khôi phục trong Thùng rác…")) == 2
+            print("DaoMaiUI Trash confirmation, cancellation, multi-select and history passed")
+            return True
         if self.extra_root != "":
             if self.stage == 7 or self.stage == 11:
                 host.write_text(self.prefix + (".locations.ppm" if self.stage == 7 else ".results.ppm"), dui_fb_to_ppm(pixels))

@@ -23,6 +23,8 @@ def verb_label(verb: str) -> str:
         return "Di chuyển"
     if verb == "undo":
         return "Hoàn tác"
+    if verb == "trash":
+        return "Chuyển vào Thùng rác"
     if verb == "rename":
         return "Đổi tên"
     if verb == "mkdir":
@@ -147,7 +149,7 @@ class FileDialog:
         self.destination = destination
         self.external = False
         self.external_path = ""
-        if verb not in ["rename", "mkdir", "undo"]:
+        if verb not in ["rename", "mkdir", "undo", "trash"]:
             self.choose(destination)
         ui.open_modal(MODAL_NAME)
 
@@ -411,6 +413,8 @@ class FileDialog:
         else:
             if self.verb == "undo":
                 ui.label_fit("Vị trí gốc • " + self.destination, 0)
+            elif self.verb == "trash":
+                ui.label_wrap("Bạn có thể khôi phục mục từ Thùng rác hệ thống.", 0)
             elif self.verb in ["rename", "mkdir"]:
                 opts: DinLineOpts = DinLineOpts()
                 opts.width_pt = 506

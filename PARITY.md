@@ -13,7 +13,7 @@ Phạm vi dựa trên [trang sản phẩm Filesmash](https://www.filesmash.app/)
 | Xem trước | Worker xem văn bản và nội dung ZIP, PNG, JPEG baseline/progressive, WebP, khung đầu GIF/WebP động và trang đầu TIFF. JPEG/WebP áp dụng hướng EXIF. Có thumbnail trong lưới và kết quả tìm kiếm thuộc gốc hiện tại, hủy lượt cũ và kiểm tra lựa chọn khi nhận kết quả | PDF, âm thanh/video và đa trang/phát ảnh động đầy đủ |
 | Thao tác tệp | Sao chép, di chuyển, đổi tên, chọn đích, giữ cả hai hoặc bỏ qua, tạo thư mục, chọn nhiều mục bằng Ctrl/Shift, sao chép hoặc di chuyển theo lô, xử lý xung đột theo mục, tiến độ theo số mục, clipboard nội bộ Ctrl+C/X/V, lịch sử lưu theo thư mục gốc, hoàn tác di chuyển và đổi tên cùng ổ có kiểm tra | Clipboard hệ điều hành, tiến độ theo byte, hàng đợi nhiều lô, hoàn tác các thao tác còn lại |
 | Lưu trữ | Duyệt ZIP, tạo ZIP từ một mục và giải nén có giới hạn | Tiến độ, nén nhiều mục, tích hợp mở thư mục nén |
-| Thùng rác và thông tin tệp | Thuộc tính tệp từ hệ thống, mở mặc định, Windows Open With và danh sách ứng dụng qua GIO trên Debian | Thùng rác/khôi phục và thông tin nâng cao của Windows Shell |
+| Thùng rác và thông tin tệp | Thuộc tính tệp từ hệ thống, mở mặc định, Windows Open With, danh sách ứng dụng qua GIO, chuyển nhiều mục vào Thùng rác, ghi lịch sử và mở giao diện khôi phục của hệ điều hành | Duyệt và khôi phục ngay trong Tigr, thử volume di động và mạng, thông tin nâng cao của Windows Shell |
 | Tùy chỉnh | Nền sáng/tối, thu gọn thanh bên, lối tắt tab, vách kéo, lưu giao diện theo phiên | Màn hình cài đặt, phím tắt tùy chọn, mật độ hàng và tùy chỉnh bố cục |
 | Launcher và tích hợp hệ điều hành | Tigr Files nhận thư mục gốc từ CLI | Launcher trong ứng dụng, phím tắt toàn cục, gọi từ hệ điều hành để chọn sẵn tệp và đăng ký trình quản lý mặc định có thể khôi phục |
 | Mở rộng Shell | Các thao tác tệp nội bộ | Windows Shell extension và thuộc tính Shell kiểm riêng trên Windows. Debian dùng ứng dụng mặc định, XDG và hỗ trợ desktop tương ứng khi có |
@@ -22,3 +22,5 @@ Phạm vi dựa trên [trang sản phẩm Filesmash](https://www.filesmash.app/)
 Mỗi mục chỉ được đánh dấu hoàn tất khi có luồng dùng được và bằng chứng kiểm thử. Kiểm thử native trên Win32 và Debian X11, bao gồm ổ đĩa chậm, tên Unicode, hủy hoặc lỗi giữa chừng và màn hình nhỏ ở các tính năng liên quan. Kiểm tra lại binary từ hai gói cùng revision và SHA-256 khi chốt từng mốc.
 
 Trình chọn vị trí trên Windows lấy danh sách ký tự ổ qua [GetLogicalDrives](https://learn.microsoft.com/en-us/windows/win32/api/fileapi/nf-fileapi-getlogicaldrives). Debian hỗ trợ nhập trực tiếp mọi điểm gắn ổ truy cập được.
+
+Thùng rác trên Windows dùng [IFileOperation với FOFX_RECYCLEONDELETE](https://learn.microsoft.com/en-us/windows/win32/api/shobjidl_core/nf-shobjidl_core-ifileoperation-setoperationflags). Debian dùng GIO với [định dạng Thùng rác của freedesktop.org](https://specifications.freedesktop.org/trash/latest/).

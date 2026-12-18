@@ -2,6 +2,8 @@
 
 import browser_host as host
 from file_operations import FileResult, perform
+from browser_core import resolve
+from browser_shell import finish_shell_worker, trash_path
 from hexcodec import bytes_to_hex
 from tigr_http._bytes import utf8
 
@@ -9,10 +11,18 @@ def execute_file_operation(args: list[str]) -> None:
     """Run a file operation in the same executable, without starting the UI."""
     result: FileResult = FileResult("error", "", "Lệnh thao tác tệp không hợp lệ.")
     framed: bool = args[0] == "--file-op-framed"
+    recycle: bool = len(args) == 7 and args[2] == "trash"
     try:
         if len(args) == 7:
             root: str = host.real_path(args[1])
-            result = perform(root, args[2], args[3], args[4], args[5], args[6] == "keep", framed)
+            if recycle:
+                if args[3] == "":
+                    raise ValueError("Hãy chọn một mục bên trong thư mục gốc.")
+                path: str = resolve(root, args[3])
+                trash_path(path)
+                result = FileResult("done", "", "Đã chuyển vào Thùng rác • " + host.path_base(path))
+            else:
+                result = perform(root, args[2], args[3], args[4], args[5], args[6] == "keep", framed)
     except ValueError as error:
         result = FileResult("error", "", str(error))
     except Exception as error:
@@ -22,3 +32,5 @@ def execute_file_operation(args: list[str]) -> None:
     print(bytes_to_hex(utf8(result.message)) if framed else result.message)
     if framed:
         print(result.guard)
+    if recycle:
+        finish_shell_worker()

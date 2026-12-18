@@ -60,7 +60,7 @@ class ShellActions:
             return
         self.running = False
         reply: ProcResult = self.child.result()
-        self.notice = "Hệ điều hành không trả về kết quả mở tệp."
+        self.notice = "Hệ điều hành không trả về kết quả."
         if not reply.success() or reply.stdout_truncated:
             return
         lines: list[str] = reply.out_text().replace("\r\n", "\n").split("\n")
@@ -71,6 +71,8 @@ class ShellActions:
                 self.notice = decode_path(lines[1])
             elif lines[0] == "opened":
                 self.notice = "Đã gửi mục đến ứng dụng hệ thống."
+            elif lines[0] == "trash-opened":
+                self.notice = "Đã mở Thùng rác hệ thống."
             elif lines[0] == "cancelled":
                 self.notice = ""
             elif lines[0] == "properties" and len(lines) >= 6:

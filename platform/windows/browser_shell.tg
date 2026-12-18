@@ -68,3 +68,21 @@ def shell_apps(path: str) -> list[str]:
 def finish_shell_worker() -> None:
     """Let the Windows worker return after its reply."""
     pass
+
+@extern("C", dll="tigr_shell.dll")
+def tigr_recycle(path: list[u16]) -> i32:
+    pass
+
+@extern("C", dll="tigr_shell.dll")
+def tigr_open_recycle_bin() -> i32:
+    pass
+
+def trash_path(path: str) -> None:
+    """Recycle a verified physical path using the Windows Shell."""
+    if tigr_recycle(wide(path)) != i32(1):
+        raise ValueError("Windows không chuyển được mục này vào Thùng rác.")
+
+def open_trash() -> None:
+    """Open the Windows Recycle Bin for browsing and recovery."""
+    if tigr_open_recycle_bin() != i32(1):
+        raise ValueError("Windows không mở được Thùng rác.")

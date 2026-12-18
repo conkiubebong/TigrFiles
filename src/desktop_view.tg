@@ -7,7 +7,7 @@ from daomaiui.text.layout import dui_text_ellipsis, dui_text_wrap
 from workspace_media import WorkspaceMedia
 from shell_actions import CHOOSE_APP, PROPERTIES, ShellActions
 from desktop_model import ColumnRows, DesktopPane, DesktopRow, parent_path, rebase_path
-from daomaiui.core.types import DUI_EV_KEY_DOWN, DUI_EV_STRIDE, DUI_KEY_ENTER, DUI_KEY_ESCAPE, DUI_KEY_LEFT, DUI_KEY_RIGHT, DUI_KEY_TAB, DUI_CURSOR_RESIZE_H, DUI_MOD_ALT, DUI_MOD_CTRL, DUI_MOD_SHIFT
+from daomaiui.core.types import DUI_EV_KEY_DOWN, DUI_EV_STRIDE, DUI_KEY_DELETE, DUI_KEY_ENTER, DUI_KEY_ESCAPE, DUI_KEY_LEFT, DUI_KEY_RIGHT, DUI_KEY_TAB, DUI_CURSOR_RESIZE_H, DUI_MOD_ALT, DUI_MOD_CTRL, DUI_MOD_SHIFT
 from daomaiui.views.columns import DvwColumns, dvw_columns_begin, dvw_columns_level, dvw_columns_count, dvw_columns_next, dvw_columns_item, dvw_columns_end
 from file_dialog import FileDialog, MODAL_NAME, verb_label
 from workspace_history import HistoryEntry, WorkspaceHistory
@@ -437,7 +437,7 @@ class DesktopView:
 
     def tab_keys(self, ui: Ui) -> None:
         """Read Chrome-like shortcuts from the platform-independent key events."""
-        if ui.modal_is_open(MODAL_NAME) or ui.modal_is_open("Lịch sử thao tác") or ui.modal_is_open(PROPERTIES) or ui.modal_is_open(CHOOSE_APP):
+        if ui.modal_is_open(MODAL_NAME) or ui.modal_is_open("Lịch sử thao tác") or ui.modal_is_open(PROPERTIES) or ui.modal_is_open(CHOOSE_APP) or ui.modal_is_open(LOCATIONS):
             return
         i: int = 0
         while i + 3 < len(ui.events):
@@ -449,6 +449,11 @@ class DesktopView:
                 if self.preview_second and active_pane.tab_id in self.splits and self.splits[active_pane.tab_id].enabled:
                     active_pane = self.splits[active_pane.tab_id].pane
                 self.pending_properties = active_pane.selected_item()
+            elif new_key and key == DUI_KEY_DELETE and mods == 0 and not self.address_edit and (ui.focus_id == 0 or ui.focus_id not in [self.filter_id, self.search_id, self.address_id]):
+                selected: DesktopPane = self.tabs[self.active]
+                if self.preview_second and selected.tab_id in self.splits and self.splits[selected.tab_id].enabled:
+                    selected = self.splits[selected.tab_id].pane
+                self.confirm_trash(ui, selected)
             elif new_key and mods & DUI_MOD_CTRL != 0:
                 if key == ord("T"):
                     if mods & DUI_MOD_SHIFT != 0:
@@ -564,6 +569,8 @@ class DesktopView:
             ui.menu_separator()
             if ui.menu_item("Lịch sử thao tác"):
                 self.open_history(ui)
+            if ui.menu_item_enabled("Mở Thùng rác", not self.shell.running and not self.files.running):
+                self.desktop_action(ui, "", "open-trash")
             if ui.menu_item("Dùng nền sáng" if self.night else "Dùng nền tối"):
                 self.night = not self.night
             ui.end_popup()
@@ -899,11 +906,21 @@ class DesktopView:
         if not saved:
             self.files.notice += " · Không thể lưu lịch sử"
         updated_clipboard: list[str] = []
+        recycled: bool = self.files.verb == "trash" and self.files.result_state == "done"
         for path in self.clipboard_paths:
+            if recycled and (same_path(path, old) or (path.lower().startswith(old.lower() + "/") if host.IS_WINDOWS else path.startswith(old + "/"))):
+                continue
             if not (self.clipboard_running and self.clipboard_mode == "move" and self.files.moved and path == old):
                 updated_clipboard.append(rebase_path(path, old, new) if new != "" else path)
         self.clipboard_paths = updated_clipboard
         self.files.moved = False
+        if recycled:
+            for pane in self.tabs:
+                pane.recover_location(old)
+            for id in self.splits:
+                self.splits[id].pane.recover_location(old)
+            for closed in self.restore_tabs:
+                closed.recover_location(old)
         if new != "":
             self.files.relocated = ""
             updated_orders: dict[str, FolderOrder] = {}
@@ -976,8 +993,12 @@ class DesktopView:
             if entry.reversible() and not self.files.running and not self.files.continuing:
                 if ui.button("Hoàn tác mục này"):
                     requested = index
+            if entry.verb == "trash" and ui.button("Khôi phục trong Thùng rác…"):
+                self.desktop_action(ui, "", "open-trash")
             ui.separator()
             ui.pop_id()
+        if self.shell.command == "open-trash" and self.shell.notice != "":
+            ui.label_wrap(self.shell.notice, 0)
         ui.begin_row()
         ui.begin_disabled(self.history_page == 0)
         if ui.button("Trang trước"):
@@ -996,7 +1017,7 @@ class DesktopView:
 
     def desktop_action(self, ui: Ui, item: str, verb: str) -> None:
         """Start a shell operation and open its native Tigr modal when needed."""
-        if item == "" or self.shell.running:
+        if (item == "" and verb != "open-trash") or self.shell.running:
             return
         if verb == "properties":
             ui.open_modal(PROPERTIES)
@@ -1004,6 +1025,12 @@ class DesktopView:
             ui.open_modal(CHOOSE_APP)
         self.files.notice = ""
         self.shell.start(self.root, item, verb)
+
+    def confirm_trash(self, ui: Ui, pane: DesktopPane) -> None:
+        """Ask before sending the selected physical items to the system Trash."""
+        if not self.files.running and not self.files.continuing and not self.shell.running:
+            self.clipboard_running = False
+            self.files.open_items(ui, "trash", pane.chosen(), "")
 
     def draw_file_menu(self, ui: Ui, pane: DesktopPane, secondary: bool, has_second: bool) -> None:
         """Offer write actions for the selected physical file or directory."""
@@ -1044,6 +1071,9 @@ class DesktopView:
                 verb = "compress"
             if ui.menu_item_enabled("Giải nén ZIP…", item.lower().endswith(".zip") and not self.files.running):
                 verb = "extract"
+            ui.menu_separator()
+            if ui.menu_item_enabled("Chuyển vào Thùng rác…", any_item and not self.files.running and not self.shell.running):
+                verb = "trash"
             ui.end_popup()
             if shell_action != "":
                 self.desktop_action(ui, item, shell_action)
@@ -1051,6 +1081,8 @@ class DesktopView:
                 self.copy_selection(pane, clipboard_action == 2)
             elif clipboard_action == 3:
                 self.paste_selection(ui, pane)
+            elif verb == "trash":
+                self.confirm_trash(ui, pane)
             elif verb != "":
                 self.clipboard_running = False
                 if verb in ["copy", "move"]:

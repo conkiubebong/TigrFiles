@@ -71,7 +71,7 @@ class WorkspaceHistory:
                 return []
             verb: str = lines[1]
             state: str = lines[5]
-            if verb not in ["copy", "move", "rename", "compress", "extract", "mkdir", "undo"] or state not in ["done", "partial", "undone"]:
+            if verb not in ["copy", "move", "rename", "compress", "extract", "mkdir", "undo", "trash"] or state not in ["done", "partial", "undone"]:
                 return []
             return [HistoryEntry(name, verb, decode_path(lines[2]), decode_path(lines[3]), decode_path(lines[4]), state, lines[6])]
         except Exception:

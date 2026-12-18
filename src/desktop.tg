@@ -64,17 +64,18 @@ def main() -> None:
     smoke: bool = len(args) == 3 and args[1] == "--smoke"
     smoke_ops: bool = len(args) == 3 and args[1] == "--smoke-ops"
     smoke_locations: bool = len(args) == 5 and args[1] == "--smoke-locations"
-    smoke_layout: bool = smoke_locations or (len(args) == 3 and args[1] in ["--smoke-layout", "--smoke-choose-app"])
+    smoke_trash: bool = len(args) == 4 and args[1] == "--smoke-trash"
+    smoke_layout: bool = smoke_locations or smoke_trash or (len(args) == 3 and args[1] in ["--smoke-layout", "--smoke-choose-app"])
     smoke_media: bool = len(args) == 3 and args[1] == "--smoke-media"
     smoke_batch: bool = len(args) == 3 and args[1] == "--smoke-batch"
     smoke_history: bool = len(args) == 4 and args[1] in ["--smoke-history-write", "--smoke-history-read"]
     persistent: bool = not (smoke or smoke_ops or smoke_layout or smoke_media or smoke_batch or smoke_history)
     smoke_session: bool = len(args) == 3 and args[1] in ["--smoke-session-write", "--smoke-session-read"]
-    directory: str = args[2] if smoke_session else args[4] if smoke_locations else args[3] if smoke_history else workspace_state_directory() if persistent else ""
+    directory: str = args[2] if smoke_session else args[4] if smoke_locations else args[3] if smoke_history or smoke_trash else workspace_state_directory() if persistent else ""
     session: SessionStore = SessionStore(root, directory)
     if persistent:
         app.restore_session(session.load())
-    if persistent or smoke_history:
+    if persistent or smoke_history or smoke_trash:
         app.history.load(session)
     if smoke_session:
         prepare_session_smoke(app, args[1])
@@ -83,6 +84,8 @@ def main() -> None:
         layout.choose_app()
     if smoke_locations:
         layout.check_locations(host.real_path(args[3]), root)
+    if smoke_trash:
+        layout.check_trash()
     ops: OperationSmoke = OperationSmoke(args[2] if smoke_ops else "")
     media_smoke: MediaSmoke = MediaSmoke(args[2] if smoke_media else "")
     batch_smoke: BatchSmoke = BatchSmoke(args[2] if smoke_batch else "")

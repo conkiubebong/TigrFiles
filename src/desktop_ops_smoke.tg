@@ -7,14 +7,17 @@ from daomaiui.debug.snapshot import dui_debug_snapshot
 from daomaiui.render.raster import UiFramebuffer, dui_fb_to_ppm
 from desktop_view import DesktopView
 
-def locate(ui: Ui, wanted: str) -> list[int]:
+def locate(ui: Ui, wanted: str, min_x: int = 0, min_y: int = 0) -> list[int]:
     """Find the center of a widget recorded by the DaoMaiUI inspector."""
     at: int = 0
     while at + 5 < len(ui.hits):
         id: int = ui.hits[at]
         for i in range(len(ui.label_ids)):
             if ui.label_ids[i] == id and ui.labels[i] == wanted:
-                return [ui.hits[at + 1] + ui.hits[at + 3] // 2, ui.hits[at + 2] + ui.hits[at + 4] // 2]
+                x: int = ui.hits[at + 1] + ui.hits[at + 3] // 2
+                y: int = ui.hits[at + 2] + ui.hits[at + 4] // 2
+                if x >= min_x and y >= min_y:
+                    return [x, y]
         at += 6
     return []
 

@@ -25,6 +25,10 @@ typedef struct {
     const char *(*app_name)(void *);
     int (*should_show)(void *);
     int (*launch)(void *, List *, void *, void *);
+    int (*trash)(void *, void *, void *);
+    void *(*uri_handler)(const char *);
+    void *(*type_handler)(const char *, int);
+    void *(*file_uri)(const char *);
     void *(*get_bus)(int, void *, void *);
     int (*flush)(void *, void *, void *);
     void (*unref)(void *);
@@ -45,6 +49,10 @@ static int load_api(Gio *api, void *module) {
     LOAD(app_name, "g_app_info_get_display_name");
     LOAD(should_show, "g_app_info_should_show");
     LOAD(launch, "g_app_info_launch");
+    LOAD(trash, "g_file_trash");
+    LOAD(uri_handler, "g_app_info_get_default_for_uri_scheme");
+    LOAD(type_handler, "g_app_info_get_default_for_type");
+    LOAD(file_uri, "g_file_new_for_uri");
     LOAD(get_bus, "g_bus_get_sync");
     LOAD(flush, "g_dbus_connection_flush_sync");
     LOAD(unref, "g_object_unref");
@@ -149,6 +157,30 @@ int tigr_gio_associations(const char *path, int list, const char *requested,
     api.unref(file);
     /* GIO may have live worker threads. The short-lived process owns dlopen. */
     return result;
+}
+
+/* Move through GIO's Trash implementation and open its virtual location. */
+__attribute__((visibility("default")))
+int tigr_gio_trash(const char *path) {
+    void *module = dlopen("libgio-2.0.so.0", RTLD_NOW | RTLD_LOCAL);
+    Gio api;
+    if (!module || !load_api(&api, module)) return -1;
+    if (!path) {
+        void *app = api.uri_handler("trash");
+        if (!app) app = api.type_handler("inode/directory", 1);
+        if (!app) return -2;
+        void *file = api.file_uri("trash:///");
+        List files = {file, NULL, NULL};
+        int result = file && launch_without_pipes(&api, app, &files);
+        if (file) api.unref(file);
+        api.unref(app);
+        return result ? 1 : -2;
+    }
+    void *file = api.file_new(path);
+    if (!file) return -2;
+    int result = api.trash(file, NULL, NULL);
+    api.unref(file);
+    return result ? 1 : -2;
 }
 
 /* Publish the reply before ending the helper without waiting for GIO threads. */

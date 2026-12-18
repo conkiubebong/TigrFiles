@@ -54,3 +54,20 @@ def tigr_shell_worker_exit() -> None:
 def finish_shell_worker() -> None:
     """Exit the one-shot worker after its reply, even if GIO owns threads."""
     tigr_shell_worker_exit()
+
+@extern("C", dll="libtigr_shell.so")
+def tigr_gio_trash(path: int) -> i32:
+    pass
+
+def trash_path(path: str) -> None:
+    """Move a verified physical path into the Debian desktop's Trash."""
+    native_path: int = _cstr(path)
+    code: i32 = tigr_gio_trash(native_path)
+    free(native_path)
+    if code != i32(1):
+        raise ValueError("Debian không chuyển được mục này vào Thùng rác.")
+
+def open_trash() -> None:
+    """Open the desktop's registered handler for the Trash URI."""
+    if tigr_gio_trash(0) != i32(1):
+        raise ValueError("Debian chưa có trình quản lý tệp đã đăng ký để mở Thùng rác.")

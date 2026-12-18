@@ -276,6 +276,14 @@ class DesktopPane:
         self.detail_valid = True
         return self.detail_slots
 
+    def recover_location(self, removed: str) -> None:
+        """Return to the containing directory if this pane was inside a trashed folder."""
+        key: str = self.location.lower() if host.IS_WINDOWS else self.location
+        prefix: str = removed.lower() if host.IS_WINDOWS else removed
+        if key == prefix or key.startswith(prefix + "/"):
+            self.location = parent_path(removed)
+            self.filter = ""
+
     def enter(self, location: str) -> None:
         """Navigate within the root and record the previous location."""
         if location != self.location:

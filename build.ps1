@@ -13,7 +13,7 @@ try {
     $toolchain = (daomai --version | Select-Object -First 1).Trim()
     if ($toolchain -ne $requested.toolchain) { throw "Cần $($requested.toolchain). Đang dùng $toolchain" }
 
-    $version = "0.13.0"
+    $version = "0.14.0"
     $output = (New-Item -ItemType Directory -Path out/dist -Force).FullName
     $stageRoot = (New-Item -ItemType Directory -Path "out/stage/$version" -Force).FullName
     $cache = (New-Item -ItemType Directory -Path out/sources -Force).FullName
@@ -87,6 +87,7 @@ try {
         } | ConvertTo-Json | Set-Content -LiteralPath (Join-Path $stage "build.json") -Encoding utf8
 
         if ($windows) {
+            wsl.exe -d $WslDistribution --exec x86_64-w64-mingw32-gcc -std=c11 -O2 -s -shared "$projectWsl/native/shell/recycle_windows.c" -lole32 -lshell32 -luuid -o "$stageWsl/tigr_shell.dll"
             $asset = Join-Path $output "tigr-files-$version-windows-x64.zip"
             Compress-Archive -LiteralPath $stage -DestinationPath $asset -Force
         } else {
