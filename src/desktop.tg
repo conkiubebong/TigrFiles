@@ -6,6 +6,7 @@ from build_info import BUILD_INFO
 import browser_host as host
 from native_window import UiWindow, clipboard_window, poll_global_shortcut, present, set_global_shortcut
 from native_clipboard import clipboard_worker
+from native_drop import NativeDrop
 from daomaiui.core.context import Ui
 from daomaiui.core.types import UiInput
 from daomaiui.render.raster import UiFramebuffer, dui_fb_to_ppm
@@ -125,6 +126,8 @@ def main() -> None:
     font_path: str = host.path_join(host.path_dir(host.module_path()), "assets/DejaVuSans.ttf")
     font_id: int = dui_fonts_load_file(font_path) if host.is_file(font_path) else -1
     app: DesktopView = DesktopView(root, font_id)
+    drop: NativeDrop = NativeDrop()
+    drop.open(window)
     smoke: bool = len(args) == 3 and args[1] == "--smoke"
     smoke_ops: bool = len(args) == 3 and args[1] == "--smoke-ops"
     smoke_locations: bool = len(args) == 5 and args[1] == "--smoke-locations"
@@ -274,7 +277,7 @@ def main() -> None:
         ui.begin_frame(frame)
         if app.global_shortcut != 0 and poll_global_shortcut(window) and len(ui.modals) == 0:
             app.open_launcher(ui)
-        app.draw(ui)
+        app.draw(ui, drop)
         ui.end_frame()
         frame.frame_done()
         if app.shortcut_request >= 0:
@@ -388,6 +391,7 @@ def main() -> None:
     app.ext4.media.release()
     if app.global_shortcut != 0:
         set_global_shortcut(window, 0)
+    drop.close()
     window.close()
 
 main()

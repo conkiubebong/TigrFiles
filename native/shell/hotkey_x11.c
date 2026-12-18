@@ -1,4 +1,10 @@
 /* Build with the pinned DaoMaiUI X11 shim so its opaque handle stays private. */
+#include <X11/Xlib.h>
+#include <stdint.h>
+int tigr_x11_drop_event(Display *, XEvent *);
+int tigr_x11_drop_start(Display *, Window);
+void tigr_x11_drop_stop(Display *, Window);
+int tigr_x11_drop_take(Display *, Window, char *, int, int32_t *);
 #include "daomaiui_x11.c"
 #include <X11/keysym.h>
 #include "hotkey_chord.h"
@@ -138,4 +144,19 @@ int32_t tigr_hotkey_poll(uint64_t handle) {
     }
     if (activated) activate_window(window, when);
     return activated;
+}
+
+int tigr_drop_start(uint64_t handle) {
+    dm_x11_window *window = from_handle(handle);
+    return window && tigr_x11_drop_start(window->display, window->window);
+}
+
+void tigr_drop_stop(uint64_t handle) {
+    dm_x11_window *window = from_handle(handle);
+    if (window) tigr_x11_drop_stop(window->display, window->window);
+}
+
+int tigr_drop_take(uint64_t handle, char *output, int capacity, int32_t *point) {
+    dm_x11_window *window = from_handle(handle);
+    return window ? tigr_x11_drop_take(window->display, window->window, output, capacity, point) : 0;
 }

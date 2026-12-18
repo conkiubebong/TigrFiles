@@ -19,6 +19,7 @@ from launcher_apps import LauncherApps
 from launcher_preferences import LauncherEntry, LauncherPreferences
 from file_drag import FileDrag
 from native_clipboard import NativeClipboard
+from native_drop import NativeDrop
 from clipboard_data import CLIP_ITEMS
 from search_worker import SEARCH_PLACES
 from tigr_http._bytes import utf8
@@ -680,6 +681,28 @@ class DesktopView:
         self.clipboard_running = True
         self.files.start(False)
 
+    def transfer_sources(self, paths: list[str]) -> list[str]:
+        """Retain absolute external sources and collapse selected subtrees."""
+        sources: list[str] = []
+        for path in paths:
+            if is_abs(path, host.IS_WINDOWS) and chr(0) not in path:
+                sources.append(path)
+        result: list[str] = []
+        prefix: str = self.root if self.root.endswith(host.SEP) else self.root + host.SEP
+        for path in sources:
+            if same_path(path, self.root):
+                continue
+            covered: bool = False
+            for parent in sources:
+                if not same_path(parent, path) and nested_path(parent, path):
+                    covered = True
+                    break
+            if not covered:
+                item: str = path[len(prefix):].replace(host.SEP, "/") if nested_path(self.root, path) else path
+                if item not in result:
+                    result.append(item)
+        return result
+
     def poll_clipboard(self, ui: Ui) -> None:
         """Serve system clipboard requests and accept replies only for this tab."""
         if not self.clipboard_native:
@@ -696,22 +719,7 @@ class DesktopView:
             return
         paths: list[str] = []
         if status > 0:
-            sources: list[str] = []
-            for path in self.clipboard.paths:
-                if is_abs(path, host.IS_WINDOWS) and chr(0) not in path:
-                    sources.append(path)
-            for path in sources:
-                covered: bool = False
-                for parent in sources:
-                    if not same_path(parent, path) and nested_path(parent, path):
-                        covered = True
-                        break
-                if covered:
-                    continue
-                prefix: str = self.root if self.root.endswith(host.SEP) else self.root + host.SEP
-                item: str = path[len(prefix):].replace(host.SEP, "/") if nested_path(self.root, path) and not same_path(path, self.root) else path
-                if item not in paths and not same_path(path, self.root):
-                    paths.append(item)
+            paths = self.transfer_sources(self.clipboard.paths)
         if len(paths) == 0:
             self.files.notice = tr("Clipboard không có tệp để dán.") if status >= 0 else tr("Không thể đọc danh sách tệp từ clipboard.")
             return
@@ -840,6 +848,23 @@ class DesktopView:
         label(ui, badge_x + 11, badge_y + 8, badge_w - 22, title + " · " + drag.title, self.small, INK)
         label(ui, badge_x + 11, badge_y + 28, badge_w - 22, detail, self.small, MUTED)
         ui.end_overlay()
+
+    def copy_dropped_files(self, ui: Ui, drop: NativeDrop) -> None:
+        """Send an incoming copy through the same stage and conflict flow as paste."""
+        if self.files.running or self.files.continuing or len(ui.modals) > 0 or ui.popup_id != 0:
+            self.files.notice = tr("Không thể thả tệp khi đang thực hiện tác vụ.")
+            return
+        paths: list[str] = self.transfer_sources(drop.paths)
+        if len(paths) == 0:
+            self.files.notice = tr("Không đọc được tệp được thả.")
+            return
+        if self.files_drag.rank == 0 or self.files_drag.destination == chr(0):
+            self.files.notice = tr("Không có thư mục đích")
+            return
+        self.files.open_items(ui, "copy", paths, self.files_drag.destination, False)
+        self.files.clipboard_batch = True
+        self.clipboard_running = False
+        self.files.start(False)
 
     def draw_tabs(self, ui: Ui, width: int) -> None:
         """Draw a compact browser-style strip with responsive widths and overflow."""
@@ -2931,7 +2956,7 @@ class DesktopView:
             ui.close_modal()
         ui.end_modal()
 
-    def draw(self, ui: Ui) -> None:
+    def draw(self, ui: Ui, drop: NativeDrop) -> None:
         """Render one desktop frame for either native back end."""
         self.media.begin()
         self.folder_sizes.begin()
@@ -2963,6 +2988,12 @@ class DesktopView:
         ui.style.col_select = 0xFF4A4076 if self.night else 0xFFE6E0FB
         rect(ui, 0, 0, width, height, 0, SURFACE)
         self.files_drag.begin(ui, self.tabs[self.active].tab_id)
+        incoming: bool = drop.poll()
+        if incoming:
+            self.files_drag.clear()
+            self.files_drag.tracking = True
+            self.files_drag.x = drop.x
+            self.files_drag.y = drop.y
         self.draw_tabs(ui, width)
         pane: DesktopPane = self.tabs[self.active]
         self.draw_toolbar(ui, pane, width)
@@ -3016,7 +3047,10 @@ class DesktopView:
             adjust: int = resize_delta(ui, "resize-preview", tr("Độ rộng khung xem trước"), width - preview, height)
             if adjust != 0:
                 self.preview_width = min(410, max(190, preview - adjust))
-        self.finish_drag(ui)
+        if incoming:
+            self.copy_dropped_files(ui, drop)
+        else:
+            self.finish_drag(ui)
         if self.text_editor.draw(ui, self.files.running or self.files.continuing):
             self.files.notice = tr("Đã lưu văn bản.")
             self.file_dirty = True

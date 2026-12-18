@@ -1,0 +1,84 @@
+"""Decode incoming filesystem drops while keeping native buffers bounded."""
+
+import mem
+import browser_host as host
+from clipboard_data import CLIP_BYTES, CLIP_ITEMS, packet_bytes, uri_path
+from native_window import UiWindow, drop_handle, tigr_drop_start, tigr_drop_stop, tigr_drop_take
+from tigr_http._bytes import decode_all, utf8_valid
+
+class NativeDrop:
+    """Receive one completed OLE or Xdnd copy offer on the UI thread."""
+
+    buffer: int
+    handle: u64
+    x: int
+    y: int
+    paths: list[str]
+
+    def __init__(self) -> None:
+        self.buffer = 0
+        self.handle = u64(0)
+        self.x = 0
+        self.y = 0
+        self.paths = []
+
+    def open(self, window: UiWindow) -> None:
+        candidate: u64 = drop_handle(window)
+        self.buffer = mem.alloc(CLIP_BYTES + 8)
+        if self.buffer != 0 and tigr_drop_start(candidate) != i32(0):
+            self.handle = candidate
+
+    def close(self) -> None:
+        if self.handle != u64(0):
+            tigr_drop_stop(self.handle)
+            self.handle = u64(0)
+        if self.buffer != 0:
+            mem.free(self.buffer)
+            self.buffer = 0
+
+    def poll(self) -> bool:
+        """Take only complete file lists, preserving UTF-8 and literal newlines."""
+        if self.handle == u64(0):
+            return False
+        self.paths = []
+        point: int = self.buffer + CLIP_BYTES
+        size: int = int(tigr_drop_take(self.handle, self.buffer, i32(CLIP_BYTES), point))
+        if size == 0:
+            return False
+        if size < 0 or size > CLIP_BYTES:
+            return True
+        self.x = int(mem.read_i32(point))
+        self.y = int(mem.read_i32(point + 4))
+        try:
+            if host.IS_WINDOWS:
+                raw: list[int] = packet_bytes(self.buffer, size)
+                if raw[-1] != 0 or not utf8_valid(raw, 0, size):
+                    return True
+                start: int = 0
+                for i in range(size):
+                    if raw[i] == 0:
+                        if i == start:
+                            self.paths = []
+                            return True
+                        self.paths.append(decode_all(raw[start:i]))
+                        start = i + 1
+            else:
+                uri_data: list[int] = packet_bytes(self.buffer, size)
+                if uri_data[-1] == 0:
+                    uri_data.pop()
+                if 0 in uri_data or not utf8_valid(uri_data, 0, len(uri_data)):
+                    return True
+                lines: list[str] = decode_all(uri_data).replace("\r\n", "\n").split("\n")
+                for line in lines:
+                    if line == "" or line.startswith("#"):
+                        continue
+                    path: str = uri_path(line)
+                    if path == "":
+                        self.paths = []
+                        return True
+                    self.paths.append(path)
+            if len(self.paths) > CLIP_ITEMS:
+                self.paths = []
+        except Exception:
+            self.paths = []
+        return True

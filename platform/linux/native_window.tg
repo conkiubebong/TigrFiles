@@ -32,3 +32,19 @@ def set_global_shortcut(window: UiWindow, chord: int) -> int:
 def poll_global_shortcut(window: UiWindow) -> bool:
     """Read one pending system shortcut activation."""
     return tigr_hotkey_poll(u64(window.handle)) != i32(0)
+
+@extern("C", dll="libdaomaiui_x11.so")
+def tigr_drop_start(handle: u64) -> i32:
+    pass
+
+@extern("C", dll="libdaomaiui_x11.so")
+def tigr_drop_stop(handle: u64) -> None:
+    pass
+
+@extern("C", dll="libdaomaiui_x11.so")
+def tigr_drop_take(handle: u64, packet: int, capacity: i32, point: int) -> i32:
+    pass
+
+def drop_handle(window: UiWindow) -> u64:
+    """Return the X11 shim window handle."""
+    return u64(window.handle)

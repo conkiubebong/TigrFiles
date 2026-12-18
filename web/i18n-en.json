@@ -25,6 +25,8 @@
   "Duyệt ZIP": "Browse ZIP",
   "Hãy chọn tệp ZIP.": "Choose a ZIP file.",
   "Thư mục đã thay đổi. Hãy làm mới.": "The folder changed. Refresh to continue.",
+  "Không thể thả tệp khi đang thực hiện tác vụ.": "Files cannot be dropped during another task.",
+  "Không đọc được tệp được thả.": "Could not read the dropped files.",
   "Cuộn cột ": "Scroll column ",
   "Đang khôi phục các cột…": "Restoring columns…",
   "Không thể đọc thư mục": "Could not read the folder",

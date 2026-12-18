@@ -88,15 +88,28 @@ EXPORT int tigr_clip_write_text(HWND owner, const char *text, int length) {
     return published;
 }
 
+int tigr_hdrop_packet(HDROP files, char *output, int capacity) {
+    UINT count = DragQueryFileW(files, 0xffffffff, NULL, 0);
+    if (count == 0 || count > ITEM_LIMIT) return -1;
+    int used = 0;
+    wchar_t name[32768];
+    for (UINT i = 0; i < count; ++i) {
+        UINT size = DragQueryFileW(files, i, NULL, 0);
+        if (used >= capacity || !size || size >= sizeof(name) / sizeof(name[0]) ||
+            DragQueryFileW(files, i, name, size + 1) != size) return -1;
+        int added = WideCharToMultiByte(CP_UTF8, WC_ERR_INVALID_CHARS, name, -1, output + used, capacity - used, NULL, NULL);
+        if (!added) return -1;
+        used += added;
+    }
+    return used;
+}
+
 EXPORT int tigr_clip_read(HWND owner, char *output, int capacity, int *cut) {
     if (!OpenClipboard(owner)) return -1;
     int used = 0;
     HDROP files = GetClipboardData(CF_HDROP);
     *cut = 0;
     if (!files) goto done;
-    UINT count = DragQueryFileW(files, 0xffffffff, NULL, 0);
-    if (count == 0 || count > ITEM_LIMIT) { used = -1; goto done; }
-
     HGLOBAL effect = GetClipboardData(RegisterClipboardFormatW(L"Preferred DropEffect"));
     if (effect && GlobalSize(effect) >= sizeof(DWORD)) {
         DWORD *value = GlobalLock(effect);
@@ -108,15 +121,7 @@ EXPORT int tigr_clip_read(HWND owner, char *output, int capacity, int *cut) {
         }
     }
 
-    wchar_t name[32768];
-    for (UINT i = 0; i < count; ++i) {
-        UINT size = DragQueryFileW(files, i, NULL, 0);
-        if (used >= capacity || !size || size >= sizeof(name) / sizeof(name[0]) ||
-            DragQueryFileW(files, i, name, size + 1) != size) { used = -1; break; }
-        int added = WideCharToMultiByte(CP_UTF8, WC_ERR_INVALID_CHARS, name, -1, output + used, capacity - used, NULL, NULL);
-        if (!added) { used = -1; break; }
-        used += added;
-    }
+    used = tigr_hdrop_packet(files, output, capacity);
 done:
     CloseClipboard();
     return used;

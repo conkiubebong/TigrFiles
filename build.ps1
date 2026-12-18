@@ -19,7 +19,7 @@ try {
     $toolchain = (& $compiler --version | Select-Object -First 1).Trim()
     if ($toolchain -ne $requested.toolchain) { throw "Cần $($requested.toolchain). Đang dùng $toolchain" }
 
-    $version = "0.56.0"
+    $version = "0.57.0"
     $output = (New-Item -ItemType Directory -Path out/dist -Force).FullName
     $stageRoot = (New-Item -ItemType Directory -Path "out/stage/$version" -Force).FullName
     $cache = (New-Item -ItemType Directory -Path out/sources -Force).FullName
@@ -173,7 +173,7 @@ try {
         if ($windows) {
             Copy-Item -LiteralPath (Join-Path $pdfSource "bin/pdfium.dll") -Destination $stage -Force
             x86_64-w64-mingw32-gcc -std=c11 -O2 -s -shared -I "$pdfSource/include" native/pdf/pdf_bridge.c "$pdfSource/lib/pdfium.dll.lib" -o "$stage/tigr_pdf.dll"
-            x86_64-w64-mingw32-gcc -std=c11 -O2 -s -shared native/shell/recycle_windows.c native/shell/clipboard_windows.c native/shell/apps_windows.c native/shell/hotkey_windows.c -lcomctl32 -luser32 -lole32 -lshell32 -luuid -o "$stage/tigr_shell.dll"
+            x86_64-w64-mingw32-gcc -std=c11 -O2 -s -shared native/shell/recycle_windows.c native/shell/clipboard_windows.c native/shell/apps_windows.c native/shell/hotkey_windows.c native/shell/drop_windows.c -lcomctl32 -luser32 -lole32 -lshell32 -luuid -o "$stage/tigr_shell.dll"
             x86_64-w64-mingw32-gcc -std=c11 -O2 -s -shared -I $mpvInclude native/video/mpv_bridge.c -o "$stage/tigr_video.dll"
             Copy-Item -LiteralPath platform/windows/register-launcher.ps1 -Destination $stage
             $asset = Join-Path $output "tigr-files-$version-windows-x64.zip"
@@ -185,11 +185,13 @@ try {
             cc -std=c11 -O2 -fPIC -shared native/shell/gio_bridge.c native/shell/clipboard_x11.c -ldl -lX11 -o "$stage/libtigr_shell.so"
             $shim = Get-Content -Raw -LiteralPath (Join-Path $shimDirectory "daomaiui_x11.c")
             $wheelEvent = "count = record_event(events, capacity, count, DM_X11_WHEEL, 0, dy, 0, 0);"
-            if (-not $shim.Contains($wheelEvent)) { throw "Review the DaoMaiUI X11 wheel event correction for the new pin." }
+            $nextEvent = "XNextEvent(state->display, &event);"
+            if (-not $shim.Contains($wheelEvent) -or -not $shim.Contains($nextEvent)) { throw "Review the DaoMaiUI X11 event integration for the new pin." }
             $fixedEvent = "if (event.type == ButtonPress) count = record_event(events, capacity, count, DM_X11_WHEEL, 0, dy, event.xbutton.state, 0);"
-            $shim.Replace($wheelEvent, $fixedEvent) |
+            $dropEvent = $nextEvent + [Environment]::NewLine + "        if (tigr_x11_drop_event(state->display, &event)) continue;"
+            $shim.Replace($wheelEvent, $fixedEvent).Replace($nextEvent, $dropEvent) |
                 Set-Content -LiteralPath (Join-Path $linuxOverlay "daomaiui_x11.c") -Encoding utf8 -NoNewline
-            cc -std=c11 -O2 -fPIC -shared -I $linuxOverlay -I $shimDirectory native/shell/hotkey_x11.c -lX11 -o "$stage/libdaomaiui_x11.so"
+            cc -std=c11 -O2 -fPIC -shared -I $linuxOverlay -I $shimDirectory native/shell/hotkey_x11.c native/shell/drop_x11.c -lX11 -o "$stage/libdaomaiui_x11.so"
             cc -std=c11 -O2 -fPIC -shared -I $mpvInclude native/video/mpv_bridge.c -ldl -o "$stage/libtigr_video.so"
             Copy-Item -LiteralPath platform/linux/tigr-files, platform/linux/register-launcher.sh -Destination $stage
             chmod +x "$stage/tigr-files" "$stage/tigr-files-bin" "$stage/tigr-files-web" "$stage/rust-fs-ext4"
