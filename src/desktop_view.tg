@@ -25,6 +25,7 @@ from folder_order import DENSITY_LABELS, GRID_SIZE_LABELS, DATE_GROUPS, GROUP_LA
 from browser_calendar import current_seconds
 from workspace_session import MAX_PINS, MAX_RECENT, MAX_TABS, encode_path, folder_available, restore_location
 from ext4_image import image_name
+from ext4_media import EXT4_MEDIA
 from ext4_panel import EXT4, Ext4Panel
 from desktop_text_editor import EDIT_TEXT, TextEditor
 from text_revision import editable_name
@@ -2340,7 +2341,7 @@ class DesktopView:
         rect(ui, x, y + 9, progress, 4, 2, ACCENT)
         rect(ui, min(x + width - 8, max(x, x + progress - 4)), y + 7, 8, 8, 4, ACCENT)
 
-    def draw_video(self, ui: Ui, pane: DesktopPane, format: int, x: int, width: int, height: int) -> None:
+    def draw_video(self, ui: Ui, pane: DesktopPane, format: int, x: int, width: int, height: int, top: int) -> None:
         """Keep audio and video playback inside the preview card."""
         video: WorkspaceVideo = self.media.video
         video.watch(pane.preview_key())
@@ -2349,33 +2350,39 @@ class DesktopView:
         staging: bool = video.stage.running and not video.stage.abandoned
         caption: str = "Hủy" if staging else ("Phát lại" if video.state == 2 else ("Tạm dừng" if active and not video.paused else "Phát"))
         enabled: bool = staging or not video.stage.running or pane.preview_member == ""
-        if action(ui, "video-play", caption, x + 24, 235, 82, 30, self.small, False, enabled, "Hủy chuẩn bị phát" if staging else caption):
+        if action(ui, "video-play", caption, x + 24, top, 82, 30, self.small, False, enabled, "Hủy chuẩn bị phát" if staging else caption):
             if staging:
                 video.stage.cancel()
             elif active:
                 video.control(0)
             else:
-                video.play(self.root, pane.preview_file, pane.preview_member, format)
+                video.play(pane.root, pane.preview_file, pane.preview_member, format)
         if active:
             audio: str = "Bật tiếng" if video.muted else "Tắt tiếng"
-            if action(ui, "video-mute", audio, x + 112, 235, width - 136, 30, self.small, False, True, audio):
+            if action(ui, "video-mute", audio, x + 112, top, width - 136, 30, self.small, False, True, audio):
                 video.control(1)
-            if action(ui, "video-back", "−10", x + 24, 271, 34, 27, self.small, False, video.duration > 0, "Lùi 10 giây"):
+            if action(ui, "video-back", "−10", x + 24, top + 36, 34, 27, self.small, False, video.duration > 0, "Lùi 10 giây"):
                 video.control(2)
-            if action(ui, "video-forward", "+10", x + 63, 271, 34, 27, self.small, False, video.duration > 0, "Tới 10 giây"):
+            if action(ui, "video-forward", "+10", x + 63, top + 36, 34, 27, self.small, False, video.duration > 0, "Tới 10 giây"):
                 video.control(3)
         if video.duration > 0:
             time: str = video_time(video.position) + " / " + video_time(video.duration)
-            label(ui, x + 103, 274, width - 127, time, self.small, MUTED)
-            self.draw_playback_timeline(ui, video, x + 24, 300, width - 48)
+            label(ui, x + 103, top + 39, width - 127, time, self.small, MUTED)
+            self.draw_playback_timeline(ui, video, x + 24, top + 65, width - 48)
         if video.image > 0:
-            self.paint_media(ui, video.image, x + 23, 328, width - 46, max(1, height - 352))
+            frame_height: int = max(1, height - top - 117)
+            frame_id: int = ui.make_id("video-frame")
+            ui.interact(frame_id, x + 23, top + 93, width - 46, frame_height, 0, "image")
+            ui.inspect_label(frame_id, "Khung hình video")
+            ui.inspect_int(frame_id, "position", video.position)
+            ui.inspect_int(frame_id, "duration", video.duration)
+            self.paint_media(ui, video.image, x + 23, top + 93, width - 46, frame_height)
         elif video.error != "":
-            label(ui, x + 24, 272, width - 48, video.error, self.small, MUTED)
+            label(ui, x + 24, top + 37, width - 48, video.error, self.small, MUTED)
         elif staging:
-            label(ui, x + 24, 272, width - 48, "Đang chuẩn bị phát từ ZIP…", self.small, MUTED)
+            label(ui, x + 24, top + 37, width - 48, "Đang chuẩn bị phát từ ZIP…", self.small, MUTED)
         elif active and video.state == 0:
-            label(ui, x + 24, 309, width - 48, "Đang tải…", self.small, MUTED)
+            label(ui, x + 24, top + 74, width - 48, "Đang tải…", self.small, MUTED)
 
     def set_page_zoom(self, pane: DesktopPane, zoom: int) -> None:
         """Zoom around the current viewport center, preserving the inspected area."""
@@ -2472,37 +2479,37 @@ class DesktopView:
                        page_w * 256, page_h * 256, 2 * 256, 0xFFFFFFFF, 1)
         ui.pop_clip()
 
-    def draw_preview(self, ui: Ui, pane: DesktopPane, x: int, width: int, height: int) -> None:
+    def draw_preview(self, ui: Ui, pane: DesktopPane, x: int, width: int, height: int, start: int = 114, local_actions: bool = True) -> None:
         """Show the selected member without opening another window."""
-        rect(ui, x, 114, width, height - 114, 0, BG)
-        rect(ui, x, 114, 1, height - 114, 0, LINE)
-        label(ui, x + 19, 136, width - 37, "XEM TRƯỚC", self.small, MUTED)
-        rect(ui, x + 1, 163, width - 1, 1, 0, LINE)
+        rect(ui, x, start, width, height - start, 0, BG)
+        rect(ui, x, start, 1, height - start, 0, LINE)
+        label(ui, x + 19, start + 22, width - 37, "XEM TRƯỚC", self.small, MUTED)
+        rect(ui, x + 1, start + 49, width - 1, 1, 0, LINE)
         if pane.preview_name == "":
-            outlined(ui, x + 17, 181, width - 34, 125, 12, SURFACE, LINE)
-            rect(ui, x + 30, 194, 29, 28, 8, ACTIVE)
-            file_icon(ui, x + 34, 197, "file")
-            label(ui, x + 31, 234, width - 61, "Chọn một tệp", self.font, INK)
-            label(ui, x + 31, 262, width - 61, "Văn bản, ảnh, âm thanh, video, PDF và ZIP", self.small, MUTED)
+            outlined(ui, x + 17, start + 67, width - 34, 125, 12, SURFACE, LINE)
+            rect(ui, x + 30, start + 80, 29, 28, 8, ACTIVE)
+            file_icon(ui, x + 34, start + 83, "file")
+            label(ui, x + 31, start + 120, width - 61, "Chọn một tệp", self.font, INK)
+            label(ui, x + 31, start + 148, width - 61, "Văn bản, ảnh, âm thanh, video, PDF và ZIP", self.small, MUTED)
             return
-        label(ui, x + 18, 181, width - 38, pane.preview_name, self.font, INK)
-        label(ui, x + 19, 203, width - 39, pane.preview_path, self.small, MUTED)
-        outlined(ui, x + 16, 227, width - 32, height - 243, 11, SURFACE, LINE)
+        label(ui, x + 18, start + 67, width - 38, pane.preview_name, self.font, INK)
+        label(ui, x + 19, start + 89, width - 39, pane.preview_path, self.small, MUTED)
+        outlined(ui, x + 16, start + 113, width - 32, height - start - 129, 11, SURFACE, LINE)
         text: str = pane.preview_text
-        top: int = 235
+        top: int = start + 121
         if pane.preview_file != "":
             document: str = pane.preview_key()
             selected: str = pane.preview_member if pane.preview_member != "" else pane.preview_file
             format: int = video_format(selected)
             if format >= 0:
-                self.draw_video(ui, pane, format, x, width, height)
+                self.draw_video(ui, pane, format, x, width, height, top)
                 return
             ext: str = host.path_ext(selected).lower()
-            if pane.preview_member == "" and image_name(pane.preview_file):
+            if local_actions and pane.preview_member == "" and image_name(pane.preview_file):
                 if action(ui, "open-ext4-image", "Duyệt ảnh ext4", x + 23, top, min(173, width - 46), 30, self.small):
                     self.ext4.open(ui, host.path_join(self.root, pane.preview_file))
                 return
-            if pane.preview_member == "" and editable_name(pane.preview_file):
+            if local_actions and pane.preview_member == "" and editable_name(pane.preview_file):
                 if action(ui, "edit-text", EDIT_TEXT, x + 23, top, min(158, width - 46), 30, self.small, False, not self.files.running and not self.files.continuing):
                     self.text_editor.open(ui, self.root, pane.preview_file)
                 top += 38
@@ -2517,7 +2524,7 @@ class DesktopView:
                         ui.take_wheel_y()
                         self.set_page_zoom(pane, pane.preview_zoom + (1 if zoom_wheel > 0 else -1))
             edge: int = PAGE_EDGES[pane.preview_zoom] if paged else PREVIEW_EDGE
-            image: int = self.media.request_preview(self.root, document, pane.preview_file, pane.preview_member, pane.preview_page if paged else -1, edge)
+            image: int = self.media.request_preview(pane.root, document, pane.preview_file, pane.preview_member, pane.preview_page if paged else -1, edge)
             if image > 0:
                 if self.media.animation.frames > 0 and self.media.preview_image_key == self.media.wanted_preview:
                     caption: str = "Phát lại" if self.media.animation.finished else ("Tạm dừng" if self.media.animation.playing else "Phát")
@@ -2536,6 +2543,12 @@ class DesktopView:
                 if paged:
                     self.draw_page_image(ui, pane, image, x + 23, top, width - 46, viewport_h, page_format)
                 else:
+                    if self.media.animation.frames == 0:
+                        image_id: int = ui.make_id("static-preview")
+                        ui.interact(image_id, x + 23, top, width - 46, viewport_h, 0, "image")
+                        ui.inspect_label(image_id, "Ảnh xem trước")
+                        ui.inspect_int(image_id, "image_width", self.media.images.width(image))
+                        ui.inspect_int(image_id, "image_height", self.media.images.height(image))
                     self.paint_media(ui, image, x + 23, top, width - 46, viewport_h)
                 return
             text = self.media.preview_text if self.media.preview_key == self.media.wanted_preview else "Đang tải bản xem trước…"
@@ -2554,6 +2567,26 @@ class DesktopView:
             label(ui, x + 24, y, width - 49, lines[i], self.small, INK)
             y += 20
         ui.pop_clip()
+
+    def draw_ext4_preview(self, ui: Ui) -> None:
+        """Render a staged ext4 member in the same player and image renderer."""
+        if not ui.begin_modal(EXT4_MEDIA, 700):
+            return
+        pane: DesktopPane | None = self.ext4.media.pane
+        if pane is None:
+            ui.label_wrap(self.ext4.media.message[:390], 0)
+        else:
+            width: int = ui.available_width()
+            height: int = max(ui.px(300), min(ui.px(475), ui.screen_h - ui.px(100)))
+            ui.allocate(width, height)
+            x: int = ui.ax
+            y: int = ui.ay
+            ui.push_clip(x, y, width, height)
+            self.draw_preview(ui, pane, x, width, y + height, y, False)
+            ui.pop_clip()
+        if ui.button("Đóng xem trước ext4"):
+            ui.close_modal()
+        ui.end_modal()
 
     def draw(self, ui: Ui) -> None:
         """Render one desktop frame for either native back end."""
@@ -2613,7 +2646,7 @@ class DesktopView:
         if next_secondary != self.seen_secondary:
             self.seen_secondary = next_secondary
             self.remember_location(next_secondary)
-        if preview > 0:
+        if preview > 0 and not ui.modal_is_open(EXT4_MEDIA):
             shown: DesktopPane = second if dual and self.preview_second else pane
             self.draw_preview(ui, shown, width - preview, preview, height)
         if sidebar > 100:
@@ -2633,6 +2666,7 @@ class DesktopView:
             self.files.notice = "Đã lưu văn bản."
             self.file_dirty = True
         self.ext4.draw(ui)
+        self.draw_ext4_preview(ui)
         self.draw_settings(ui)
         self.draw_location_manager(ui, pane)
         self.draw_history(ui)
@@ -2642,3 +2676,5 @@ class DesktopView:
         self.files.draw(ui)
         self.draw_launcher(ui, pane)
         self.media.finish(self.root)
+        if not ui.modal_is_open(EXT4_MEDIA) and not self.ext4.job.running and not self.media.preview.running and not self.media.video.key.startswith("-1/"):
+            self.ext4.media.release()

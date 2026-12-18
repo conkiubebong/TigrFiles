@@ -1,0 +1,87 @@
+"""Stage a bounded image member for native media playback."""
+
+import browser_host as host
+from daomaiui.core.context import Ui
+from desktop_model import DesktopPane
+from ext4_image import Ext4Job, ImageRow, image_child
+from file_operations import clean_stage
+from preview_worker import native_preview_type
+from text_revision import editable_name
+from workspace_video import video_format
+
+EXT4_MEDIA = "Xem trước tệp ext4"
+EXT4_MEDIA_LIMIT = 268435456
+
+def image_previewable(row: ImageRow) -> bool:
+    """Allow formats the native preview already understands."""
+    return row.kind == "file" and (native_preview_type(row.name) != "" or video_format(row.name) >= 0 or editable_name(row.name))
+
+class Ext4Media:
+    """Own a private staged member until its workers and player are closed."""
+    stage: str
+    staged_name: str
+    member: str
+    expected: int
+    message: str
+    pane: DesktopPane | None
+
+    def __init__(self) -> None:
+        self.stage = ""
+        self.staged_name = ""
+        self.member = ""
+        self.expected = 0
+        self.message = ""
+        self.pane = None
+
+    def start(self, ui: Ui, job: Ext4Job, image: str, folder: str, row: ImageRow) -> bool:
+        """Export one verified member without using its name on the host."""
+        if job.running or self.stage != "":
+            return False
+        if row.size < 0 or row.size > EXT4_MEDIA_LIMIT:
+            job.notice = "Xem trước ext4 hỗ trợ tệp tối đa 256 MiB."
+            return False
+        try:
+            self.member = image_child(folder, row.name)
+            self.expected = row.size
+            self.stage = host.make_temp_dir("", "tigr-ext4-preview-")
+            suffix: str = host.path_ext(row.name).lower()
+            if native_preview_type(row.name) == "" and video_format(row.name) < 0:
+                suffix = ".txt"
+            self.staged_name = "member" + suffix
+            payload: str = host.path_join(self.stage, self.staged_name)
+            if not job.start(image, "export", ["--verify", self.member, payload], False):
+                self.release()
+                return False
+            self.message = "Đang chuẩn bị bản xem trước ext4…"
+            ui.open_modal(EXT4_MEDIA)
+            return True
+        except Exception as error:
+            self.release()
+            job.notice = str(error)
+            return False
+
+    def ready(self) -> None:
+        """Publish a complete verified export to the existing preview pane."""
+        try:
+            payload: str = host.path_join(self.stage, self.staged_name)
+            if not host.lstat(payload).is_file() or host.lstat(payload).size != self.expected:
+                raise ValueError("Tệp ext4 đã thay đổi. Hãy tải lại thư mục.")
+            selected: DesktopPane = DesktopPane(self.stage, "")
+            selected.tab_id = -1
+            selected.selection = self.stage
+            selected.preview_name = self.member.split("/")[-1]
+            selected.preview_path = self.member
+            selected.preview_file = self.staged_name
+            self.pane = selected
+            self.message = ""
+        except Exception as error:
+            self.message = str(error)
+
+    def release(self) -> None:
+        """Remove the preview copy once no worker or decoder is using it."""
+        if self.stage != "":
+            remaining: str = clean_stage(self.stage)
+            if remaining != "":
+                return
+        self.stage = ""
+        self.pane = None

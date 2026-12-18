@@ -3,6 +3,7 @@
 import browser_host as host
 from daomaiui.core.context import Ui
 from file_operations import same_path
+from ext4_media import Ext4Media, image_previewable
 from ext4_image import Ext4Job, ImageRow, host_regular, image_child, parse_image_listing
 from proc_command import ProcResult
 from tigr_json import JsonObject, parse_object
@@ -15,6 +16,7 @@ class Ext4Panel:
     """Show an offline image separately from the host's mounted workspaces."""
 
     job: Ext4Job
+    media: Ext4Media
     image: str
     image_draft: str
     folder: str
@@ -30,6 +32,7 @@ class Ext4Panel:
 
     def __init__(self) -> None:
         self.job = Ext4Job()
+        self.media = Ext4Media()
         self.image = ""
         self.image_draft = ""
         self.folder = "/"
@@ -77,9 +80,13 @@ class Ext4Panel:
         if not reply.success():
             report: JsonObject = parse_object(reply.err_text(), 16384, 6)
             self.job.notice = "ext4 · " + report.text("error", reply.error if reply.error != "" else reply.status_text())
+            if self.operation == "preview":
+                self.media.message = self.job.notice
             return
         self.job.notice = "Đã hoàn thành thao tác ext4."
-        if self.operation == "ls":
+        if self.operation == "preview":
+            self.media.ready()
+        elif self.operation == "ls":
             try:
                 self.rows = parse_image_listing(reply)
                 self.folder = self.pending_folder
@@ -164,6 +171,9 @@ class Ext4Panel:
         ui.begin_row()
         if picked == "dir" and ui.button("Vào thư mục ext4"):
             self.list_folder(image_child(self.folder, self.rows[self.selected].name))
+        if picked == "file" and image_previewable(self.rows[self.selected]) and ui.button("Xem trước tệp ext4"):
+            if self.media.start(ui, self.job, self.image, self.folder, self.rows[self.selected]):
+                self.operation = "preview"
         if picked == "file" and ui.button("Xuất tệp ext4"):
             self.run("export")
         ui.end_row()
