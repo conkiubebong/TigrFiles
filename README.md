@@ -28,18 +28,24 @@ Thanh trên cùng có tab với nút mở, đóng, kéo đổi thứ tự và da
 
 Chọn **Danh sách**, **Lưới** hoặc **Cột** ở đầu khung tệp. Danh sách vẫn bung thư mục ngay trong bảng. Chế độ Cột mở từng cấp sang bên phải và giữ đường đang xem khi chuyển tab. Lưới hiển thị biểu tượng theo loại tệp. **Trang chủ** mở thư mục gốc và các vị trí ghim. Có thể thu thanh vị trí thành dải hẹp, hoặc chọn nền sáng/tối trong menu tab. Bản Web dùng giao diện dự phòng chỉ đọc.
 
-`--smoke-layout OUTPUT_PREFIX` kiểm điều hướng ba cấp bằng cột Miller, giữ cột khi chuyển tab, đóng và khôi phục tab, Lưới, Trang chủ, thao tác tệp từ chế độ Cột và kéo đổi thứ tự tab. Chạy trên bản sao fixture vì kiểm thử tạo một bản sao tệp.
-## Sao chép, di chuyển, đổi tên và giải nén
+`--smoke-layout OUTPUT_PREFIX` kiểm điều hướng ba cấp bằng cột Miller, giữ cột khi chuyển tab, đóng và khôi phục tab, Lưới, Trang chủ, thao tác tệp từ chế độ Cột kéo đổi thứ tự tab, tìm kiếm theo tên Unicode và sao chép qua clipboard nội bộ. Chạy trên bản sao fixture vì kiểm thử tạo một bản sao tệp.
+## Tìm kiếm và clipboard nội bộ
 
-Chọn một hàng rồi mở **Thao tác** hoặc bấm chuột phải. Chọn **Sao chép đến…**, **Di chuyển đến…**, **Đổi tên…** hoặc **Giải nén ZIP…**. Với hai khung đang mở, thao tác sao chép hoặc di chuyển đề xuất thư mục ở khung còn lại.
+Từ **Trang chủ**, nhập một phần tên tệp hoặc thư mục. Kết quả hiển thị đường dẫn tương đối. Bấm để xem trước, bấm đúp để mở thư mục hoặc vị trí chứa tệp. Worker tìm trong thư mục gốc, tối đa 250 kết quả, 30.000 mục và 32 cấp dưới gốc.
 
-Chọn thư mục đích trong hộp thoại hoặc nhập đường dẫn tuyệt đối để chọn một ổ đĩa khác. Khi trùng tên, chọn **Giữ cả hai** để thêm `(2)`, `(3)` trước phần mở rộng, hoặc **Bỏ qua** để giữ nguyên cả hai vị trí. Giải nén tạo một thư mục cùng tên với ZIP. Các thao tác chạy trong một tiến trình riêng để cửa sổ vẫn phản hồi.
+Chọn một mục rồi dùng Ctrl+C để sao chép hoặc Ctrl+X để cắt. Chuyển đến thư mục đích và nhấn Ctrl+V. Clipboard này dùng trong Tigr Files. Khi tên bị trùng, hộp thoại cho phép giữ cả hai hoặc bỏ qua.
+
+## Sao chép, di chuyển, đổi tên và ZIP
+
+Chọn một hàng rồi mở **Thao tác** hoặc bấm chuột phải. Chọn **Sao chép đến…**, **Di chuyển đến…**, **Đổi tên…**, **Nén ZIP…** hoặc **Giải nén ZIP…**. Với hai khung đang mở, thao tác sao chép hoặc di chuyển đề xuất thư mục ở khung còn lại.
+
+Chọn thư mục đích trong hộp thoại hoặc nhập đường dẫn tuyệt đối để chọn một ổ đĩa khác. Khi trùng tên, chọn **Giữ cả hai** để thêm `(2)`, `(3)` trước phần mở rộng, hoặc **Bỏ qua** để giữ nguyên cả hai vị trí. Nén tạo một tệp ZIP từ tệp hoặc thư mục đang chọn. Giải nén tạo một thư mục cùng tên với ZIP. Các thao tác chạy trong một tiến trình riêng để cửa sổ vẫn phản hồi.
 
 ## Phạm vi hỗ trợ
 
 - Đọc văn bản UTF-8 và duyệt ZIP stored hoặc DEFLATE, kể cả tên tệp UTF-8. Nội dung ZIP được đọc tại chỗ.
 - Ảnh PNG trong cửa sổ native. Bản Web thêm JPEG, GIF và WebP. Xem trước ảnh tối đa 8 MiB. Native còn giới hạn 2 triệu điểm ảnh.
-- Mỗi lần chỉ đọc một cấp thư mục. Nhánh chưa bung chưa được đọc. Mỗi cấp giới hạn 5.000 hàng và báo khi bị cắt.
+- Khi duyệt danh sách, mỗi lần chỉ đọc một cấp thư mục. Nhánh chưa bung chưa được đọc. Mỗi cấp giới hạn 5.000 hàng và báo khi bị cắt.
 - Danh sách và nguồn thao tác nằm trong thư mục gốc. Đích ngoài thư mục gốc chỉ được dùng khi bạn nhập đường dẫn tuyệt đối. Không sao chép hoặc di chuyển cây thư mục chứa liên kết hay tệp đặc biệt qua hai ổ đĩa. Tệp ZIP bị giới hạn 10.000 mục và 512 MiB sau giải nén.
 - Gói Linux đã kiểm trên Debian 13 x64. Native trên Linux cần X11 hoặc XWayland. Thao tác ghi chỉ có ở bản native. 7z và RAR chưa được hỗ trợ. Ổ Linux phải hỗ trợ đổi tên không ghi đè. Một số ổ Windows gắn qua WSL không đáp ứng, do đó dùng bản Windows cho các ổ đó hoặc dùng thư mục trên hệ thống tệp Debian.
 
@@ -49,7 +55,7 @@ Chọn thư mục đích trong hộp thoại hoặc nhập đường dẫn tuy�
 
 ```powershell
 ./build.ps1
-Get-Content out/dist/SHA256SUMS-0.3.0
+Get-Content out/dist/SHA256SUMS-0.4.0
 ```
 
 Nếu checkout module nằm ở vị trí khác, truyền `-ModuleRoot` và `-HttpRepo`. Script tạo hai gói portable, kèm tài sản giao diện, font DejaVu và thông báo giấy phép. Mỗi gói ghi phiên bản compiler, commit, target và thời điểm build trong `build.json`.

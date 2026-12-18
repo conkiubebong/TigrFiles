@@ -11,6 +11,7 @@ from daomaiui.text.font_registry import dui_fonts_load_file
 from daomaiui.debug.snapshot import dui_debug_snapshot, dui_debug_accessibility_tree
 from native_inspector import poll_inspector
 from file_worker import execute_file_operation
+from search_worker import run_search
 from tigr_http.loopback import Loopback
 from hexcodec import bytes_to_hex
 from desktop_model import DesktopPane
@@ -23,6 +24,9 @@ def main() -> None:
     args: list[str] = sys.argv[1:] if host.IS_WINDOWS else sys.argv
     if len(args) > 0 and args[0] == "--file-op":
         execute_file_operation(args)
+        return
+    if len(args) == 3 and args[0] == "--search-worker":
+        run_search(host.real_path(args[1]), args[2])
         return
     if len(args) < 1 or args[0] in ["--help", "--version"]:
         print("Tigr Files " + BUILD_INFO)
@@ -124,6 +128,7 @@ def main() -> None:
             host.write_text(args[2] + ".ppm", dui_fb_to_ppm(pixels))
             print("DaoMaiUI native smoke passed")
             break
+    app.search.cancel()
     while app.files.running:
         app.files.poll(50)
     server.close()

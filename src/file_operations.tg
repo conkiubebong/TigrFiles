@@ -4,7 +4,8 @@ import browser_host as host
 from browser_core import resolve
 from browser_fs import mount_key, rename_unoccupied
 from tigrfs.types import FileInfo, FsError, KIND_CROSS_DEVICE, KIND_EXISTS, KIND_NOT_FOUND, KIND_NOT_EMPTY
-from zip_file import Extractor, ZipFile
+from zip_file import Extractor, ZipFile, ZipFileWriter
+from zip_writer import METHOD_DEFLATE
 from tigrfs.path import is_abs
 
 ZIP_ENTRIES = 10000
@@ -161,6 +162,58 @@ def unpack_zip(source: str, destination: str) -> None:
     finally:
         zip.close()
 
+class ZipCreate:
+    """Write one bounded file or directory tree as a portable ZIP archive."""
+
+    writer: ZipFileWriter
+    mount: int
+    total: int
+    count: int
+    names: dict[str, bool]
+
+    def __init__(self, writer: ZipFileWriter, mount: int) -> None:
+        self.writer = writer
+        self.mount = mount
+        self.total = 0
+        self.count = 0
+        self.names = {}
+
+    def write_item(self, source: str, name: str, member: str, depth: int) -> None:
+        """Stream a regular entry after validating its proposed archive path."""
+        if depth > MAX_DEPTH or mount_key(source) != self.mount:
+            raise ValueError("Cây nguồn quá sâu hoặc chứa điểm gắn ổ đĩa.")
+        if self.count >= ZIP_ENTRIES:
+            raise ValueError("ZIP vượt giới hạn 10.000 mục.")
+        if not valid_name(name) or member.lower() in self.names:
+            raise ValueError("ZIP có tên mục không hợp lệ hoặc trùng: " + member)
+        info: FileInfo = host.lstat(source)
+        self.names[member.lower()] = True
+        self.count += 1
+        if info.is_dir():
+            self.writer.add_dir(member, info.mtime_sec, info.mode)
+            for item in host.read_dir(source):
+                self.write_item(host.path_join(source, item.name), item.name, member + "/" + item.name, depth + 1)
+        elif info.is_file():
+            if info.size < 0 or info.size > ZIP_BYTES - self.total:
+                raise ValueError("Tổng dữ liệu vượt giới hạn 512 MiB.")
+            self.total += info.size
+            self.writer.add_path(member, source, METHOD_DEFLATE, info.mtime_sec, info.mode)
+            if not same_info(info, host.lstat(source)):
+                raise ValueError("Tệp đã thay đổi trong khi nén: " + member)
+        else:
+            raise ValueError("Thư mục chứa liên kết hoặc tệp đặc biệt.")
+
+def pack_zip(source: str, payload: str) -> None:
+    """Write and close a staged archive of one selected item."""
+    writer: ZipFileWriter = ZipFileWriter(payload, False, -1)
+    try:
+        walk: ZipCreate = ZipCreate(writer, mount_key(source))
+        name: str = host.path_base(source)
+        walk.write_item(source, name, name, 0)
+        writer.close("")
+    finally:
+        writer.abort()
+
 def same_info(before: FileInfo, after: FileInfo) -> bool:
     """Detect a changed source file before removing the original of a cross-volume move."""
     return before.kind == after.kind and before.inode == after.inode and before.size == after.size and before.mtime_sec == after.mtime_sec and before.mtime_nsec == after.mtime_nsec
@@ -209,18 +262,20 @@ def finish_cross(source: str, target: FileResult, original: list[str], before: F
             clean_stage(retire)
         return FileResult("partial", target.path, "Đã sao chép. Không thể dọn mục nguồn tại " + (retire if moved_to_stage else source))
 
-def staged(source: str, destination: str, name: str, info: FileInfo, keep_both: bool, extract: bool, cross_move: bool) -> FileResult:
+def staged(source: str, destination: str, name: str, info: FileInfo, keep_both: bool, verb: str, cross_move: bool) -> FileResult:
     """Prepare data in the destination volume and publish it only when complete."""
     original: list[str] = snapshot(source) if cross_move else []
     stage: str = host.make_temp_dir(destination, ".tigr-files-write-")
     payload: str = host.path_join(stage, "payload")
     result: FileResult = FileResult("error")
     try:
-        if extract:
+        if verb == "extract":
             unpack_zip(source, payload)
+        elif verb == "compress":
+            pack_zip(source, payload)
         else:
             copy_tree(source, payload, 0, mount_key(source))
-        result = publish(payload, destination, name, extract or info.is_dir(), keep_both)
+        result = publish(payload, destination, name, verb == "extract" or (verb != "compress" and info.is_dir()), keep_both)
         if result.state == "done" and cross_move:
             result = finish_cross(source, result, original, info)
     except Exception as error:
@@ -244,7 +299,7 @@ def destination_dir(root: str, location: str) -> str:
 
 def perform(root: str, verb: str, relative: str, to_folder: str, new_name: str, keep_both: bool) -> FileResult:
     """Apply one desktop operation within the chosen root without overwriting."""
-    if verb not in ["copy", "move", "rename", "extract"] or relative == "":
+    if verb not in ["copy", "move", "rename", "extract", "compress"] or relative == "":
         raise ValueError("Chọn một tệp hoặc thư mục.")
     source: str = resolve(root, relative)
     info: FileInfo = host.lstat(source)
@@ -256,6 +311,8 @@ def perform(root: str, verb: str, relative: str, to_folder: str, new_name: str, 
     name: str = host.path_base(source)
     if verb == "rename":
         name = new_name
+    elif verb == "compress":
+        name += ".zip"
     elif verb == "extract":
         if not info.is_file() or not name.lower().endswith(".zip"):
             raise ValueError("Chọn một tệp ZIP để giải nén.")
@@ -273,7 +330,7 @@ def perform(root: str, verb: str, relative: str, to_folder: str, new_name: str, 
             return result
         if verb == "rename":
             raise ValueError("Không thể đổi tên qua hai ổ đĩa.")
-        return staged(source, destination, name, info, keep_both, False, True)
+        return staged(source, destination, name, info, keep_both, verb, True)
     if not keep_both and held_name(target):
         return FileResult("conflict", target)
-    return staged(source, destination, name, info, keep_both, verb == "extract", False)
+    return staged(source, destination, name, info, keep_both, verb, False)

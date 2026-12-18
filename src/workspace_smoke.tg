@@ -58,7 +58,9 @@ class WorkspaceSmoke:
             "Cột", "0:Tài liệu", "1:Ghi chú", "2:thiết kế.md", "@preview",
             "+", "@second", "@previous", "@retained", "@next", "@close", "@reopen", "@returned", "Lưới", "@grid",
             "Danh sách", "Trang chủ", "@home", "Duyệt thư mục gốc", "@details",
-            "Cột", "0:README.md", "Thao tác ›", "Sao chép đến…", "Sao chép", "Giữ cả hai", "@copied", "@drag", "@reordered"
+            "Cột", "0:README.md", "Thao tác ›", "Sao chép đến…", "Sao chép", "Giữ cả hai", "@copied", "@drag", "@reordered",
+            "Trang chủ", "Tìm tệp trong thư mục gốc", "@query", "thiết kế.md", "@search-copy", "@clear-query",
+            "Duyệt thư mục gốc", "@paste", "@pasted"
         ]
         self.stage = 0
         self.pressed = False
@@ -146,6 +148,21 @@ class WorkspaceSmoke:
                 ready = self.drag_tab(frame, ui)
             elif action == "@reordered":
                 ready = app.tabs[1].tab_id == 0 and app.active == 0
+            elif action == "@query":
+                frame.text("thiết")
+                ready = True
+            elif action == "@search-copy" and pane.preview_name == "thiết kế.md":
+                self.shortcut(frame, ord("C"), DUI_MOD_CTRL)
+                ready = True
+            elif action == "@clear-query":
+                ready = app.clipboard_path.endswith("/thiết kế.md")
+                if ready:
+                    pane.home_query = ""
+            elif action == "@paste" and pane.mode == 0:
+                self.shortcut(frame, ord("V"), DUI_MOD_CTRL)
+                ready = True
+            elif action == "@pasted":
+                ready = not app.files.running and host.is_file(host.path_join(app.root, "thiết kế.md"))
             if ready:
                 self.stage += 1
             return
@@ -180,5 +197,5 @@ class WorkspaceSmoke:
             return False
         assert self.saved
         assert host.read_text(host.path_join(app.root, "README.md")) == host.read_text(host.path_join(app.root, "README (2).md"))
-        print("DaoMaiUI columns, grid, home, file action and tab reorder passed")
+        print("DaoMaiUI columns, grid, home, tab reorder, search and clipboard passed")
         return True

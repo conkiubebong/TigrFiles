@@ -21,6 +21,8 @@ def verb_label(verb: str) -> str:
         return "Di chuyển"
     if verb == "rename":
         return "Đổi tên"
+    if verb == "compress":
+        return "Nén ZIP"
     return "Giải nén ZIP"
 
 def primary(ui: Ui, text: str) -> bool:

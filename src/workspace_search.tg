@@ -1,0 +1,87 @@
+"""Debounced worker scheduling for a tab-local workspace search."""
+
+import browser_host as host
+from browser_core import BrowserEntry
+from browser_process import ProcChild, proc_spawn
+from desktop_model import DesktopRow
+from proc_command import ProcCommand, ProcResult
+from search_worker import search_path
+
+class WorkspaceSearch:
+    """A single worker whose results are published to its requesting tab only."""
+
+    child: ProcChild
+    running: bool
+    tab_id: int
+    query: str
+    rows: list[DesktopRow]
+    status: str
+    scheduled: int
+    scroll: int
+    starting: bool
+
+    def __init__(self) -> None:
+        self.child = ProcChild()
+        self.running = False
+        self.tab_id = -1
+        self.query = ""
+        self.rows = []
+        self.status = ""
+        self.scheduled = 0
+        self.scroll = 0
+        self.starting = False
+
+    def cancel(self) -> None:
+        """Stop a superseded read-only search worker."""
+        if self.running:
+            self.child.kill()
+            self.child.wait()
+        self.running = False
+        self.starting = False
+
+    def tick(self, root: str, tab_id: int, query: str) -> None:
+        """Debounce input and advance the active query without waiting on disk."""
+        if self.tab_id != tab_id or self.query != query:
+            self.cancel()
+            self.query = query
+            self.tab_id = tab_id
+            self.rows = []
+            self.scroll = 0
+            self.status = ""
+            self.scheduled = host.monotonic_millis() + 180
+            self.starting = query.strip() != ""
+        if self.starting and host.monotonic_millis() >= self.scheduled:
+            self.starting = False
+            try:
+                command: ProcCommand = ProcCommand(host.module_path())
+                command.args = ["--search-worker", root, query]
+                command.max_output = 2300000
+                self.child = proc_spawn(command)
+                self.running = True
+                self.status = "Đang tìm trong thư mục gốc…"
+            except Exception:
+                self.status = "Không thể bắt đầu tìm kiếm."
+        if self.running and not self.child.pump(0):
+            self.running = False
+            result: ProcResult = self.child.result()
+            if not result.started or result.code != 0 or result.stdout_truncated:
+                self.status = "Không đọc được kết quả tìm kiếm."
+                return
+            text: str = result.out_text().replace("\r\n", "\n")
+            lines: list[str] = text.split("\n")
+            if len(lines) < 2 or lines[0] not in ["complete", "limited"]:
+                self.status = "Không đọc được kết quả tìm kiếm."
+                return
+            for i in range(2, len(lines)):
+                cells: list[str] = lines[i].split("|")
+                if len(cells) != 3:
+                    continue
+                relative: str = search_path(cells[2])
+                name: str = relative.split("/")[-1]
+                entry: BrowserEntry = BrowserEntry(name, cells[0], int(cells[1]), 0)
+                self.rows.append(DesktopRow(entry, relative, "", 0))
+            self.status = str(len(self.rows)) + " kết quả"
+            if lines[0] == "limited":
+                self.status += " · Đã đạt giới hạn lượt tìm"
+            if lines[1] != "0":
+                self.status += " · " + lines[1] + " thư mục không đọc được"

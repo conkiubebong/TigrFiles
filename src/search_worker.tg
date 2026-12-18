@@ -1,0 +1,78 @@
+"""Bounded recursive filename search for the desktop worker."""
+
+import browser_host as host
+from browser_core import resolve
+from hexcodec import bytes_to_hex, hex_to_bytes
+from tigr_http._bytes import utf8, decode_all
+
+SEARCH_RESULTS = 250
+SEARCH_VISITS = 30000
+SEARCH_DEPTH = 32
+
+def search_path(encoded: str) -> str:
+    """Read a worker path from its newline-safe representation."""
+    data: list[int] = hex_to_bytes(encoded)
+    return decode_all(data)
+
+def run_search(root: str, query: str) -> None:
+    """Scan portable names beneath the root without following links."""
+    needle: str = query.strip().lower()
+    stack: list[str] = [""]
+    depths: list[int] = [0]
+    hits: list[str] = []
+    visited: int = 0
+    unavailable: int = 0
+    capped: bool = False
+    depth_limited: bool = False
+    if needle == "":
+        print("complete")
+        print(0)
+        return
+    while len(stack) > 0 and not capped:
+        path: str = stack.pop()
+        depth: int = depths.pop()
+        try:
+            absolute: str = resolve(root, path)
+            entries = host.read_dir(absolute)
+            folders: list[str] = []
+            for item in entries:
+                visited += 1
+                if visited > SEARCH_VISITS:
+                    capped = True
+                    break
+                kind: str = ""
+                if item.kind == host.FILE_DIR:
+                    kind = "folder"
+                elif item.kind == host.FILE_REGULAR:
+                    kind = "zip" if item.name.lower().endswith(".zip") else "file"
+                if kind == "" or ":" in item.name or "\\" in item.name:
+                    continue
+                child: str = item.name if path == "" else path + "/" + item.name
+                if kind == "folder":
+                    if depth < SEARCH_DEPTH:
+                        folders.append(child)
+                    else:
+                        depth_limited = True
+                if needle not in item.name.lower():
+                    continue
+                size: int = 0
+                if kind != "folder":
+                    try:
+                        size = host.lstat(host.path_join(absolute, item.name)).size
+                    except Exception:
+                        continue
+                raw: list[int] = utf8(child)
+                if len(raw) <= 4096:
+                    hits.append(kind + "|" + str(size) + "|" + bytes_to_hex(raw))
+                if len(hits) >= SEARCH_RESULTS:
+                    capped = True
+                    break
+            for i in range(len(folders) - 1, -1, -1):
+                stack.append(folders[i])
+                depths.append(depth + 1)
+        except Exception:
+            unavailable += 1
+    print("limited" if capped or depth_limited else "complete")
+    print(unavailable)
+    for hit in hits:
+        print(hit)

@@ -63,6 +63,7 @@ class DesktopPane:
     columns: DvwColumns
     column_cache: dict[str, ColumnRows]
     column_filter: str
+    home_query: str
     back_stack: list[str]
     forward_stack: list[str]
     rows: list[DesktopRow]
@@ -84,6 +85,7 @@ class DesktopPane:
         self.columns = DvwColumns()
         self.column_cache = {}
         self.column_filter = ""
+        self.home_query = ""
         self.location = location
         self.back_stack = []
         self.forward_stack = []

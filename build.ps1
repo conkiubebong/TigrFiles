@@ -13,7 +13,7 @@ try {
     $toolchain = (daomai --version | Select-Object -First 1).Trim()
     if ($toolchain -ne $requested.toolchain) { throw "Cần $($requested.toolchain). Đang dùng $toolchain" }
 
-    $version = "0.3.0"
+    $version = "0.4.0"
     $output = (New-Item -ItemType Directory -Path out/dist -Force).FullName
     $stageRoot = (New-Item -ItemType Directory -Path "out/stage/$version" -Force).FullName
     $cache = (New-Item -ItemType Directory -Path out/sources -Force).FullName
@@ -52,7 +52,7 @@ try {
             $destination = (New-Item -ItemType Directory -Path (Join-Path $stage $folder) -Force).FullName
             Copy-Item -Path "$folder/*" -Destination $destination -Force
         }
-        Copy-Item -LiteralPath README.md, DESIGN.md, dependencies.json, LICENSE -Destination $stage -Force
+        Copy-Item -LiteralPath README.md, DESIGN.md, PARITY.md, dependencies.json, LICENSE -Destination $stage -Force
         $notices = (New-Item -ItemType Directory -Path (Join-Path $stage "licenses") -Force).FullName
         foreach ($name in $sources.Keys) {
             $dependencyNotices = (New-Item -ItemType Directory -Path (Join-Path $notices $name) -Force).FullName
