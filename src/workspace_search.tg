@@ -1,87 +1,178 @@
-"""Debounced worker scheduling for a tab-local workspace search."""
+"""Reuse short-lived filename index snapshots across workspace queries."""
 
 import browser_host as host
-from browser_core import BrowserEntry
+from browser_core import BrowserEntry, decode_path
 from browser_process import ProcChild, proc_spawn
 from desktop_model import DesktopRow
 from proc_command import ProcCommand, ProcResult
-from search_worker import search_path
+
+REFRESH_MS = 30000
 
 class WorkspaceSearch:
-    """A single worker whose results are published to its requesting tab only."""
+    """Build in the background and publish only results for the current request."""
 
+    builder: ProcChild
     child: ProcChild
+    directory: str
+    indexing: bool
     running: bool
+    cancelled: bool
+    starting: bool
+    refresh_at: int
+    revision: int
+    build_revision: int
+    slot: int
+    ready: bool
     tab_id: int
     query: str
     rows: list[DesktopRow]
     status: str
+    build_error: bool
     scheduled: int
     scroll: int
-    starting: bool
 
     def __init__(self) -> None:
+        self.builder = ProcChild()
         self.child = ProcChild()
+        self.directory = ""
+        self.indexing = False
         self.running = False
+        self.cancelled = False
+        self.starting = False
+        self.refresh_at = 0
+        self.revision = 0
+        self.build_revision = 0
+        self.slot = 0
+        self.ready = False
         self.tab_id = -1
         self.query = ""
         self.rows = []
         self.status = ""
+        self.build_error = False
         self.scheduled = 0
         self.scroll = 0
-        self.starting = False
 
-    def cancel(self) -> None:
-        """Stop a superseded read-only search worker."""
-        if self.running:
+    def abandon_query(self) -> None:
+        """Cancel outdated results without waiting for the child in a frame."""
+        if self.running and not self.cancelled:
             self.child.kill()
-            self.child.wait()
-        self.running = False
-        self.starting = False
+            self.cancelled = True
+
+    def invalidate(self) -> None:
+        """Require a fresh snapshot after an explicit refresh or filesystem change."""
+        self.refresh_at = 0
+        self.revision += 1
+        self.ready = False
+        self.build_error = False
+        self.rows = []
+        self.abandon_query()
+        self.starting = self.query.strip() != ""
+
+    def poll(self) -> None:
+        """Publish finished builds and queries, even while another view is open."""
+        if self.indexing and not self.builder.pump(0):
+            self.indexing = False
+            if self.revision == self.build_revision:
+                self.refresh_at = host.monotonic_millis() + REFRESH_MS
+                reply: ProcResult = self.builder.result()
+                if reply.success() and reply.out_text().strip() == "ready":
+                    self.slot = 1 - self.slot
+                    self.ready = True
+                    self.abandon_query()
+                    self.starting = self.query.strip() != ""
+                else:
+                    self.build_error = True
+            else:
+                self.refresh_at = 0
+        if self.running and not self.child.pump(0):
+            self.running = False
+            if not self.cancelled:
+                self.accept(self.child.result())
+
+    def accept(self, result: ProcResult) -> None:
+        """Decode bounded results from the active query process."""
+        self.status = "Không đọc được kết quả tìm kiếm."
+        if not result.success() or result.stdout_truncated:
+            return
+        text: str = result.out_text().replace("\r\n", "\n")
+        lines: list[str] = text.split("\n")
+        if len(lines) < 2 or lines[0] not in ["complete", "limited"]:
+            return
+        fresh: list[DesktopRow] = []
+        for i in range(2, len(lines)):
+            cells: list[str] = lines[i].split("|")
+            if len(cells) != 4:
+                continue
+            relative: str = decode_path(cells[3])
+            name: str = relative.split("/")[-1]
+            entry: BrowserEntry = BrowserEntry(name, cells[0], int(cells[1]), int(cells[2]))
+            fresh.append(DesktopRow(entry, relative, "", 0))
+        self.rows = fresh
+        self.status = str(len(self.rows)) + " kết quả"
+        if lines[0] == "limited":
+            self.status += " · Đã đạt giới hạn tìm kiếm"
+        if lines[1] != "0":
+            self.status += " · " + lines[1] + " thư mục không đọc được"
 
     def tick(self, root: str, tab_id: int, query: str) -> None:
-        """Debounce input and advance the active query without waiting on disk."""
+        """Schedule index work independently of a debounced name query."""
+        now: int = host.monotonic_millis()
         if self.tab_id != tab_id or self.query != query:
-            self.cancel()
+            self.abandon_query()
             self.query = query
             self.tab_id = tab_id
             self.rows = []
             self.scroll = 0
             self.status = ""
-            self.scheduled = host.monotonic_millis() + 180
+            self.scheduled = now + 180
             self.starting = query.strip() != ""
-        if self.starting and host.monotonic_millis() >= self.scheduled:
+        if not self.indexing and now >= self.refresh_at:
+            self.refresh_at = now + REFRESH_MS
+            self.build_error = False
+            try:
+                if self.directory == "":
+                    self.directory = host.real_path(host.make_temp_dir("", ".tigr-files-index-"))
+                build: ProcCommand = ProcCommand(host.module_path())
+                build.args = ["--search-index-build", root, self.directory, str(1 - self.slot)]
+                build.max_output = 4096
+                build.timeout_ms = 120000
+                self.builder = proc_spawn(build)
+                self.indexing = True
+                self.build_revision = self.revision
+            except Exception:
+                self.build_error = True
+        if self.starting and self.ready and not self.running and now >= self.scheduled:
             self.starting = False
+            self.cancelled = False
             try:
                 command: ProcCommand = ProcCommand(host.module_path())
-                command.args = ["--search-worker", root, query]
+                command.args = ["--search-index-query", root, self.directory, str(self.slot), query]
                 command.max_output = 2300000
+                command.timeout_ms = 15000
                 self.child = proc_spawn(command)
                 self.running = True
-                self.status = "Đang tìm trong thư mục gốc…"
+                self.status = "Đang tìm trong chỉ mục…"
             except Exception:
                 self.status = "Không thể bắt đầu tìm kiếm."
-        if self.running and not self.child.pump(0):
-            self.running = False
-            result: ProcResult = self.child.result()
-            if not result.started or result.code != 0 or result.stdout_truncated:
-                self.status = "Không đọc được kết quả tìm kiếm."
-                return
-            text: str = result.out_text().replace("\r\n", "\n")
-            lines: list[str] = text.split("\n")
-            if len(lines) < 2 or lines[0] not in ["complete", "limited"]:
-                self.status = "Không đọc được kết quả tìm kiếm."
-                return
-            for i in range(2, len(lines)):
-                cells: list[str] = lines[i].split("|")
-                if len(cells) != 3:
-                    continue
-                relative: str = search_path(cells[2])
-                name: str = relative.split("/")[-1]
-                entry: BrowserEntry = BrowserEntry(name, cells[0], int(cells[1]), 0)
-                self.rows.append(DesktopRow(entry, relative, "", 0))
-            self.status = str(len(self.rows)) + " kết quả"
-            if lines[0] == "limited":
-                self.status += " · Đã đạt giới hạn lượt tìm"
-            if lines[1] != "0":
-                self.status += " · " + lines[1] + " thư mục không đọc được"
+
+    def leave(self) -> None:
+        """Keep the index warm when leaving Home and abandon only its query."""
+        if self.tab_id != -1:
+            self.abandon_query()
+            self.starting = False
+            self.tab_id = -1
+            self.query = ""
+
+    def close(self) -> None:
+        """Reap workers before removing the private snapshot directory."""
+        self.abandon_query()
+        if self.running:
+            self.child.wait()
+        if self.indexing:
+            self.builder.kill()
+            self.builder.wait()
+        if self.directory != "":
+            try:
+                host.remove_all(self.directory)
+            except Exception:
+                pass

@@ -11,7 +11,7 @@ from daomaiui.text.font_registry import dui_fonts_load_file
 from daomaiui.debug.snapshot import dui_debug_snapshot, dui_debug_accessibility_tree
 from native_inspector import poll_inspector
 from file_worker import execute_file_operation
-from search_worker import run_search
+from search_worker import build_search_index, query_search_index
 from preview_worker import run_preview
 from tigr_http.loopback import Loopback
 from hexcodec import bytes_to_hex
@@ -31,8 +31,11 @@ def main() -> None:
     if len(args) > 0 and args[0] in ["--file-op", "--file-op-framed"]:
         execute_file_operation(args)
         return
-    if len(args) == 3 and args[0] == "--search-worker":
-        run_search(host.real_path(args[1]), args[2])
+    if len(args) == 4 and args[0] == "--search-index-build":
+        build_search_index(host.real_path(args[1]), host.real_path(args[2]), args[3])
+        return
+    if len(args) == 5 and args[0] == "--search-index-query":
+        query_search_index(host.real_path(args[1]), host.real_path(args[2]), args[3], args[4])
         return
     if len(args) == 5 and args[0] == "--preview-worker":
         run_preview(args[1], args[2], args[3], args[4] == "thumb")
@@ -168,7 +171,7 @@ def main() -> None:
             host.write_text(args[2] + ".ppm", dui_fb_to_ppm(pixels))
             print("DaoMaiUI native smoke passed")
             break
-    app.search.cancel()
+    app.search.close()
     app.media.preview.stop()
     app.media.thumb.stop()
     app.files.stopping = True

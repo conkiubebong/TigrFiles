@@ -52,6 +52,7 @@ class WorkspaceSmoke:
     anchor_x: int
     anchor_y: int
     stable: int
+    index_slot: int
 
     def __init__(self, prefix: str) -> None:
         self.prefix = prefix
@@ -60,7 +61,7 @@ class WorkspaceSmoke:
             "+", "@second", "@previous", "@retained", "@next", "@close", "@reopen", "@returned", "Lưới", "@grid",
             "Danh sách", "Trang chủ", "@home", "Duyệt thư mục gốc", "@details",
             "Cột", "0:README.md", "Thao tác ›", "Sao chép đến…", "Sao chép", "Giữ cả hai", "@copied", "@drag", "@reordered",
-            "Trang chủ", "Tìm tệp trong thư mục gốc", "@query", "thiết kế.md", "@search-copy", "@clear-query",
+            "Trang chủ", "Tìm tệp trong thư mục gốc", "@query", "@indexed-first", "@switch-query", "@indexed-second", "@restore-query", "Cập nhật chỉ mục", "@updated-index", "@auto-refresh", "@auto-updated", "thiết kế.md", "@search-copy", "@clear-query",
             "Duyệt thư mục gốc", "@paste", "@pasted", "Bung Tài liệu", "@expanded",
             "Sắp xếp ▾", "Dung lượng", "@sorted", "Sắp xếp ▾", "Theo ngày sửa", "@date-groups",
             "Hôm nay ▾", "Theo loại", "@type-groups"
@@ -71,6 +72,7 @@ class WorkspaceSmoke:
         self.saved = False
         self.today_saved = False
         self.drag_step = 0
+        self.index_slot = 0
         self.drag_x = 0
         self.drag_y = 0
         self.anchor_x = -1
@@ -155,6 +157,29 @@ class WorkspaceSmoke:
             elif action == "@query":
                 frame.text("thiết")
                 ready = True
+            elif action == "@indexed-first":
+                ready = len(app.search.rows) == 1 and app.search.rows[0].entry.name == "thiết kế.md"
+                if ready:
+                    self.index_slot = app.search.slot
+            elif action == "@switch-query":
+                pane.home_query = "ĐỌC"
+                ready = True
+            elif action == "@indexed-second":
+                ready = len(app.search.rows) == 1 and app.search.rows[0].entry.name == "đọc tôi.txt"
+                if ready:
+                    assert app.search.slot == self.index_slot
+            elif action == "@restore-query":
+                host.write_text(host.path_join(app.root, "Tài liệu/Ghi chú/thiết bị.txt"), "Mục mới")
+                pane.home_query = "thiết"
+                ready = True
+            elif action == "@updated-index":
+                ready = len(app.search.rows) == 2 and app.search.slot != self.index_slot
+            elif action == "@auto-refresh":
+                host.write_text(host.path_join(app.root, "Tài liệu/Ghi chú/thiết bị 2.txt"), "Mục mới thứ hai")
+                app.search.refresh_at = 0
+                ready = True
+            elif action == "@auto-updated":
+                ready = len(app.search.rows) == 3 and app.search.slot == self.index_slot
             elif action == "@search-copy" and pane.preview_name == "thiết kế.md":
                 self.shortcut(frame, ord("C"), DUI_MOD_CTRL)
                 ready = True
@@ -219,7 +244,7 @@ class WorkspaceSmoke:
     def verify(self, app: DesktopView, ui: Ui, pixels: UiFramebuffer) -> bool:
         """Save a frame showing Miller columns and assert the replay completed."""
         self.count += 1
-        if self.count > 430:
+        if self.count > 600:
             host.write_text(self.prefix + ".failed.json", dui_debug_snapshot(ui))
             print("Workspace replay stopped at " + str(self.stage))
             assert False
@@ -231,9 +256,11 @@ class WorkspaceSmoke:
         if not self.today_saved and self.stage > 0 and self.steps[self.stage - 1] == "@date-groups":
             host.write_text(self.prefix + ".today.ppm", dui_fb_to_ppm(pixels))
             self.today_saved = True
+        if self.stage > 0 and self.steps[self.stage - 1] == "@auto-updated":
+            host.write_text(self.prefix + ".search.ppm", dui_fb_to_ppm(pixels))
         if self.stage < len(self.steps):
             return False
         assert self.saved
         assert host.read_text(host.path_join(app.root, "README.md")) == host.read_text(host.path_join(app.root, "README (2).md"))
-        print("DaoMaiUI columns, grid, home, tab reorder, search, clipboard, sorting and grouping passed")
+        print("DaoMaiUI columns, grid, home, tab reorder, indexed search, clipboard, sorting and grouping passed")
         return True

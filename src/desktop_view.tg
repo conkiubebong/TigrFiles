@@ -534,6 +534,8 @@ class DesktopView:
             pane.enter(parent_path(pane.location))
         if action(ui, "reload", "↻", 120, 70, 33, 33, self.font):
             self.media.clear()
+            if pane.mode == 3:
+                self.search.invalidate()
             pane.refresh()
         path_end: int = width - 359 if width >= 810 else width - 208 if width >= 620 else width - 12
         if self.address_edit:
@@ -687,7 +689,7 @@ class DesktopView:
             return
         self.file_dirty = False
         self.media.clear()
-        self.search.tab_id = -1
+        self.search.invalidate()
         for pane in self.tabs:
             pane.refresh()
         for id in self.splits:
@@ -1179,7 +1181,7 @@ class DesktopView:
     def draw_home(self, ui: Ui, pane: DesktopPane, x: int, width: int, height: int, secondary: bool) -> int:
         """Present workspace search, the root and saved positions."""
         outlined(ui, x + 14, 194, max(1, width - 28), 74, 11, FIELD, LINE)
-        label(ui, x + 26, 204, width - 52, "Tìm tệp trong thư mục gốc", self.small, MUTED)
+        label(ui, x + 26, 204, width - 175, "Tìm tệp trong thư mục gốc", self.small, MUTED)
         opts: DinLineOpts = DinLineOpts()
         opts.width_pt = max(35, (width - 55) * 1000 // max(1, ui.scale_permille))
         opts.placeholder = "Nhập tên tệp hoặc thư mục"
@@ -1193,6 +1195,9 @@ class DesktopView:
         ui.inspect_label(ui.last.id, "Tìm tệp trong thư mục gốc")
         ui.end_at()
         if not secondary:
+            if action(ui, "search-refresh", "Cập nhật chỉ mục", x + width - 153, 199, 126, 25, self.small):
+                pane.clear_selection()
+                self.search.invalidate()
             self.search.tick(self.root, pane.tab_id, pane.home_query)
         if pane.home_query.strip() != "" and not secondary:
             return self.draw_search_results(ui, pane, x, width, height)
@@ -1232,7 +1237,11 @@ class DesktopView:
         """Draw bounded search results with selection, preview and file actions."""
         count: int = len(self.search.rows)
         message: str = self.search.status
-        if self.search.starting:
+        if not self.search.ready and self.search.indexing:
+            message = "Đang lập chỉ mục tên tệp…"
+        elif not self.search.ready and self.search.build_error:
+            message = "Không thể lập chỉ mục. Hãy thử cập nhật lại."
+        elif self.search.starting and count == 0:
             message = "Đang chuẩn bị tìm kiếm…"
         label(ui, x + 24, 285, width - 44, message, self.small, MUTED)
         top: int = 307
@@ -1257,7 +1266,7 @@ class DesktopView:
                 self.paint_media(ui, thumb, x + 22, y + 6, 27, 30)
             else:
                 file_icon(ui, x + 23, y + 11, item.entry.kind)
-            label(ui, x + 52, y + 5, width - 72, item.entry.name, self.font, INK)
+            self.draw_search_name(ui, x + 52, y + 5, width - 72, item.entry.name)
             label(ui, x + 52, y + 23, width - 72, item.path, self.small, MUTED)
             if ui.last.double_clicked and not ui.mod_ctrl() and not ui.mod_shift():
                 pane.enter(item.path if item.entry.kind == "folder" else parent_path(item.path))
@@ -1272,6 +1281,19 @@ class DesktopView:
             y += row_h
         ui.pop_clip()
         return count
+
+    def draw_search_name(self, ui: Ui, x: int, y: int, width: int, name: str) -> None:
+        """Highlight the visible match in the ellipsized filename."""
+        visible: str = dui_text_ellipsis(name, self.font, width)
+        folded: str = visible.lower()
+        needle: str = self.search.query.strip().lower()
+        match: int = folded.find(needle)
+        if match >= 0 and needle != "" and len(folded) == len(visible):
+            before: int = dui_text_width(visible[0:match], self.font)
+            after: int = dui_text_width(visible[0:match + len(needle)], self.font)
+            rect(ui, x + before, y, min(width - before, after - before), 18, 3, ACTIVE)
+            rect(ui, x + before, y + 17, min(width - before, after - before), 1, 0, ACCENT)
+        label(ui, x, y, width, visible, self.font, INK)
 
     def paint_media(self, ui: Ui, image: int, x: int, y: int, width: int, height: int) -> None:
         """Fit registered pixels into the available rectangle."""
@@ -1327,6 +1349,7 @@ class DesktopView:
     def draw(self, ui: Ui) -> None:
         """Render one desktop frame for either native back end."""
         self.media.begin()
+        self.search.poll()
         width: int = ui.screen_w
         height: int = ui.screen_h
         ui.style.col_window = NIGHT if self.night else SURFACE
@@ -1343,9 +1366,8 @@ class DesktopView:
         self.draw_tabs(ui, width)
         pane: DesktopPane = self.tabs[self.active]
         self.draw_toolbar(ui, pane, width)
-        if pane.mode != 3 and (self.search.running or self.search.starting):
-            self.search.cancel()
-            self.search.tab_id = -1
+        if pane.mode != 3:
+            self.search.leave()
         sidebar: int = min(self.side_width, width * 27 // 100) if self.sidebar_open and width >= 620 else 45 if width >= 450 else 0
         preview: int = min(self.preview_width, width * 35 // 100) if self.show_preview and width >= 720 else 0
         if sidebar > 0:

@@ -1,78 +1,129 @@
-"""Bounded recursive filename search for the desktop worker."""
+"""Build and query a bounded filename index outside the native frame loop."""
 
 import browser_host as host
-from browser_core import resolve
-from hexcodec import bytes_to_hex, hex_to_bytes
-from tigr_http._bytes import utf8, decode_all
+from browser_core import decode_path, resolve
+from hexcodec import bytes_to_hex
+from tigr_http._bytes import decode_all, utf8
 
 SEARCH_RESULTS = 250
 SEARCH_VISITS = 30000
 SEARCH_DEPTH = 32
+SEARCH_BYTES = 8388608
 
-def search_path(encoded: str) -> str:
-    """Read a worker path from its newline-safe representation."""
-    data: list[int] = hex_to_bytes(encoded)
-    return decode_all(data)
+def index_location(directory: str, slot: str) -> str:
+    """Select a fixed snapshot filename inside the private index directory."""
+    return host.path_join(directory, "names-" + ("1" if slot == "1" else "0") + ".idx")
 
-def run_search(root: str, query: str) -> None:
-    """Scan portable names beneath the root without following links."""
-    needle: str = query.strip().lower()
+def build_search_index(root: str, directory: str, slot: str) -> None:
+    """Publish a snapshot of portable physical paths and case-folded filenames."""
     stack: list[str] = [""]
     depths: list[int] = [0]
-    hits: list[str] = []
+    records: list[str] = []
     visited: int = 0
     unavailable: int = 0
+    used: int = 0
     capped: bool = False
-    depth_limited: bool = False
-    if needle == "":
-        print("complete")
-        print(0)
-        return
+    limited: bool = False
     while len(stack) > 0 and not capped:
         path: str = stack.pop()
         depth: int = depths.pop()
         try:
             absolute: str = resolve(root, path)
-            entries = host.read_dir(absolute)
+            if absolute == directory:
+                continue
             folders: list[str] = []
-            for item in entries:
+            for item in host.read_dir(absolute):
                 visited += 1
                 if visited > SEARCH_VISITS:
                     capped = True
                     break
-                kind: str = ""
-                if item.kind == host.FILE_DIR:
-                    kind = "folder"
-                elif item.kind == host.FILE_REGULAR:
-                    kind = "zip" if item.name.lower().endswith(".zip") else "file"
-                if kind == "" or ":" in item.name or "\\" in item.name:
+                if item.kind not in [host.FILE_DIR, host.FILE_REGULAR] or ":" in item.name or chr(92) in item.name:
                     continue
                 child: str = item.name if path == "" else path + "/" + item.name
-                if kind == "folder":
+                if host.path_join(absolute, item.name) == directory:
+                    continue
+                raw: list[int] = utf8(child)
+                if len(raw) > 4096:
+                    limited = True
+                    continue
+                row: str = bytes_to_hex(utf8(item.name.lower())) + "|" + bytes_to_hex(raw)
+                used += len(row) + 1
+                if used > SEARCH_BYTES - 128:
+                    capped = True
+                    break
+                records.append(row)
+                if item.kind == host.FILE_DIR:
                     if depth < SEARCH_DEPTH:
                         folders.append(child)
                     else:
-                        depth_limited = True
-                if needle not in item.name.lower():
-                    continue
-                size: int = 0
-                if kind != "folder":
-                    try:
-                        size = host.lstat(host.path_join(absolute, item.name)).size
-                    except Exception:
-                        continue
-                raw: list[int] = utf8(child)
-                if len(raw) <= 4096:
-                    hits.append(kind + "|" + str(size) + "|" + bytes_to_hex(raw))
-                if len(hits) >= SEARCH_RESULTS:
-                    capped = True
-                    break
+                        limited = True
             for i in range(len(folders) - 1, -1, -1):
                 stack.append(folders[i])
                 depths.append(depth + 1)
         except Exception:
             unavailable += 1
-    print("limited" if capped or depth_limited else "complete")
-    print(unavailable)
+    header: str = "TIGR-NAMES-1|" + ("limited" if capped or limited else "complete") + "|" + str(unavailable) + "\n"
+    data: list[int] = utf8(header + "\n".join(records))
+    host.write_atomic(index_location(directory, slot), data, 384)
+    print("ready")
+
+def contains_name(name: str, needle: str) -> bool:
+    """Find a whole-byte substring inside a hex-encoded filename."""
+    remaining: str = name
+    while True:
+        match: int = remaining.find(needle)
+        if match < 0:
+            return False
+        if match % 2 == 0:
+            return True
+        remaining = remaining[match + 1:]
+    return False
+
+def query_search_index(root: str, directory: str, slot: str, query: str) -> None:
+    """Search recorded names, preferring exact and prefix matches, and stat live hits."""
+    needle: str = bytes_to_hex(utf8(query.strip().lower()))
+    if needle == "":
+        print("complete")
+        print(0)
+        return
+    data: list[int] = host.read_range(index_location(directory, slot), 0, SEARCH_BYTES + 1)
+    if len(data) > SEARCH_BYTES:
+        raise ValueError("Index exceeds its bound")
+    lines: list[str] = decode_all(data).split("\n")
+    header: list[str] = lines[0].split("|")
+    if len(header) != 3 or header[0] != "TIGR-NAMES-1":
+        raise ValueError("Invalid filename index")
+    hits: list[str] = []
+    limited: bool = header[1] == "limited"
+    for rank in range(3):
+        for i in range(1, len(lines)):
+            row: str = lines[i]
+            if needle not in row:
+                continue
+            separator: int = row.find("|")
+            if separator <= 0:
+                continue
+            name: str = row[0:separator]
+            matches: bool = name == needle if rank == 0 else name != needle and name.startswith(needle) if rank == 1 else not name.startswith(needle) and contains_name(name, needle)
+            if not matches:
+                continue
+            encoded: str = row[separator + 1:]
+            try:
+                path: str = decode_path(encoded)
+                info = host.lstat(resolve(root, path))
+                if not info.is_dir() and not info.is_file():
+                    continue
+                if len(hits) == SEARCH_RESULTS:
+                    limited = True
+                    break
+                kind: str = "folder" if info.is_dir() else "zip" if path.lower().endswith(".zip") else "file"
+                hits.append(kind + "|" + str(info.size if info.is_file() else 0) + "|" + str(info.mtime_sec) + "|" + encoded)
+            except Exception:
+                continue
+        if len(hits) == SEARCH_RESULTS:
+            limited = True
+            break
+    print("limited" if limited else "complete")
+    print(header[2])
     for hit in hits:
         print(hit)

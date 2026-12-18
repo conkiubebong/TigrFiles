@@ -43,7 +43,9 @@ Dữ liệu phiên nằm trong bộ nhớ cục bộ của tài khoản, ở %LO
 
 ## Tìm kiếm và clipboard nội bộ
 
-Từ **Trang chủ**, nhập một phần tên tệp hoặc thư mục. Kết quả hiển thị đường dẫn tương đối. Bấm để xem trước, bấm đúp để mở thư mục hoặc vị trí chứa tệp. Worker tìm trong thư mục gốc, tối đa 250 kết quả, 30.000 mục và 32 cấp dưới gốc.
+Từ **Trang chủ**, nhập một phần tên tệp hoặc thư mục. Tiến trình nền lập chỉ mục tên trong thư mục gốc và dùng lại chỉ mục khi bạn đổi truy vấn. Tên trùng khớp hoàn toàn và tên bắt đầu bằng cụm tìm xuất hiện trước. Kết quả làm nổi phần tên khớp và hiển thị đường dẫn tương đối. Bấm để xem trước hoặc bấm đúp để mở thư mục chứa.
+
+Chỉ mục cập nhật sau thao tác tệp trong ứng dụng và định kỳ khoảng 30 giây khi Trang chủ đang mở. Dùng **Cập nhật chỉ mục** để quét lại ngay. Chỉ mục dùng thư mục tạm theo phiên và được dọn khi đóng bình thường. Giới hạn mỗi lượt lập chỉ mục là 30.000 mục, 32 cấp và 8 MiB. Mỗi truy vấn hiển thị tối đa 250 kết quả.
 
 Chọn một mục rồi dùng Ctrl+C để sao chép hoặc Ctrl+X để cắt. Chuyển đến thư mục đích và nhấn Ctrl+V. Clipboard này dùng trong Tigr Files. Khi tên bị trùng, hộp thoại cho phép giữ cả hai hoặc bỏ qua.
 
@@ -83,7 +85,7 @@ Chế độ Lưới và kết quả tìm kiếm hiện ảnh thu nhỏ PNG, JPEG
 
 ```powershell
 ./build.ps1
-Get-Content out/dist/SHA256SUMS-0.10.0
+Get-Content out/dist/SHA256SUMS-0.11.0
 ```
 
 Nếu checkout module nằm ở vị trí khác, truyền `-ModuleRoot` và `-HttpRepo`. Script kiểm SHA-256 của nguồn libwebp trước khi biên dịch bộ giải mã CPU đi kèm. Hai gói portable chứa bộ giải mã, tài sản giao diện, font DejaVu và thông báo giấy phép. Mỗi gói ghi phiên bản compiler, commit, target và thời điểm build trong `build.json`.
