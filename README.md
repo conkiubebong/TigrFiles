@@ -51,7 +51,7 @@ Chọn **Danh sách**, **Lưới** hoặc **Cột** ở đầu khung tệp. Danh
 `--smoke-layout OUTPUT_PREFIX` kiểm điều hướng ba cấp bằng cột Miller, giữ cột khi chuyển tab, đóng và khôi phục tab, Lưới, Trang chủ, thao tác tệp từ chế độ Cột kéo đổi thứ tự tab, tìm kiếm theo tên Unicode và sao chép qua clipboard nội bộ. Chạy trên bản sao fixture vì kiểm thử tạo một bản sao tệp.
 ## Tìm nhanh bằng bàn phím
 
-Trong cửa sổ Tigr Files, nhấn **Ctrl+Space** hoặc bấm **Tìm** trên dải tab. Hộp tìm dùng chỉ mục tên của thư mục gốc và các vị trí tìm kiếm đã bật. Dùng **↑/↓** để chọn, **Enter** để vào thư mục hoặc mở tệp bằng ứng dụng mặc định, **Ctrl+Enter** để chọn và xem mục trong thư mục chứa, và **Esc** để đóng.
+Trong cửa sổ Tigr Files, nhấn **Ctrl+Space** hoặc bấm **Tìm** trên dải tab. Hộp tìm hiển thị cả ứng dụng đã đăng ký và tệp từ chỉ mục của các vị trí đang bật. Ứng dụng được lấy từ AppsFolder của Windows hoặc danh mục GIO của Debian. Dùng **Enter** để mở ứng dụng. **Hiện trong thư mục** áp dụng cho tệp và thư mục. Dùng **↑/↓** để chọn, **Enter** để vào thư mục hoặc mở tệp bằng ứng dụng mặc định, **Ctrl+Enter** để chọn và xem mục trong thư mục chứa, và **Esc** để đóng.
 
 Để mở thẳng hộp tìm khi khởi động, dùng `tigr-files --launcher PATH` với đường dẫn đến thư mục gốc. Có thể dùng lệnh này khi tự gán phím tắt trong desktop. Lối tắt Ctrl+Space của Tigr bắt đầu hoạt động khi cửa sổ Tigr nhận bàn phím.
 
@@ -160,7 +160,7 @@ Bộ phát sử dụng libmpv nạp khi cần. Trên Debian 13, cài gói `libmp
 
 ```powershell
 pwsh -File ./build.ps1
-Get-Content out/dist/SHA256SUMS-0.25.0
+Get-Content out/dist/SHA256SUMS-0.26.0
 ```
 
 Nếu checkout module nằm ở vị trí khác, truyền `-ModuleRoot` và `-HttpRepo`. Script kiểm SHA-256 của nguồn libwebp trước khi biên dịch bộ giải mã CPU đi kèm. Hai gói portable chứa bộ giải mã, tài sản giao diện, font DejaVu và thông báo giấy phép. Mỗi gói ghi phiên bản compiler, commit, target và thời điểm build trong `build.json`.

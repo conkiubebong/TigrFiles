@@ -1,0 +1,150 @@
+"""Read and query a bounded OS application catalogue."""
+
+import browser_host as host
+from browser_core import decode_path
+from browser_process import ProcChild, proc_spawn
+from browser_shell import tigr_registered_apps
+from proc_command import ProcCommand, ProcResult
+from tigr_http._bytes import decode_all, utf8_valid
+import mem
+
+APP_BUFFER = 524288
+
+def installed_entries(wanted: str) -> list[str]:
+    """Read the native catalogue or open one application by its registered identifier."""
+    if chr(0) in wanted:
+        raise ValueError("Mã ứng dụng không hợp lệ.")
+    key: list[u8] = wanted.encode_utf8z()
+    listing: bool = wanted == ""
+    buffer: int = mem.alloc(APP_BUFFER) if listing else 0
+    if listing and buffer == 0:
+        raise ValueError("Không thể tải danh sách ứng dụng.")
+    try:
+        size: int = int(tigr_registered_apps(key, buffer, i32(APP_BUFFER if listing else 0)))
+        if size == -2:
+            raise ValueError("Ứng dụng không còn trong danh mục hệ thống.")
+        if size < 0:
+            raise ValueError("Không thể truy cập danh mục ứng dụng hệ thống.")
+        if not listing:
+            return []
+        if size > APP_BUFFER:
+            raise ValueError("Danh mục ứng dụng không hợp lệ.")
+        fields: list[str] = []
+        data: list[int] = []
+        for i in range(size):
+            byte: int = mem.read_u8(buffer + i)
+            if byte == 0:
+                fields.append(decode_all(data) if utf8_valid(data, 0, len(data)) else "")
+                data = []
+            else:
+                data.append(byte)
+        return fields
+    finally:
+        if buffer != 0:
+            mem.free(buffer)
+
+class LauncherApp:
+    """One searchable registered desktop application."""
+
+    id: str
+    name: str
+    folded: str
+
+    def __init__(self, id: str, name: str) -> None:
+        self.id = id
+        self.name = name
+        self.folded = name.lower()
+
+def app_name(app: LauncherApp) -> str:
+    """Sort applications by their folded display name."""
+    return app.folded
+
+class LauncherApps:
+    """Fetch the desktop catalogue in a worker and cache results per query."""
+
+    child: ProcChild
+    running: bool
+    refresh: int
+    error: str
+    catalog: list[LauncherApp]
+    query: str
+    rows: list[LauncherApp]
+
+    def __init__(self) -> None:
+        self.child = ProcChild()
+        self.running = False
+        self.refresh = 0
+        self.error = ""
+        self.catalog = []
+        self.query = ""
+        self.rows = []
+
+    def open(self) -> None:
+        """Refresh on opening the launcher once the cached catalogue expires."""
+        now: int = host.monotonic_millis()
+        if self.running or now < self.refresh:
+            return
+        self.refresh = now + 60000
+        try:
+            args: ProcCommand = ProcCommand(host.module_path())
+            args.args = ["--shell-worker", "", "", "registered-apps", ""]
+            args.max_output = 1100000
+            args.timeout_ms = 15000
+            self.child = proc_spawn(args)
+            self.running = True
+            self.error = ""
+        except Exception:
+            self.error = "Không tải được danh mục ứng dụng."
+
+    def poll(self) -> None:
+        """Read catalogue output without waiting on the UI thread."""
+        if not self.running or self.child.pump(0):
+            return
+        self.running = False
+        result: ProcResult = self.child.result()
+        lines: list[str] = result.out_text().replace("\r\n", "\n").split("\n")
+        if not result.success() or result.stdout_truncated or lines[0] != "registered-apps":
+            self.error = "Không tải được danh mục ứng dụng."
+            return
+        apps: list[LauncherApp] = []
+        seen: dict[str, bool] = {}
+        for line in lines[1:]:
+            fields: list[str] = line.split("|")
+            if len(fields) != 2:
+                continue
+            id: str = decode_path(fields[0])
+            name: str = decode_path(fields[1])
+            if id != "" and name != "" and id not in seen:
+                apps.append(LauncherApp(id, name))
+                seen[id] = True
+        self.catalog = sorted(apps, key=app_name)
+        previous: str = self.query
+        self.query = ""
+        self.rows = []
+        self.match(previous)
+
+    def match(self, query: str) -> None:
+        """Order exact name, prefix and substring matches in that order."""
+        needle: str = query.strip().lower()
+        if needle == self.query:
+            return
+        self.query = needle
+        self.rows = []
+        if needle == "":
+            return
+        first: list[LauncherApp] = []
+        later: list[LauncherApp] = []
+        for app in self.catalog:
+            if app.folded == needle:
+                self.rows.append(app)
+            elif app.folded.startswith(needle):
+                first.append(app)
+            elif needle in app.folded:
+                later.append(app)
+        self.rows += first + later
+
+    def close(self) -> None:
+        """Reap the catalogue worker when closing its workspace."""
+        if self.running:
+            self.child.kill()
+            self.child.wait()

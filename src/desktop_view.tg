@@ -13,6 +13,7 @@ from daomaiui.views.columns import DvwColumns, dvw_columns_begin, dvw_columns_le
 from file_dialog import FileDialog, MODAL_NAME, verb_label
 from workspace_history import HistoryEntry, WorkspaceHistory
 from workspace_search import WorkspaceSearch
+from launcher_apps import LauncherApps, LauncherApp
 from file_drag import FileDrag
 from native_clipboard import NativeClipboard
 from clipboard_data import CLIP_ITEMS
@@ -91,6 +92,9 @@ def file_icon(ui: Ui, x: int, y: int, kind: str, side: int = 21) -> None:
         rect(ui, x + 1 * side // 21, y + 3 * side // 21, 9 * side // 21, max(1, 6 * side // 21), 2, 0xFFCC9638)
         rect(ui, x + 1 * side // 21, y + 7 * side // 21, 19 * side // 21, max(1, 12 * side // 21), 3, 0xFFE7B956)
         rect(ui, x + 3 * side // 21, y + 9 * side // 21, 15 * side // 21, max(1, 1 * side // 21), 0, 0xFFF4D491)
+    elif kind == "app":
+        outlined(ui, x + 1, y + 3, 19, 16, 3, ACTIVE, ACCENT)
+        rect(ui, x + 3, y + 7, 15, 1, 0, ACCENT)
     elif kind == "zip":
         outlined(ui, x + 3 * side // 21, y + 2 * side // 21, 15 * side // 21, max(1, 18 * side // 21), 3, ACTIVE, 0xFFCDC5EE)
         rect(ui, x + 9 * side // 21, y + 4 * side // 21, 3 * side // 21, max(1, 2 * side // 21), 0, ACCENT)
@@ -206,9 +210,11 @@ class DesktopView:
     files_drag: FileDrag
     search: WorkspaceSearch
     search_id: int
+    launcher_apps: LauncherApps
     launcher_query: str
     launcher_focus: bool
     launcher_result: int
+    launcher_selected: str
     launcher_error: str
     search_locations: list[str]
     search_all: bool
@@ -275,9 +281,11 @@ class DesktopView:
         self.files_drag = FileDrag()
         self.search = WorkspaceSearch()
         self.search_id = 0
+        self.launcher_apps = LauncherApps()
         self.launcher_query = ""
         self.launcher_focus = False
         self.launcher_result = 0
+        self.launcher_selected = ""
         self.launcher_error = ""
         self.search_locations = []
         self.search_all = False
@@ -1755,7 +1763,9 @@ class DesktopView:
         self.launcher_query = ""
         self.launcher_focus = True
         self.launcher_result = 0
+        self.launcher_selected = ""
         self.launcher_error = ""
+        self.launcher_apps.open()
         ui.open_modal(LAUNCHER)
 
     def activate_launcher_item(self, pane: DesktopPane, item: DesktopRow, reveal: bool) -> bool:
@@ -1787,6 +1797,13 @@ class DesktopView:
             self.launcher_error = str(error)
             return False
 
+    def launcher_identity(self, index: int, app_count: int) -> str:
+        """Keep the selected target stable as background results arrive."""
+        if index < app_count:
+            return "app-" + self.launcher_apps.rows[index].id
+        row: DesktopRow = self.search.rows[index - app_count]
+        return "item-" + row.workspace + chr(0) + row.path
+
     def draw_launcher(self, ui: Ui, pane: DesktopPane) -> None:
         """Draw and operate the keyboard-first search dialog over the workspace."""
         if not ui.begin_modal(LAUNCHER, 610):
@@ -1794,12 +1811,12 @@ class DesktopView:
         ui.label(LAUNCHER)
         ui.label_fit("↑ ↓ Chọn   ·   Enter Mở   ·   Ctrl+Enter Hiện vị trí", 0)
         opts: DinLineOpts = DinLineOpts()
-        opts.placeholder = "Nhập tên tệp hoặc thư mục"
+        opts.placeholder = "Nhập tên ứng dụng, tệp hoặc thư mục"
         opts.clear_button = True
         opts.max_len = 300
         opts.skip_vert = True
         key: int = ui.make_id("##launcher-query")
-        access_label: str = "Tìm tên tệp hoặc thư mục"
+        access_label: str = "Tìm ứng dụng, tệp hoặc thư mục"
         if ui.inspect:
             # Accessibility reads the first label recorded by make_id.
             ui.labels[len(ui.labels) - 1] = access_label
@@ -1812,15 +1829,33 @@ class DesktopView:
         ui.inspect_label(key, access_label)
         if opts.changed:
             self.launcher_result = 0
+            self.launcher_selected = ""
             self.launcher_error = ""
         self.search.tick(self.root, LAUNCHER_SEARCH, self.launcher_query)
+        self.launcher_apps.match(self.launcher_query)
+        app_count: int = len(self.launcher_apps.rows)
+        file_count: int = len(self.search.rows) if self.launcher_query.strip() != "" else 0
+        count: int = app_count + file_count
         message: str = self.search.message()
-        if message == "":
-            message = "Tìm trong thư mục gốc và các vị trí đã bật."
+        if app_count > 0:
+            message = str(app_count) + " ứng dụng" + (" · " + message if message != "" else "")
+        elif self.launcher_apps.error != "" and self.launcher_query.strip() != "":
+            message = self.launcher_apps.error + (" · " + message if message != "" else "")
+        elif message == "":
+            message = "Tìm ứng dụng hệ thống và các vị trí tệp đang bật."
         ui.label_fit(self.launcher_error if self.launcher_error != "" else message, 0)
-        count: int = len(self.search.rows) if self.launcher_query.strip() != "" else 0
-        selected: int = self.launcher_result + ui.raw_key_downs(DUI_KEY_DOWN) - ui.raw_key_downs(DUI_KEY_UP)
+        selected: int = max(0, min(count - 1, self.launcher_result))
+        selection_lost: bool = self.launcher_selected != "" and count == 0
+        if self.launcher_selected != "" and count > 0 and self.launcher_identity(selected, app_count) != self.launcher_selected:
+            selection_lost = True
+            for i in range(count):
+                if self.launcher_identity(i, app_count) == self.launcher_selected:
+                    selected = i
+                    selection_lost = False
+                    break
+        selected += ui.raw_key_downs(DUI_KEY_DOWN) - ui.raw_key_downs(DUI_KEY_UP)
         self.launcher_result = max(0, min(count - 1, selected))
+        self.launcher_selected = self.launcher_identity(self.launcher_result, app_count) if count > 0 else ""
         shown: int = max(1, min(6, (ui.screen_h - ui.px(230)) // max(1, ui.px(41))))
         first: int = max(0, min(self.launcher_result - shown + 1, count - shown))
         row_h: int = ui.px(41)
@@ -1829,7 +1864,7 @@ class DesktopView:
         x: int = ui.ax
         top: int = ui.ay
         request: int = 0
-        if opts.focused:
+        if opts.focused and not selection_lost:
             for i in range(0, len(ui.events), DUI_EV_STRIDE):
                 if ui.events[i] == DUI_EV_KEY_DOWN and ui.events[i + 1] == DUI_KEY_ENTER and ui.events[i + 3] == 0:
                     mods: int = ui.events[i + 2]
@@ -1838,20 +1873,34 @@ class DesktopView:
                     elif mods == 0:
                         request = 1
         for i in range(first, min(count, first + shown)):
-            row: DesktopRow = self.search.rows[i]
+            name: str = ""
+            identity: str = self.launcher_identity(i, app_count)
+            detail: str = ""
+            kind: str = "app"
+            if i < app_count:
+                app: LauncherApp = self.launcher_apps.rows[i]
+                name = app.name
+                detail = "Ứng dụng"
+            else:
+                row: DesktopRow = self.search.rows[i - app_count]
+                name = row.entry.name
+                kind = row.entry.kind
+                location: str = self.root if row.workspace == "" else row.workspace
+                detail = host.path_join(location, row.path)
             y: int = top + (i - first) * row_h
-            id: int = ui.make_id("launcher-" + row.workspace + chr(0) + row.path)
+            id: int = ui.make_id("launcher-" + identity)
             ui.interact(id, x, y, row_w, row_h - 2, DUI_SENSE_CLICK | DUI_SENSE_HOVER, "button")
-            ui.inspect_label(id, row.entry.name)
+            ui.inspect_label(id, name)
             ui.inspect_bool(id, "selected", i == self.launcher_result)
+            ui.inspect_bool(id, "application", i < app_count)
             if i == self.launcher_result or ui.last.hovered:
                 rect(ui, x, y, row_w, row_h - 2, 8, ACTIVE)
-            file_icon(ui, x + 9, y + 9, row.entry.kind)
-            self.draw_search_name(ui, x + 41, y + 3, row_w - 53, row.entry.name)
-            location: str = self.root if row.workspace == "" else row.workspace
-            label(ui, x + 41, y + 22, row_w - 53, host.path_join(location, row.path), self.small, MUTED)
+            file_icon(ui, x + 9, y + 9, kind)
+            self.draw_search_name(ui, x + 41, y + 3, row_w - 53, name)
+            label(ui, x + 41, y + 22, row_w - 53, detail, self.small, MUTED)
             if ui.last.clicked:
                 self.launcher_result = i
+                self.launcher_selected = identity
                 ui.request_focus(key)
             if ui.last.double_clicked:
                 request = 1
@@ -1859,12 +1908,24 @@ class DesktopView:
         ui.begin_disabled(count == 0)
         if ui.button("Mở"):
             request = 1
+        ui.end_disabled()
+        ui.begin_disabled(count == 0 or self.launcher_result < app_count)
         if ui.button("Hiện trong thư mục"):
             request = 2
         ui.end_disabled()
         cancelled: bool = ui.button("Đóng") or ui.raw_key_downs(DUI_KEY_ESCAPE) > 0
         ui.end_row()
-        if cancelled or (count > 0 and request != 0 and self.activate_launcher_item(pane, self.search.rows[self.launcher_result], request == 2)):
+        activated: bool = False
+        if not cancelled and count > 0 and request != 0:
+            if self.launcher_result >= app_count:
+                activated = self.activate_launcher_item(pane, self.search.rows[self.launcher_result - app_count], request == 2)
+            elif request == 1:
+                if self.shell.running:
+                    self.launcher_error = "Hãy đợi thao tác mở hiện tại hoàn tất."
+                else:
+                    self.shell.start(self.root, "", "launch-registered-app", self.launcher_apps.rows[self.launcher_result].id)
+                    activated = True
+        if cancelled or activated:
             self.search.leave()
             ui.close_modal()
         ui.end_modal()
@@ -2041,6 +2102,7 @@ class DesktopView:
         """Render one desktop frame for either native back end."""
         self.media.begin()
         self.search.poll()
+        self.launcher_apps.poll()
         self.shell.poll()
         self.poll_clipboard(ui)
         if self.pending_properties != "":

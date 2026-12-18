@@ -260,6 +260,7 @@ def main() -> None:
                     if not folder:
                         next_app.reveal_in_pane(next_pane, item)
                 app.search.close()
+                app.launcher_apps.close()
                 app.shell.stop()
                 app.media.close()
                 app = next_app
@@ -305,6 +306,7 @@ def main() -> None:
             print("DaoMaiUI native smoke passed")
             break
     app.search.close()
+    app.launcher_apps.close()
     app.shell.stop()
     app.media.close()
     app.files.request_stop()

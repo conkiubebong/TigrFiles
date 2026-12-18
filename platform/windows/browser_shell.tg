@@ -86,3 +86,7 @@ def open_trash() -> None:
     """Open the Windows Recycle Bin for browsing and recovery."""
     if tigr_open_recycle_bin() != i32(1):
         raise ValueError("Windows không mở được Thùng rác.")
+
+@extern("C", dll="tigr_shell.dll", name="tigr_registered_apps")
+def tigr_registered_apps(id: list[u8], output: int, capacity: i32) -> i32:
+    pass

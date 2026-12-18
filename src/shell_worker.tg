@@ -3,6 +3,7 @@
 import browser_host as host
 from browser_core import resolve
 from browser_shell import finish_shell_worker, open_trash, shell_apps, shell_open
+from launcher_apps import installed_entries
 from hexcodec import bytes_to_hex
 from tigr_http._bytes import utf8
 from tigrfs.types import FileInfo
@@ -13,6 +14,24 @@ def encoded(value: str) -> str:
 
 def run_shell(root: str, relative: str, command: str, app: str) -> None:
     """Resolve the selected physical path before calling any desktop API."""
+    if command in ["registered-apps", "launch-registered-app"]:
+        try:
+            if command == "registered-apps":
+                items: list[str] = installed_entries("")
+                print("registered-apps")
+                for index in range(0, len(items) - 1, 2):
+                    if items[index] != "" and items[index + 1] != "":
+                        print(encoded(items[index]) + "|" + encoded(items[index + 1]))
+            else:
+                if app == "":
+                    raise ValueError("Thiếu mã ứng dụng.")
+                installed_entries(app)
+                print("opened")
+        except Exception as error:
+            print("error")
+            print(encoded(str(error)))
+        finish_shell_worker()
+        return
     if command == "open-trash":
         try:
             open_trash()

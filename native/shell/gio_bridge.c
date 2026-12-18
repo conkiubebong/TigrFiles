@@ -21,6 +21,7 @@ typedef struct {
     void *(*default_handler)(void *, void *, void *);
     const char *(*content_type)(void *);
     List *(*apps_for_type)(const char *);
+    List *(*all_apps)(void);
     const char *(*app_id)(void *);
     const char *(*app_name)(void *);
     int (*should_show)(void *);
@@ -45,6 +46,7 @@ static int load_api(Gio *api, void *module) {
     LOAD(default_handler, "g_file_query_default_handler");
     LOAD(content_type, "g_file_info_get_content_type");
     LOAD(apps_for_type, "g_app_info_get_all_for_type");
+    LOAD(all_apps, "g_app_info_get_all");
     LOAD(app_id, "g_app_info_get_id");
     LOAD(app_name, "g_app_info_get_display_name");
     LOAD(should_show, "g_app_info_should_show");
@@ -70,10 +72,10 @@ static List *handlers(Gio *api, void *file) {
     return apps;
 }
 
-static int list_apps(Gio *api, List *apps, char *buffer, size_t capacity) {
+static int list_apps(Gio *api, List *apps, char *buffer, size_t capacity, unsigned limit) {
     size_t used = 0;
     unsigned count = 0;
-    for (List *node = apps; node && count < 64; node = node->next) {
+    for (List *node = apps; node && count < limit; node = node->next) {
         if (!api->should_show(node->data)) continue;
         const char *id = api->app_id(node->data);
         const char *name = api->app_name(node->data);
@@ -151,11 +153,35 @@ int tigr_gio_associations(const char *path, int list, const char *requested,
     void *file = api.file_new(path);
     if (!file) return -3;
     List *apps = (list || requested[0]) ? handlers(&api, file) : NULL;
-    int result = list ? list_apps(&api, apps, buffer, (size_t)capacity)
+    int result = list ? list_apps(&api, apps, buffer, (size_t)capacity, 64)
                       : open_app(&api, file, apps, requested);
     api.free_list(apps, api.unref);
     api.unref(file);
     /* GIO may have live worker threads. The short-lived process owns dlopen. */
+    return result;
+}
+
+/* Read or activate a visible XDG application as registered by GIO. */
+__attribute__((visibility("default")))
+int tigr_gio_apps(const char *wanted, char *buffer, int capacity) {
+    if (!wanted || capacity < 0 || (!wanted[0] && !buffer)) return -3;
+    void *module = dlopen("libgio-2.0.so.0", RTLD_NOW | RTLD_LOCAL);
+    Gio api;
+    if (!module || !load_api(&api, module)) return -1;
+    List *apps = api.all_apps();
+    int result = -2;
+    if (!wanted[0]) {
+        result = list_apps(&api, apps, buffer, (size_t)capacity, 1024);
+    } else {
+        for (List *node = apps; node; node = node->next) {
+            const char *id = api.app_id(node->data);
+            if (id && strcmp(id, wanted) == 0 && api.should_show(node->data)) {
+                result = launch_without_pipes(&api, node->data, NULL) ? 1 : -3;
+                break;
+            }
+        }
+    }
+    api.free_list(apps, api.unref);
     return result;
 }
 
