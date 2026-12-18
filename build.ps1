@@ -19,7 +19,7 @@ try {
     $toolchain = (& $compiler --version | Select-Object -First 1).Trim()
     if ($toolchain -ne $requested.toolchain) { throw "Cần $($requested.toolchain). Đang dùng $toolchain" }
 
-    $version = "0.45.0"
+    $version = "0.46.0"
     $output = (New-Item -ItemType Directory -Path out/dist -Force).FullName
     $stageRoot = (New-Item -ItemType Directory -Path "out/stage/$version" -Force).FullName
     $cache = (New-Item -ItemType Directory -Path out/sources -Force).FullName
@@ -73,8 +73,16 @@ try {
     if ((Get-FileHash -LiteralPath $ext4Archive -Algorithm SHA256).Hash.ToLowerInvariant() -ne $ext4.sha256) {
         throw "SHA-256 mismatch for $ext4Archive"
     }
-    tar -xf $ext4Archive -C $cache
-    $ext4Source = Join-Path $cache $ext4Name
+    $ext4Patch = Join-Path $PSScriptRoot "native/ext4/partition-bounds.patch"
+    $patchHash = (Get-FileHash -LiteralPath $ext4Patch -Algorithm SHA256).Hash.ToLowerInvariant()
+    $ext4Patched = Join-Path $cache "$ext4Name-$patchHash"
+    $ext4Source = Join-Path $ext4Patched $ext4Name
+    if (-not (Test-Path -LiteralPath (Join-Path $ext4Patched ".ready"))) {
+        New-Item -ItemType Directory -Path $ext4Patched -Force | Out-Null
+        tar -xf $ext4Archive -C $ext4Patched
+        git -C $ext4Source apply --no-index $ext4Patch
+        New-Item -ItemType File -Path (Join-Path $ext4Patched ".ready") -Force | Out-Null
+    }
     $ext4Build = (New-Item -ItemType Directory -Path (Join-Path $cache "$ext4Name-target") -Force).FullName
     $rust = "+" + $ext4.toolchain
     foreach ($target in @("windows-x64", "linux-x64")) {

@@ -2,6 +2,7 @@
 
 from daomaiui.core.context import Ui
 from desktop_text_editor import TextDraft
+from ext4_partitions import ImagePartition
 from ext4_image import Ext4Job
 from proc_command import ProcResult
 from text_revision import EDIT_LIMIT, TextEncoding
@@ -14,6 +15,7 @@ class Ext4Edit:
     job: Ext4Job
     draft: TextDraft
     image: str
+    partition: ImagePartition | None
     member: str
     phase: str
     stat_record: str
@@ -28,6 +30,7 @@ class Ext4Edit:
         self.job = Ext4Job()
         self.draft = TextDraft()
         self.image = ""
+        self.partition = None
         self.member = ""
         self.phase = ""
         self.stat_record = ""
@@ -38,13 +41,14 @@ class Ext4Edit:
         self.discard = False
         self.saved = False
 
-    def open(self, ui: Ui, image: str, member: str) -> None:
+    def open(self, ui: Ui, image: str, partition: ImagePartition, member: str) -> None:
         """Read an image member asynchronously, or bring an existing draft back."""
         if self.image == "":
             self.image = image
+            self.partition = partition
             self.member = member
             self.message = "Đang đọc văn bản ext4…"
-            if self.job.start(image, "stat", [member], False, 8192):
+            if self.job.start(image, partition, "stat", [member], False, 8192):
                 self.phase = "open-stat"
             else:
                 self.message = self.job.notice
@@ -54,7 +58,10 @@ class Ext4Edit:
         """Freeze the requested bytes while the background guard and write run."""
         try:
             self.payload = encoding.encode(draft)
-            if self.job.start(self.image, "stat", [self.member], True, 8192):
+            partition: ImagePartition | None = self.partition
+            if partition is None:
+                raise ValueError("Không xác định được phân vùng để lưu.")
+            if self.job.start(self.image, partition, "stat", [self.member], True, 8192):
                 self.phase = "save-stat"
                 self.message = "Đang kiểm tra phiên bản của tệp…"
             else:
@@ -122,6 +129,7 @@ class Ext4Edit:
     def reset(self) -> None:
         """Release a saved or discarded draft while retaining the worker slot."""
         self.image = ""
+        self.partition = None
         self.member = ""
         self.stat_record = ""
         self.baseline = []

@@ -8,6 +8,7 @@ from tigr_http._bytes import utf8, utf8_valid
 from tigr_json import JsonArray, JsonObject, parse_array, parse_object
 from tigrfs.path import is_abs
 from undo_guard import identity
+from ext4_partitions import ImagePartition, partition_available
 
 EXT4_OUTPUT = 524288
 
@@ -72,6 +73,8 @@ class Ext4Job:
     notice: str
     target: str
     baseline: str
+    offset: int
+    extent: int
 
     def __init__(self) -> None:
         self.child = ProcChild()
@@ -80,8 +83,10 @@ class Ext4Job:
         self.notice = ""
         self.target = ""
         self.baseline = ""
+        self.offset = 0
+        self.extent = 0
 
-    def start(self, image: str, operation: str, args: list[str], writing: bool, limit: int = EXT4_OUTPUT) -> bool:
+    def start(self, image: str, partition: ImagePartition, operation: str, args: list[str], writing: bool, limit: int = EXT4_OUTPUT) -> bool:
         """Send an argv vector to the pinned helper next to the desktop binary."""
         if self.running:
             return False
@@ -92,6 +97,10 @@ class Ext4Job:
             self.lock = lock_text_edit(target, writing)
             self.target = target
             self.baseline = identity(host.lstat(target))
+            self.offset = partition.start
+            self.extent = partition.length
+            if not partition_available(target, partition):
+                raise ValueError("Phân vùng trong ảnh đã thay đổi. Hãy mở lại ảnh.")
             self.launch(operation, args, limit)
             self.notice = "Đang đọc ảnh ext4…" if not writing else "Đang ghi ảnh ext4…"
             return True
@@ -107,7 +116,8 @@ class Ext4Job:
         self.check_identity()
         helper: str = host.path_join(host.path_dir(host.module_path()), "rust-fs-ext4.exe" if host.IS_WINDOWS else "rust-fs-ext4")
         command: ProcCommand = ProcCommand(helper)
-        command.args = ["fs", self.target, operation] + args
+        command.args = ["fs", "--offset", str(self.offset), self.target, operation] + args
+        command.env_set("TIGR_EXT4_PARTITION_BYTES", str(self.extent))
         command.max_output = limit
         command.timeout_ms = 20000 if operation in ["ls", "stat", "read"] else -1
         if operation == "write":

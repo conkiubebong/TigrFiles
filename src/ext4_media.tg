@@ -3,6 +3,7 @@
 import browser_host as host
 from daomaiui.core.context import Ui
 from desktop_model import DesktopPane
+from ext4_partitions import ImagePartition
 from ext4_image import Ext4Job, ImageRow, image_child
 from file_operations import clean_stage
 from preview_worker import native_preview_type
@@ -33,7 +34,7 @@ class Ext4Media:
         self.message = ""
         self.pane = None
 
-    def start(self, ui: Ui, job: Ext4Job, image: str, folder: str, row: ImageRow) -> bool:
+    def start(self, ui: Ui, job: Ext4Job, image: str, partition: ImagePartition, folder: str, row: ImageRow) -> bool:
         """Export one verified member without using its name on the host."""
         if job.running or self.stage != "":
             return False
@@ -49,7 +50,7 @@ class Ext4Media:
                 suffix = ".txt"
             self.staged_name = "member" + suffix
             payload: str = host.path_join(self.stage, self.staged_name)
-            if not job.start(image, "export", ["--verify", self.member, payload], False):
+            if not job.start(image, partition, "export", ["--verify", self.member, payload], False):
                 self.release()
                 return False
             self.message = "Đang chuẩn bị bản xem trước ext4…"

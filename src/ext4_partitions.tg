@@ -1,0 +1,196 @@
+"""Describe ext4 partitions in a raw disk image without exposing device paths."""
+
+import browser_host as host
+from checksums.crc32 import crc32
+from hexcodec import bytes_to_hex
+from tigrfs.types import FileInfo
+
+GPT_SIGNATURE: list[int] = [69, 70, 73, 32, 80, 65, 82, 84]
+MAX_GPT_BYTES = 1048576
+
+def disk_u32(data: list[int], at: int) -> int:
+    """Read an unsigned little-endian word in an already validated record."""
+    return data[at] + (data[at + 1] << 8) + (data[at + 2] << 16) + (data[at + 3] << 24)
+
+def disk_u64(data: list[int], at: int) -> int:
+    """Read a disk value that fits the host's signed seek range."""
+    hi: int = disk_u32(data, at + 4)
+    if hi > 2147483647:
+        raise ValueError("Ảnh khai báo vị trí vượt giới hạn đọc.")
+    return disk_u32(data, at) + hi * 4294967296
+
+class ImagePartition:
+    """Record the checked byte range and filesystem identity for one partition."""
+    scheme: str
+    number: int
+    start: int
+    length: int
+    volume: str
+
+    def __init__(self, scheme: str, number: int, start: int, length: int) -> None:
+        self.scheme = scheme
+        self.number = number
+        self.start = start
+        self.length = length
+        self.volume = ""
+
+    def caption(self) -> str:
+        """Show the table number and byte offset used when opening."""
+        if self.number == 0:
+            return "Phân vùng ext4 · byte 0"
+        return self.scheme + " " + str(self.number) + " · byte " + str(self.start)
+
+    def matches(self, other: ImagePartition) -> bool:
+        """Match a revalidated table entry and filesystem UUID."""
+        return self.scheme == other.scheme and self.number == other.number and self.start == other.start and self.length == other.length and self.volume == other.volume
+
+def ext4_volume(path: str, part: ImagePartition) -> str:
+    """Accept only a volume whose declared block span fits the selected range."""
+    if part.length < 2048:
+        return ""
+    data: list[int] = host.read_range(path, part.start + 1024, 1024)
+    if len(data) != 1024 or data[56:58] != [83, 239]:
+        return ""
+    log_size: int = disk_u32(data, 24)
+    if log_size > 6:
+        return ""
+    block_size: int = 1024 << log_size
+    blocks: int = disk_u32(data, 4)
+    if disk_u32(data, 96) & 128 != 0:
+        maximum: int = part.length // block_size
+        hi: int = disk_u32(data, 336)
+        if hi > maximum // 4294967296:
+            return ""
+        blocks += hi * 4294967296
+    if blocks <= 0 or blocks > part.length // block_size:
+        return ""
+    return bytes_to_hex(data[104:120])
+
+class GptHeader:
+    """Verify a GPT header and read its CRC-protected array."""
+    table: list[int]
+    first: int
+    last: int
+    stride: int
+    count: int
+    peer: int
+    id: list[int]
+
+    def __init__(self, path: str, sector: int, at: int, sectors: int) -> None:
+        h: list[int] = host.read_range(path, at * sector, sector)
+        if len(h) != sector or h[0:8] != GPT_SIGNATURE:
+            raise ValueError("Thiếu tiêu đề GPT.")
+        header_size: int = disk_u32(h, 12)
+        checksum: int = disk_u32(h, 16)
+        if header_size < 92 or header_size > sector or disk_u64(h, 24) != at:
+            raise ValueError("Tiêu đề GPT không hợp lệ.")
+        for i in range(16, 20):
+            h[i] = 0
+        if crc32(h[:header_size]) != checksum:
+            raise ValueError("Checksum tiêu đề GPT không khớp.")
+        self.first = disk_u64(h, 40)
+        self.last = disk_u64(h, 48)
+        self.peer = disk_u64(h, 32)
+        self.id = h[56:72]
+        table_start: int = disk_u64(h, 72)
+        self.count = disk_u32(h, 80)
+        self.stride = disk_u32(h, 84)
+        if self.stride < 128 or self.stride > 4096 or self.stride & (self.stride - 1) != 0 or self.count < 1 or self.count > MAX_GPT_BYTES // self.stride:
+            raise ValueError("Bảng GPT vượt giới hạn đọc hoặc có kích thước mục không hợp lệ.")
+        byte_size: int = self.count * self.stride
+        span: int = (byte_size + sector - 1) // sector
+        if self.first < 2 or self.last < self.first or self.last >= sectors - 1 or table_start < 2 or table_start > sectors - 1 - span:
+            raise ValueError("Bảng GPT nằm ngoài vùng đĩa hợp lệ.")
+        if table_start <= self.last and table_start + span > self.first:
+            raise ValueError("Bảng GPT chồng lên vùng phân vùng.")
+        if (at == 1 and table_start + span > self.first) or (at != 1 and table_start <= self.last):
+            raise ValueError("Vị trí mảng GPT không khớp với bản chính hoặc bản dự phòng.")
+        self.table = host.read_range(path, table_start * sector, byte_size)
+        if len(self.table) != byte_size or crc32(self.table) != disk_u32(h, 88):
+            raise ValueError("Checksum bảng phân vùng GPT không khớp.")
+
+def gpt_parts(path: str, length: int, sector: int) -> list[ImagePartition]:
+    """Use partitions only when primary and backup GPT agree."""
+    sectors: int = length // sector
+    if length % sector != 0 or sectors < 6:
+        raise ValueError("Kích thước ảnh GPT không khớp với sector.")
+    main: GptHeader = GptHeader(path, sector, 1, sectors)
+    backup: GptHeader = GptHeader(path, sector, sectors - 1, sectors)
+    if main.peer != sectors - 1 or backup.peer != 1 or main.first != backup.first or main.last != backup.last or main.id != backup.id or main.stride != backup.stride or main.count != backup.count or main.table != backup.table:
+        raise ValueError("Bản chính và bản dự phòng GPT không khớp.")
+    parts: list[ImagePartition] = []
+    for index in range(main.count):
+        at: int = index * main.stride
+        if main.table[at:at+16] == [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]:
+            continue
+        first: int = disk_u64(main.table, at + 32)
+        last: int = disk_u64(main.table, at + 40)
+        if first < main.first or last < first or last > main.last:
+            raise ValueError("Phân vùng GPT nằm ngoài phạm vi hợp lệ.")
+        parts.append(ImagePartition("GPT", index + 1, first * sector, (last - first + 1) * sector))
+    return parts
+
+def mbr_parts(header: list[int], length: int) -> list[ImagePartition]:
+    """Read the four primary entries of an MBR with 512-byte sectors."""
+    parts: list[ImagePartition] = []
+    if len(header) < 512 or header[510:512] != [85, 170]:
+        return parts
+    sectors: int = length // 512
+    for index in range(4):
+        at: int = 446 + index * 16
+        kind: int = header[at + 4]
+        if kind == 0:
+            continue
+        if kind == 238:
+            raise ValueError("Không tìm thấy bảng GPT sau MBR bảo vệ.")
+        first: int = disk_u32(header, at + 8)
+        count: int = disk_u32(header, at + 12)
+        if header[at] not in [0, 128] or first < 1 or count < 1 or first >= sectors or count > sectors - first:
+            raise ValueError("Phân vùng MBR ngoài phạm vi ảnh.")
+        label: str = "MBR mở rộng" if kind in [5, 15, 133] else "MBR"
+        parts.append(ImagePartition(label, index + 1, first * 512, count * 512))
+    return parts
+
+def scan_image_partitions(path: str) -> list[ImagePartition]:
+    """Identify a raw ext4 image or supported partition table on a regular file."""
+    image: FileInfo = host.lstat(path)
+    if not image.is_file() or image.nlink != 1:
+        raise ValueError("Cần ảnh là tệp thường có một liên kết.")
+    length: int = image.size
+    header: list[int] = host.read_range(path, 0, 4104)
+    parts: list[ImagePartition] = []
+    if header[512:520] == GPT_SIGNATURE:
+        parts = gpt_parts(path, length, 512)
+    elif header[4096:4104] == GPT_SIGNATURE:
+        parts = gpt_parts(path, length, 4096)
+    else:
+        parts = mbr_parts(header, length)
+        if len(parts) == 0:
+            parts.append(ImagePartition("ext4", 0, 0, length))
+    ranges: dict[int, ImagePartition] = {}
+    starts: list[int] = []
+    for part in parts:
+        if part.start in ranges:
+            raise ValueError("Phát hiện phân vùng chồng lấn trong ảnh.")
+        ranges[part.start] = part
+        starts.append(part.start)
+    starts = sorted(starts)
+    end: int = 0
+    readable: list[ImagePartition] = []
+    for start in starts:
+        part: ImagePartition = ranges[start]
+        if part.start < end:
+            raise ValueError("Phát hiện phân vùng chồng lấn trong ảnh.")
+        end = part.start + part.length
+        if part.scheme != "MBR mở rộng":
+            part.volume = ext4_volume(path, part)
+            if part.volume != "":
+                readable.append(part)
+    return readable
+
+def partition_available(path: str, wanted: ImagePartition) -> bool:
+    """Revalidate a selected range before launching its bounded helper."""
+    for part in scan_image_partitions(path):
+        if wanted.matches(part):
+            return True
+    return False

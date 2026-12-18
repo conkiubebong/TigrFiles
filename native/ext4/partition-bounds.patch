@@ -1,0 +1,36 @@
+--- a/src/cli/ext4/device.rs
++++ b/src/cli/ext4/device.rs
+@@ -160,17 +160,26 @@
+         ))
+     })?;
+     let size = dev.size_bytes();
+-    if offset == 0 {
++    let remaining = size.checked_sub(offset).filter(|n| *n > 0).ok_or_else(|| {
++        CliError::failed(format!(
++            "--offset {offset} is past the end of {name} ({size} bytes)"
++        ))
++    })?;
++    // Tigr Files sets this to the validated GPT/MBR partition extent.
++    let size = match std::env::var_os("TIGR_EXT4_PARTITION_BYTES") {
++        Some(raw) => raw
++            .to_str()
++            .and_then(|raw| raw.parse::<u64>().ok())
++            .filter(|n| *n > 0 && *n <= remaining)
++            .ok_or_else(|| CliError::failed("invalid partition extent".to_owned()))?,
++        None => remaining,
++    };
++    if offset == 0 && size == remaining {
+         return Ok(Arc::new(dev));
+-    }
+-    if offset >= size {
+-        return Err(CliError::failed(format!(
+-            "--offset {offset} is past the end of {name} ({size} bytes)"
+-        )));
+     }
+     Ok(Arc::new(Offset {
+         inner: dev,
+         offset,
+-        size: size - offset,
++        size,
+     }))
+ }
