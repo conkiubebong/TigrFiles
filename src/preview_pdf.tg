@@ -1,0 +1,35 @@
+"""Render PDF pages via the packaged non-V8 PDFium decoder."""
+
+import mem
+from pdf_native import tigr_pdf_bgra
+from preview_packet import PACKET_PDF, pixel_packet
+
+def pdf_packet(data: list[int], bound: int, page: int, thumbnail: bool) -> list[int]:
+    """Return the page raster and optional document page count."""
+    capacity: int = bound * bound * 4
+    block: int = mem.alloc(capacity + 12 + len(data))
+    if block == 0:
+        raise ValueError("Cannot allocate PDF buffers")
+    try:
+        dimensions: int = block + capacity
+        input: int = dimensions + 12
+        for i in range(len(data)):
+            mem.write_u8(input + i, data[i])
+        status: int = int(tigr_pdf_bgra(input, i32(len(data)), i32(page), i32(bound), block, i32(capacity), dimensions))
+        if status == -1:
+            return []
+        if status != 1:
+            raise ValueError("Invalid PDF or page")
+        width: int = mem.read_i32(dimensions)
+        height: int = mem.read_i32(dimensions + 4)
+        result: list[int] = pixel_packet(width, height)
+        if not thumbnail:
+            count: int = mem.read_i32(dimensions + 8)
+            result[0] = PACKET_PDF
+            for shift in [0, 8, 16, 24]:
+                result.append((count >> shift) & 255)
+        for i in range(width * height * 4):
+            result.append(mem.read_u8(block + i))
+        return result
+    finally:
+        mem.free(block)

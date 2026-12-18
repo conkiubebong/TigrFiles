@@ -176,14 +176,14 @@ def preview_type(name: str) -> str:
     return "application/octet-stream"
 
 def preview_data(path: str, member: str, mime: str) -> list[int]:
-    """Read one bounded image or a text prefix without extracting to disk."""
+    """Read one bounded preview input or a text prefix without extracting to disk."""
     limit: int = TEXT_LIMIT if mime == "application/octet-stream" else PREVIEW_LIMIT
     if member == "":
         info = host.lstat(path)
         if not info.is_file():
             raise ValueError("Select a regular file")
         if mime != "application/octet-stream" and info.size > limit:
-            raise ValueError("Image exceeds the 8 MiB preview limit")
+            raise ValueError("File exceeds the 8 MiB preview limit")
         return host.read_range(path, 0, limit)
     if not safe_member(member) or not path.lower().endswith(".zip"):
         raise ValueError("Invalid ZIP member path")

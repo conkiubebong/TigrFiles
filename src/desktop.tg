@@ -45,8 +45,8 @@ def main() -> None:
     if len(args) >= 5 and args[0] == "--search-index-query":
         query_search_index([host.real_path(args[1])] + args[5:], host.real_path(args[2]), args[3], args[4])
         return
-    if len(args) == 5 and args[0] == "--preview-worker":
-        run_preview(args[1], args[2], args[3], args[4] == "thumb")
+    if len(args) in [5, 6] and args[0] == "--preview-worker":
+        run_preview(args[1], args[2], args[3], args[4] == "thumb", int(args[5]) if len(args) == 6 else 0)
         return
     if len(args) == 5 and args[0] == "--shell-worker":
         run_shell(args[1], args[2], args[3], args[4])
@@ -71,7 +71,8 @@ def main() -> None:
     smoke_locations: bool = len(args) == 5 and args[1] == "--smoke-locations"
     smoke_trash: bool = len(args) == 4 and args[1] == "--smoke-trash"
     smoke_layout: bool = smoke_locations or smoke_trash or (len(args) == 3 and args[1] in ["--smoke-layout", "--smoke-choose-app"])
-    smoke_media: bool = len(args) == 3 and args[1] == "--smoke-media"
+    smoke_pdf: bool = len(args) == 3 and args[1] == "--smoke-pdf"
+    smoke_media: bool = smoke_pdf or (len(args) == 3 and args[1] == "--smoke-media")
     smoke_clipboard: bool = len(args) == 3 and args[1] == "--smoke-clipboard"
     smoke_batch: bool = len(args) == 3 and args[1] == "--smoke-batch"
     smoke_history: bool = len(args) == 4 and args[1] in ["--smoke-history-write", "--smoke-history-read"]
@@ -97,6 +98,8 @@ def main() -> None:
         layout.check_trash()
     ops: OperationSmoke = OperationSmoke(args[2] if smoke_ops else "")
     media_smoke: MediaSmoke = MediaSmoke(args[2] if smoke_media else "")
+    if smoke_pdf:
+        media_smoke.document()
     clip_smoke: ClipboardSmoke = ClipboardSmoke(args[2] if smoke_clipboard else "")
     batch_smoke: BatchSmoke = BatchSmoke(args[2] if smoke_batch else "")
     history_smoke: HistorySmoke = HistorySmoke(args[2] if smoke_history else "", smoke_history and args[1] == "--smoke-history-read")

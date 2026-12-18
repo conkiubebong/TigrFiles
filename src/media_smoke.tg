@@ -15,6 +15,7 @@ class MediaSmoke:
     stage: int
     pressed: bool
     frames: int
+    pdf: bool
 
     def __init__(self, prefix: str) -> None:
         self.prefix = prefix
@@ -25,6 +26,16 @@ class MediaSmoke:
         self.stage = 0
         self.pressed = False
         self.frames = 0
+        self.pdf = False
+
+    def document(self) -> None:
+        """Select contrasting pages and then reselect the document after an error."""
+        self.pdf = True
+        self.steps = [
+            "Báo cáo.pdf", "@pdf-first", "Trang sau", "@pdf-second",
+            "Trang sau", "@pdf-third", "Trang trước", "@pdf-second",
+            "PDF lỗi.pdf", "@pdf-error", "Báo cáo.pdf", "@pdf-reset"
+        ]
 
     def feed(self, frame: UiInput, ui: Ui) -> None:
         """Click actual DaoMaiUI controls and type a Unicode search term."""
@@ -60,7 +71,18 @@ class MediaSmoke:
             if ui.draw.cmds[i] == DUI_CMD_IMAGE:
                 painted += 1
         ready: bool = False
-        if action == "@grid":
+        if self.pdf and action.startswith("@pdf-"):
+            if action == "@pdf-error":
+                ready = app.media.preview_key == pane.preview_key() + "/page/0" and pane.preview_name == "PDF lỗi.pdf" and "Không thể đọc" in app.media.preview_text
+            elif app.media.pdf_document == pane.preview_key() and app.media.pdf_pages == 3:
+                page: int = 1 if action == "@pdf-second" else 2 if action == "@pdf-third" else 0
+                color: int = 0xFF00FFFF if page == 0 else 0xFFFF00FF if page == 1 else 0xFFFFFF00
+                ready = app.media.preview_key == pane.preview_key() + "/page/" + str(page) and pane.preview_page == page and app.media.preview_has_image and painted > 0
+                if ready:
+                    assert app.media.images.pixel(app.media.preview_slot, 2, 2) == color
+                    if action in ["@pdf-first", "@pdf-third"]:
+                        host.write_text(self.prefix + ("-first.ppm" if page == 0 else "-third.ppm"), dui_fb_to_ppm(framebuffer))
+        elif action == "@grid":
             ready = painted >= 7
         elif action == "@error" and latest and pane.preview_name == "ảnh lỗi.png":
             ready = not app.media.preview_has_image and "Không thể đọc" in app.media.preview_text
@@ -83,5 +105,8 @@ class MediaSmoke:
             self.stage += 1
         if self.stage < len(self.steps):
             return False
-        print("DaoMaiUI native thumbnails, preview identity and search thumbnails passed")
+        if self.pdf:
+            print("DaoMaiUI PDF page navigation, invalid document and selection reset passed")
+        else:
+            print("DaoMaiUI native thumbnails, preview identity and search thumbnails passed")
         return True

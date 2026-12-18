@@ -1,6 +1,17 @@
 {
   "toolchain": "DaoMai 0.2.29",
   "native": {
+    "pdfium": {
+      "version": "8206",
+      "windows-x64": {
+        "url": "https://github.com/bblanchon/pdfium-binaries/releases/download/chromium%2F8206/pdfium-win-x64.tgz",
+        "sha256": "6b24b1d1247e2471ef90042546ec8500bffc3d6948b03c367bc148e87dd45489"
+      },
+      "linux-x64": {
+        "url": "https://github.com/bblanchon/pdfium-binaries/releases/download/chromium%2F8206/pdfium-linux-x64.tgz",
+        "sha256": "d9a0530e58ba813240eb699ad47c1c699e4dd6f967941b4a76ca1e9e61f38d89"
+      }
+    },
     "libwebp": {
       "version": "1.6.0",
       "url": "https://storage.googleapis.com/downloads.webmproject.org/releases/webp/libwebp-1.6.0.tar.gz",

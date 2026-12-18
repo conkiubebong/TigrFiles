@@ -13,7 +13,7 @@ try {
     $toolchain = (daomai --version | Select-Object -First 1).Trim()
     if ($toolchain -ne $requested.toolchain) { throw "Cần $($requested.toolchain). Đang dùng $toolchain" }
 
-    $version = "0.15.0"
+    $version = "0.16.0"
     $output = (New-Item -ItemType Directory -Path out/dist -Force).FullName
     $stageRoot = (New-Item -ItemType Directory -Path "out/stage/$version" -Force).FullName
     $cache = (New-Item -ItemType Directory -Path out/sources -Force).FullName
@@ -49,6 +49,20 @@ try {
 
     foreach ($target in @("windows-x64", "linux-x64")) {
         $windows = $target -eq "windows-x64"
+        $pdf = $requested.native.pdfium
+        $pdfPin = $pdf[$target]
+        $pdfPlatform = if ($windows) { "win" } else { "linux" }
+        $pdfCache = (New-Item -ItemType Directory -Force (Join-Path $cache "pdfium-$($pdf.version)")).FullName
+        $pdfArchive = Join-Path $pdfCache "pdfium-$pdfPlatform-x64.tgz"
+        if (-not (Test-Path -LiteralPath $pdfArchive)) {
+            Invoke-WebRequest -Uri $pdfPin.url -OutFile "$pdfArchive.download"
+            Move-Item -LiteralPath "$pdfArchive.download" -Destination $pdfArchive -Force
+        }
+        $pdfHash = (Get-FileHash -LiteralPath $pdfArchive -Algorithm SHA256).Hash.ToLowerInvariant()
+        if ($pdfHash -ne $pdfPin.sha256) { throw "SHA-256 mismatch for $pdfArchive" }
+        $pdfSource = (New-Item -ItemType Directory -Force (Join-Path $pdfCache $pdfHash)).FullName
+        tar.exe -xf $pdfArchive -C $pdfSource
+        $pdfWsl = (wsl.exe -d $WslDistribution --exec wslpath -a $pdfSource).Trim()
         $selector = if ($windows) { "platform/windows" } else { "platform/linux" }
         $stage = (New-Item -ItemType Directory -Path (Join-Path $stageRoot "tigr-files-$target") -Force).FullName
         $stamp = (New-Item -ItemType Directory -Path (Join-Path $cache "$target-build-info") -Force).FullName
@@ -68,6 +82,9 @@ try {
         }
         Copy-Item -LiteralPath README.md, DESIGN.md, PARITY.md, dependencies.json, LICENSE -Destination $stage -Force
         $notices = (New-Item -ItemType Directory -Path (Join-Path $stage "licenses") -Force).FullName
+        $pdfNotices = (New-Item -ItemType Directory -Path (Join-Path $notices "pdfium") -Force).FullName
+        Copy-Item -LiteralPath (Join-Path $pdfSource "LICENSE"), (Join-Path $pdfSource "VERSION") -Destination $pdfNotices -Force
+        Copy-Item -Path "$pdfSource/licenses/*" -Destination $pdfNotices -Force
         foreach ($name in $sources.Keys) {
             $dependencyNotices = (New-Item -ItemType Directory -Path (Join-Path $notices $name) -Force).FullName
             Get-ChildItem -LiteralPath $sources[$name] -Recurse -File -Filter 'LICENSE*' |
@@ -87,10 +104,14 @@ try {
         } | ConvertTo-Json | Set-Content -LiteralPath (Join-Path $stage "build.json") -Encoding utf8
 
         if ($windows) {
+            Copy-Item -LiteralPath (Join-Path $pdfSource "bin/pdfium.dll") -Destination $stage -Force
+            wsl.exe -d $WslDistribution --exec x86_64-w64-mingw32-gcc -std=c11 -O2 -s -shared -I "$pdfWsl/include" "$projectWsl/native/pdf/pdf_bridge.c" "$pdfWsl/lib/pdfium.dll.lib" -o "$stageWsl/tigr_pdf.dll"
             wsl.exe -d $WslDistribution --exec x86_64-w64-mingw32-gcc -std=c11 -O2 -s -shared "$projectWsl/native/shell/recycle_windows.c" "$projectWsl/native/shell/clipboard_windows.c" -luser32 -lole32 -lshell32 -luuid -o "$stageWsl/tigr_shell.dll"
             $asset = Join-Path $output "tigr-files-$version-windows-x64.zip"
             Compress-Archive -LiteralPath $stage -DestinationPath $asset -Force
         } else {
+            Copy-Item -LiteralPath (Join-Path $pdfSource "lib/libpdfium.so") -Destination $stage -Force
+            wsl.exe -d $WslDistribution --exec cc -std=c11 -O2 -fPIC -shared -I "$pdfWsl/include" "$projectWsl/native/pdf/pdf_bridge.c" -L "$pdfWsl/lib" -lpdfium -o "$stageWsl/libtigr_pdf.so"
             $shimDirectory = Join-Path $sources["tigr_daomaiui"] "native/linux-x11"
             $shim = (wsl.exe -d $WslDistribution --exec wslpath -a $shimDirectory).Trim()
             $stageLinux = (wsl.exe -d $WslDistribution --exec wslpath -a $stage).Trim()

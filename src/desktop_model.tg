@@ -115,6 +115,7 @@ class DesktopPane:
     preview_file: str
     preview_member: str
     preview_revision: int
+    preview_page: int
     error: str
     filter: str
     sort_field: int
@@ -154,6 +155,7 @@ class DesktopPane:
         self.preview_member = ""
         self.error = ""
         self.preview_revision = 0
+        self.preview_page = 0
         self.filter = ""
         self.sort_field = 0
         self.sort_reverse = False
@@ -364,6 +366,7 @@ class DesktopPane:
         self.preview_name = row.entry.name
         self.preview_path = row.path if row.member == "" else row.path + "  ›  " + row.member
         self.preview_revision += 1
+        self.preview_page = 0
         self.preview_file = ""
         self.preview_member = ""
         self.preview_text = ""

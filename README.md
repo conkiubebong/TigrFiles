@@ -71,6 +71,12 @@ Chọn một mục vật lý rồi mở menu **Thao tác**. **Mở** dùng ứng
 
 **Mở bằng…** gọi hộp thoại hệ thống trên Windows. Trên Debian, Tigr Files liệt kê các ứng dụng mà GIO đăng ký cho loại tệp và dùng lựa chọn đó cho lần mở hiện tại.
 
+### Xem PDF
+
+Chọn một PDF trong danh sách, lưới, kết quả tìm kiếm hoặc bên trong ZIP để xem ở khung bên phải. Dùng hai mũi tên cạnh số trang để chuyển trang. Lưới và kết quả tìm kiếm dùng trang đầu làm ảnh thu nhỏ. Tệp có mật khẩu hiện thông báo khóa và có thể mở qua ứng dụng đọc PDF của hệ điều hành.
+
+Bản xem trước nhận PDF tối đa 8 MiB và vẽ từng trang ở độ phân giải tối đa 512 px mỗi cạnh. PDFium chạy trong tiến trình xem trước với bản dựng tắt V8 và XFA. Hai gói chứa thư viện và thông báo giấy phép tương ứng. [Bản dựng PDFium](https://github.com/bblanchon/pdfium-binaries/releases/tag/chromium%2F8206)
+
 ### Clipboard tệp
 
 Dùng **Ctrl+C**, **Ctrl+X** và **Ctrl+V** hoặc menu **Thao tác** để chuyển tệp giữa Tigr Files và các ứng dụng quản lý tệp. Clipboard Windows dùng danh sách tệp Unicode và cờ sao chép/di chuyển của Shell. Trên Debian X11, clipboard dùng danh sách URI tệp cục bộ và định dạng hành động của GNOME/KDE. Giữ cửa sổ Tigr mở cho đến khi ứng dụng đích đọc xong clipboard trên X11.
@@ -110,7 +116,7 @@ Chế độ Lưới và kết quả tìm kiếm hiện ảnh thu nhỏ PNG, JPEG
 
 ```powershell
 ./build.ps1
-Get-Content out/dist/SHA256SUMS-0.15.0
+Get-Content out/dist/SHA256SUMS-0.16.0
 ```
 
 Nếu checkout module nằm ở vị trí khác, truyền `-ModuleRoot` và `-HttpRepo`. Script kiểm SHA-256 của nguồn libwebp trước khi biên dịch bộ giải mã CPU đi kèm. Hai gói portable chứa bộ giải mã, tài sản giao diện, font DejaVu và thông báo giấy phép. Mỗi gói ghi phiên bản compiler, commit, target và thời điểm build trong `build.json`.

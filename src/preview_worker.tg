@@ -8,15 +8,18 @@ from image.tiff import TiffImage, decode_tiff
 from jpeg import JpegImage, jpeg_decode
 from preview_orientation import RasterFit, jpeg_orientation
 from preview_webp import webp_packet
+from preview_pdf import pdf_packet
 from preview_packet import PACKET_TEXT, PREVIEW_EDGE, THUMB_EDGE, pixel_packet
 from preview_pipe import write_preview_packet
 from tigr_http._bytes import decode_all, utf8, utf8_valid
 
 MAX_SOURCE_PIXELS = 2000000
 
-def native_image_type(name: str) -> str:
-    """Identify the raster formats available in both native builds."""
+def native_preview_type(name: str) -> str:
+    """Identify formats rendered as pixels in both native builds."""
     extension: str = host.path_ext(name).lower()
+    if extension == ".pdf":
+        return "application/pdf"
     if extension == ".png":
         return "image/png"
     if extension in [".jpg", ".jpeg"]:
@@ -110,16 +113,21 @@ def text_packet(text: str) -> list[int]:
     header: list[int] = [PACKET_TEXT, 0, 0, 0, 0]
     return header + utf8(text)
 
-def load_preview(root: str, path: str, member: str, thumb: bool) -> list[int]:
+def load_preview(root: str, path: str, member: str, thumb: bool, page: int = 0) -> list[int]:
     """Resolve a regular file or ZIP member and return a bounded preview."""
     selected: str = member if member != "" else path
-    image_type: str = native_image_type(selected)
+    image_type: str = native_preview_type(selected)
     if thumb and image_type == "":
         return []
     actual: str = resolve(root, path)
     if image_type != "":
         data: list[int] = preview_data(actual, member, image_type)
         bound: int = THUMB_EDGE if thumb else PREVIEW_EDGE
+        if image_type == "application/pdf":
+            packet: list[int] = pdf_packet(data, bound, page, thumb)
+            if len(packet) == 0 and not thumb:
+                return text_packet("PDF được bảo vệ bằng mật khẩu.")
+            return packet
         if image_type == "image/png":
             return png_packet(data, bound)
         if image_type == "image/jpeg":
@@ -143,11 +151,11 @@ def load_preview(root: str, path: str, member: str, thumb: bool) -> list[int]:
         text = text[0:12000] + "\n\nChỉ hiển thị phần đầu của tệp."
     return text_packet(text if text != "" else "(Tệp trống)")
 
-def run_preview(root: str, path: str, member: str, thumb: bool) -> None:
+def run_preview(root: str, path: str, member: str, thumb: bool, page: int = 0) -> None:
     """Return either one valid packet or no bytes when a thumbnail is unavailable."""
     packet: list[int] = []
     try:
-        packet = load_preview(host.real_path(root), path, member, thumb)
+        packet = load_preview(host.real_path(root), path, member, thumb, page)
     except Exception:
         if not thumb:
             packet = text_packet("Không thể đọc tệp hoặc tệp vượt giới hạn xem trước.")

@@ -3,8 +3,8 @@
 import browser_host as host
 from browser_process import ProcChild, proc_spawn
 from daomaiui.render.images import UiImages
-from preview_packet import MAX_PREVIEW_PACKET, PACKET_HEADER, PACKET_PIXELS, PACKET_TEXT, PREVIEW_EDGE, THUMB_EDGE
-from preview_worker import native_image_type
+from preview_packet import MAX_PREVIEW_PACKET, PACKET_HEADER, PACKET_PDF, PACKET_PIXELS, PACKET_TEXT, PDF_HEADER, PREVIEW_EDGE, THUMB_EDGE
+from preview_worker import native_preview_type
 from proc_command import ProcCommand, ProcResult
 from tigr_http._bytes import decode_all, utf8_valid
 
@@ -16,22 +16,25 @@ class MediaJob:
 
     child: ProcChild
     key: str
+    document: str
     running: bool
     abandoned: bool
 
     def __init__(self) -> None:
         self.child = ProcChild()
         self.key = ""
+        self.document = ""
         self.running = False
         self.abandoned = False
 
-    def start(self, root: str, key: str, path: str, member: str, thumb: bool) -> bool:
+    def start(self, root: str, key: str, path: str, member: str, thumb: bool, document: str = "", page: int = 0) -> bool:
         """Run another copy of the desktop executable with a private pipe."""
         self.key = key
+        self.document = document
         self.abandoned = False
         try:
             command: ProcCommand = ProcCommand(host.module_path())
-            command.args = ["--preview-worker", root, path, member, "thumb" if thumb else "preview"]
+            command.args = ["--preview-worker", root, path, member, "thumb" if thumb else "preview", str(page)]
             command.timeout_ms = WORKER_TIMEOUT_MS
             command.max_output = PACKET_HEADER + THUMB_EDGE * THUMB_EDGE * 4 if thumb else MAX_PREVIEW_PACKET
             self.child = proc_spawn(command)
@@ -73,22 +76,31 @@ class MediaPixels:
     width: int
     height: int
     pixels: list[int]
+    pages: int
 
     def __init__(self, packet: list[int], bound: int) -> None:
         self.width = 0
         self.height = 0
         self.pixels = []
-        if len(packet) < PACKET_HEADER or packet[0] != PACKET_PIXELS:
+        self.pages = 0
+        if len(packet) < PACKET_HEADER or packet[0] not in [PACKET_PDF, PACKET_PIXELS]:
+            return
+        header: int = PDF_HEADER if packet[0] == PACKET_PDF else PACKET_HEADER
+        if len(packet) < header:
             return
         width: int = packet[1] + packet[2] * 256
         height: int = packet[3] + packet[4] * 256
         if width < 1 or height < 1 or width > bound or height > bound:
             return
-        if len(packet) != PACKET_HEADER + width * height * 4:
+        if len(packet) != header + width * height * 4:
             return
+        if header == PDF_HEADER:
+            self.pages = packet[5] | packet[6] << 8 | packet[7] << 16 | packet[8] << 24
+            if self.pages <= 0:
+                return
         self.width = width
         self.height = height
-        for i in range(PACKET_HEADER, len(packet), 4):
+        for i in range(header, len(packet), 4):
             self.pixels.append(packet[i] | packet[i + 1] << 8 | packet[i + 2] << 16 | packet[i + 3] << 24)
 
 class WorkspaceMedia:
@@ -102,6 +114,8 @@ class WorkspaceMedia:
     preview_text: str
     preview_slot: int
     preview_has_image: bool
+    pdf_document: str
+    pdf_pages: int
     thumb_ids: dict[str, int]
     thumb_order: list[str]
     wanted_thumbs: dict[str, bool]
@@ -117,6 +131,8 @@ class WorkspaceMedia:
         self.preview_text = ""
         self.preview_slot = 0
         self.preview_has_image = False
+        self.pdf_document = ""
+        self.pdf_pages = 0
         self.thumb_ids = {}
         self.thumb_order = []
         self.wanted_thumbs = {}
@@ -142,6 +158,9 @@ class WorkspaceMedia:
                     else:
                         self.images.update(self.preview_slot, image.width, image.height, image.pixels)
                     self.preview_has_image = True
+                    if image.pages > 0:
+                        self.pdf_document = self.preview.document
+                        self.pdf_pages = image.pages
         if self.thumb.poll() and not self.thumb.abandoned and self.thumb.key in self.wanted_thumbs:
             thumbnail: MediaPixels = MediaPixels(self.thumb.packet(), THUMB_EDGE)
             if len(self.thumb_order) >= THUMB_CACHE:
@@ -158,15 +177,16 @@ class WorkspaceMedia:
         self.next_thumb = ""
         self.next_path = ""
 
-    def request_preview(self, root: str, key: str, path: str, member: str) -> int:
+    def request_preview(self, root: str, document: str, path: str, member: str, page: int = -1) -> int:
         """Return the matching image id or begin an asynchronous load."""
+        key: str = document + "/page/" + str(page) if page >= 0 else document
         self.wanted_preview = key
         if self.preview_key == key:
             return self.preview_slot if self.preview_has_image else 0
         if self.preview.running and self.preview.key != key:
             self.preview.cancel()
         if not self.preview.running:
-            if not self.preview.start(root, key, path, member, False):
+            if not self.preview.start(root, key, path, member, False, document, max(0, page)):
                 self.preview_key = key
                 self.preview_text = "Không thể mở tiến trình xem trước."
                 self.preview_has_image = False
@@ -174,7 +194,7 @@ class WorkspaceMedia:
 
     def thumbnail(self, path: str, size: int, modified: int) -> int:
         """Request an image only when its tile is being drawn."""
-        if native_image_type(path) == "":
+        if native_preview_type(path) == "":
             return 0
         key: str = path + chr(0) + str(size) + "/" + str(modified)
         if key in self.thumb_ids:
@@ -201,6 +221,8 @@ class WorkspaceMedia:
         self.thumb.cancel()
         self.preview_has_image = False
         self.preview_key = ""
+        self.pdf_document = ""
+        self.pdf_pages = 0
         for key in self.thumb_order:
             image: int = self.thumb_ids[key]
             if image > 0:
