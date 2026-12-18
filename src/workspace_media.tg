@@ -248,6 +248,6 @@ class WorkspaceMedia:
 
     def close(self) -> None:
         """Release all media when changing workspaces or closing the window."""
-        self.video.close()
+        self.video.stop()
         self.preview.stop()
         self.thumb.stop()

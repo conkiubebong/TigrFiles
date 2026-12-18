@@ -6,6 +6,7 @@ from browser_core import resolve
 from daomaiui.render.images import UiImages
 from tigr_http._bytes import utf8
 from video_native import tigr_video_close, tigr_video_control, tigr_video_open, tigr_video_poll, tigr_video_seek
+from video_stage import VideoStage
 
 VIDEO_WIDTH = 320
 VIDEO_HEIGHT = 180
@@ -53,6 +54,7 @@ class WorkspaceVideo:
     """Own one player and one reusable DaoMaiUI image."""
 
     images: UiImages
+    stage: VideoStage
     handle: int
     allocation: int
     frame: int
@@ -70,6 +72,7 @@ class WorkspaceVideo:
 
     def __init__(self, images: UiImages) -> None:
         self.images = images
+        self.stage = VideoStage()
         self.handle = 0
         self.allocation = 0
         self.frame = 0
@@ -92,11 +95,20 @@ class WorkspaceVideo:
             self.close()
             self.key = key
 
-    def play(self, root: str, file: str, format: int) -> None:
-        """Open the selected physical file through the workspace path checks."""
+    def play(self, root: str, file: str, member: str, format: int) -> None:
+        """Open a selected file or prepare one ZIP member in the background."""
         self.error = ""
         try:
-            actual: str = resolve(root, file)
+            if member != "":
+                self.stage.start(root, file, member, format)
+            else:
+                self.open_path(resolve(root, file), format)
+        except Exception as error:
+            self.error = str(error)
+
+    def open_path(self, actual: str, format: int) -> None:
+        """Pass a resolved file to the local-only, seekable libmpv stream."""
+        try:
             if not host.is_file(actual):
                 raise ValueError("Tệp không còn truy cập được.")
             data: list[int] = utf8(actual)
@@ -119,10 +131,18 @@ class WorkspaceVideo:
                 raise ValueError("Không đủ bộ nhớ để phát tệp.")
             self.frame = (self.allocation + 63) & ~63
         except Exception as error:
+            self.stage.cancel()
             self.error = str(error)
 
     def poll(self) -> None:
         """Paint fresh frames and collect playback state without waiting for a frame."""
+        try:
+            staged: str = self.stage.poll()
+            if staged != "":
+                self.open_path(staged, self.stage.format)
+        except Exception as error:
+            self.stage.cancel()
+            self.error = str(error)
         if self.handle == 0:
             return
         now: int = host.monotonic_millis()
@@ -165,12 +185,14 @@ class WorkspaceVideo:
             self.close()
             self.key = ""
         self.wanted = False
+        self.stage.reap()
 
     def close(self) -> None:
         """Release the decoder, frame buffer, and registered image."""
         if self.handle != 0:
             tigr_video_close(self.handle)
             self.handle = 0
+        self.stage.cancel()
         if self.allocation != 0:
             mem.free(self.allocation)
             self.allocation = 0
@@ -185,3 +207,8 @@ class WorkspaceVideo:
         self.duration = 0
         self.next_poll = 0
         self.error = ""
+
+    def stop(self) -> None:
+        """Release playback and wait for canceled staging on window shutdown."""
+        self.close()
+        self.stage.stop()

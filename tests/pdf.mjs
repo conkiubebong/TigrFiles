@@ -3,7 +3,7 @@ import {execFile} from "node:child_process";
 import {copyFile, mkdtemp, writeFile} from "node:fs/promises";
 import {join, resolve} from "node:path";
 import {promisify} from "node:util";
-import {crc32} from "node:zlib";
+import {singleEntryZip} from "./zip-fixture.mjs";
 
 const exec = promisify(execFile);
 const linux = process.platform === "linux";
@@ -48,34 +48,9 @@ function sampleDocument() {
   return text + `trailer\n<< /Size ${offsets.length + 1} /Root 1 0 R >>\nstartxref\n${xref}\n%%EOF\n`;
 }
 
-function storedZip(name, body) {
-  const filename = Buffer.from(name);
-  const data = Buffer.from(body);
-  const localHeader = Buffer.alloc(30);
-  const central = Buffer.alloc(46);
-  const end = Buffer.alloc(22);
-  localHeader.writeUInt32LE(0x04034b50);
-  central.writeUInt32LE(0x02014b50);
-  end.writeUInt32LE(0x06054b50);
-  central.writeUInt16LE(20, 4);
-  for (const [header, offset] of [[localHeader, 4], [central, 6]]) {
-    header.writeUInt16LE(20, offset);
-    header.writeUInt16LE(0x800, offset + 2);
-    header.writeUInt32LE(crc32(data), offset + 10);
-    header.writeUInt32LE(data.length, offset + 14);
-    header.writeUInt32LE(data.length, offset + 18);
-    header.writeUInt16LE(filename.length, offset + 22);
-  }
-  end.writeUInt16LE(1, 8);
-  end.writeUInt16LE(1, 10);
-  end.writeUInt32LE(central.length + filename.length, 12);
-  end.writeUInt32LE(localHeader.length + filename.length + data.length, 16);
-  return Buffer.concat([localHeader, filename, data, central, filename, end]);
-}
-
 const sample = sampleDocument();
 await writeFile(join(local, "Báo cáo.pdf"), sample);
-await writeFile(join(local, "Báo cáo.pdf.zip"), storedZip("Báo cáo.pdf", sample));
+await writeFile(join(local, "Báo cáo.pdf.zip"), singleEntryZip("Báo cáo.pdf", sample));
 await writeFile(join(local, "PDF lỗi.pdf"), "%PDF- broken");
 await copyFile("tests/fixtures/media/locked.pdf", join(local, "PDF khóa.pdf"));
 await writeFile(join(local, "oversized.pdf"), Buffer.alloc(8 * 1024 * 1024 + 1));

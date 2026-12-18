@@ -2169,12 +2169,16 @@ class DesktopView:
         video.watch(pane.preview_key())
         video.poll()
         active: bool = video.handle != 0
-        caption: str = "Phát lại" if video.state == 2 else ("Tạm dừng" if active and not video.paused else "Phát")
-        if action(ui, "video-play", caption, x + 24, 235, 82, 30, self.small, False, True, caption):
-            if active:
+        staging: bool = video.stage.running and not video.stage.abandoned
+        caption: str = "Hủy" if staging else ("Phát lại" if video.state == 2 else ("Tạm dừng" if active and not video.paused else "Phát"))
+        enabled: bool = staging or not video.stage.running or pane.preview_member == ""
+        if action(ui, "video-play", caption, x + 24, 235, 82, 30, self.small, False, enabled, "Hủy chuẩn bị phát" if staging else caption):
+            if staging:
+                video.stage.cancel()
+            elif active:
                 video.control(0)
             else:
-                video.play(self.root, pane.preview_file, format)
+                video.play(self.root, pane.preview_file, pane.preview_member, format)
         if active:
             audio: str = "Bật tiếng" if video.muted else "Tắt tiếng"
             if action(ui, "video-mute", audio, x + 112, 235, width - 136, 30, self.small, False, True, audio):
@@ -2191,6 +2195,8 @@ class DesktopView:
             self.paint_media(ui, video.image, x + 23, 328, width - 46, max(1, height - 352))
         elif video.error != "":
             label(ui, x + 24, 272, width - 48, video.error, self.small, MUTED)
+        elif staging:
+            label(ui, x + 24, 272, width - 48, "Đang chuẩn bị phát từ ZIP…", self.small, MUTED)
         elif active and video.state == 0:
             label(ui, x + 24, 309, width - 48, "Đang tải…", self.small, MUTED)
 
@@ -2309,7 +2315,7 @@ class DesktopView:
             document: str = pane.preview_key()
             selected: str = pane.preview_member if pane.preview_member != "" else pane.preview_file
             format: int = video_format(selected)
-            if format >= 0 and pane.preview_member == "":
+            if format >= 0:
                 self.draw_video(ui, pane, format, x, width, height)
                 return
             pdf: bool = selected.lower().endswith(".pdf")

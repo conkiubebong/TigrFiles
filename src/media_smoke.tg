@@ -83,14 +83,20 @@ class MediaSmoke:
             "Tới 10 giây", "@video-green", "Tắt tiếng", "@video-muted",
             "Âm thanh thử.wav", "@video-closed", "Phát", "@audio-playing", "Tạm dừng", "@audio-paused",
             "Vị trí phát", "@audio-middle", "đọc.txt", "@video-closed",
-            "Lỗi.wav", "Phát", "@audio-error"
+            "Lỗi.wav", "Phát", "@audio-error",
+            "Bung Video trong ZIP.zip", "Bung Phim", "Cảnh phim.mp4", "Phát", "@zip-video-red",
+            "Tạm dừng", "@video-paused", "Tới 10 giây", "@video-green", "Thu gọn Video trong ZIP.zip",
+            "đọc.txt", "@video-closed", "Bung Âm thanh trong ZIP.zip", "Bản thu.wav", "Phát", "@audio-playing",
+            "Thu gọn Âm thanh trong ZIP.zip", "đọc.txt", "@video-closed",
+            "Bung CRC.zip", "Sai mã.mp4", "Phát", "@zip-crc", "Thu gọn CRC.zip",
+            "Bung Giới hạn.zip", "Lớn.mp4", "Phát", "@zip-limit"
         ]
 
     def verify_video(self, app: DesktopView, action: str, painted: int) -> bool:
         """Check decoder state and distinct frames in the DaoMaiUI image registry."""
         video = app.media.video
         if action == "@video-closed":
-            return video.handle == 0 and video.image == 0
+            return video.handle == 0 and video.image == 0 and video.stage.directory == ""
         if action == "@audio-playing":
             return video.state == 1 and video.duration == 24 and video.position >= 1 and video.image == 0 and video.frame_capacity == 0
         if action == "@audio-paused":
@@ -99,6 +105,10 @@ class MediaSmoke:
             return video.paused and video.position >= 11 and video.position <= 12
         if action == "@audio-error":
             return video.handle == 0 and video.error == "Không giải mã được tệp."
+        if action == "@zip-crc":
+            return video.handle == 0 and video.stage.directory == "" and video.error == "Không thể chuẩn bị video hoặc âm thanh trong ZIP."
+        if action == "@zip-limit":
+            return video.handle == 0 and video.stage.directory == "" and video.error == "Tệp trong ZIP vượt giới hạn phát 512 MiB."
         if action == "@video-paused":
             return video.paused
         if action == "@video-muted":
@@ -108,7 +118,9 @@ class MediaSmoke:
         color: int = app.media.images.pixel(video.image, 160, 90)
         red: int = (color >> 16) & 255
         green: int = (color >> 8) & 255
-        if action == "@video-red":
+        if action == "@video-red" or action == "@zip-video-red":
+            if action == "@zip-video-red" and video.stage.directory == "":
+                return False
             return red > 210 and green < 50
         return action == "@video-green" and video.paused and green > 175 and red < 55
 
@@ -132,7 +144,7 @@ class MediaSmoke:
             if ui.draw.cmds[i] == DUI_CMD_IMAGE:
                 painted += 1
         ready: bool = False
-        if self.moving and (action.startswith("@video-") or action.startswith("@audio-")):
+        if self.moving and (action.startswith("@video-") or action.startswith("@audio-") or action.startswith("@zip-")):
             ready = self.verify_video(app, action, painted)
         elif self.pdf and action.startswith("@pdf-"):
             if action == "@pdf-error":
@@ -177,7 +189,7 @@ class MediaSmoke:
         if self.stage < len(self.steps):
             return False
         if self.moving:
-            print("DaoMaiUI video frames and audio playback, pause, seek, mute and selection cleanup passed")
+            print("DaoMaiUI video and audio playback on disk and in ZIP, seek, mute and selection cleanup passed")
         elif self.pdf:
             print("DaoMaiUI PDF pages, zoom, pan, fit and selection reset passed")
         else:

@@ -1,0 +1,129 @@
+"""Stage one checked ZIP member as a seekable local playback input."""
+
+import browser_host as host
+from archive_request import ZIP_BYTES
+from browser_core import resolve, safe_member
+from browser_process import ProcChild, proc_spawn
+from proc_command import ProcCommand, ProcResult
+from tigr_http._bytes import decode_all, utf8_valid
+from zip_file import EntryReader, ZipFile, ZipFileEntry
+from zip_sys import sys_close, sys_create, sys_write
+
+STAGE_PREFIX = ".tigr-files-media-"
+
+def run_video_stage(root: str, path: str, member: str, directory: str) -> None:
+    """Copy only the requested member and publish its name after CRC verification."""
+    try:
+        actual: str = resolve(host.real_path(root), path)
+        if not safe_member(member) or not actual.lower().endswith(".zip") or not host.is_file(actual):
+            raise ValueError("Invalid archive or member")
+        if not host.path_base(directory).startswith(STAGE_PREFIX) or host.lstat(directory).kind != host.FILE_DIR:
+            raise ValueError("Invalid staging directory")
+        archive: ZipFile = ZipFile(actual)
+        try:
+            index: int = archive.find(member)
+            if index < 0:
+                raise ValueError("Missing member")
+            entry: ZipFileEntry = archive.entries[index]
+            if not entry.is_regular() or entry.is_symlink() or entry.flags & 1 != 0 or entry.method not in [0, 8]:
+                raise ValueError("Unsupported member")
+            if entry.size < 0 or entry.size > ZIP_BYTES:
+                print("limit")
+                return
+            reader: EntryReader = archive.open_entry(index)
+            target: str = host.make_temp_file(directory, "media-")
+            output: int = sys_create(target)
+            if output == -1:
+                raise ValueError("Could not open temporary file")
+            try:
+                while not reader.done:
+                    data: list[int] = reader.read()
+                    if len(data) > 0 and not sys_write(output, data):
+                        raise ValueError("Could not write temporary file")
+            finally:
+                sys_close(output)
+            print(host.path_base(target))
+        finally:
+            archive.close()
+    except Exception:
+        print("error")
+
+class VideoStage:
+    """Own the ZIP worker and its scratch directory until playback stops."""
+
+    child: ProcChild
+    directory: str
+    running: bool
+    abandoned: bool
+    format: int
+
+    def __init__(self) -> None:
+        self.child = ProcChild()
+        self.directory = ""
+        self.running = False
+        self.abandoned = False
+        self.format = -1
+
+    def start(self, root: str, path: str, member: str, format: int) -> None:
+        """Start cancellable decompression off the UI thread."""
+        self.directory = host.real_path(host.make_temp_dir("", STAGE_PREFIX))
+        self.format = format
+        self.abandoned = False
+        command: ProcCommand = ProcCommand(host.module_path())
+        command.args = ["--video-stage", root, path, member, self.directory]
+        command.timeout_ms = 120000
+        command.max_output = 1024
+        try:
+            self.child = proc_spawn(command)
+            self.running = True
+        except Exception:
+            self.clean()
+            raise ValueError("Không thể bắt đầu đọc video hoặc âm thanh trong ZIP.")
+
+    def poll(self) -> str:
+        """Return the verified file path once it is ready."""
+        if not self.running or self.abandoned or self.child.pump(0):
+            return ""
+        self.running = False
+        result: ProcResult = self.child.result()
+        if result.success() and not result.stdout_truncated and utf8_valid(result.stdout, 0, len(result.stdout)):
+            name: str = decode_all(result.stdout).strip()
+            if name == "limit":
+                raise ValueError("Tệp trong ZIP vượt giới hạn phát 512 MiB.")
+            if name.startswith("media-") and "/" not in name and "\\" not in name and ":" not in name and chr(0) not in name:
+                path: str = host.path_join(self.directory, name)
+                if host.lstat(path).kind == host.FILE_REGULAR:
+                    return path
+        raise ValueError("Không thể chuẩn bị video hoặc âm thanh trong ZIP.")
+
+    def cancel(self) -> None:
+        """Cancel a pending read or remove the staging file after playback."""
+        if self.running:
+            if not self.abandoned:
+                self.abandoned = True
+                self.child.kill()
+        else:
+            self.clean()
+
+    def reap(self) -> None:
+        """Remove canceled work only after the worker has left the file."""
+        if self.running and self.abandoned and not self.child.pump(0):
+            self.running = False
+            self.clean()
+
+    def stop(self) -> None:
+        """Reap the worker before closing the workspace."""
+        self.cancel()
+        if self.running:
+            self.child.wait()
+            self.running = False
+            self.clean()
+
+    def clean(self) -> None:
+        """Remove scratch data without interfering with the browsed archive."""
+        if self.directory != "":
+            try:
+                host.remove_all(self.directory)
+            except Exception:
+                pass
+            self.directory = ""

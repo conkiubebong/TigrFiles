@@ -150,6 +150,8 @@ Chọn một tệp cục bộ rồi nhấn **Phát** trong khung **Xem trước*
 
 Hỗ trợ video MP4, M4V, MOV, MKV, WebM, AVI, TS, M2TS, OGV, OGG và FLV tùy codec bên trong. DaoMaiUI vẽ khung hình có kích thước tối đa 320 × 180 bằng CPU. Các tệp âm thanh WAV, MP3, FLAC, AAC, M4A, MKA, WebA, OGA và Opus dùng cùng bộ điều khiển.
 
+Có thể bung ZIP rồi chọn một tệp âm thanh hoặc video bên trong để phát. Bộ phát chuẩn bị riêng mục được chọn ở thư mục tạm, hỗ trợ tua sau khi kiểm xong CRC và dọn dữ liệu tạm khi dừng. Có thể hủy trong lúc chuẩn bị. Mỗi mục được phép có tối đa 512 MiB sau giải nén.
+
 Bộ phát sử dụng libmpv nạp khi cần. Trên Debian 13, cài gói `libmpv2`. Trên Windows x64, đặt `libmpv-2.dll` từ bản libmpv LGPL x86-64 cùng thư mục với `tigr-files.exe`. [Gói Debian](https://packages.debian.org/trixie/amd64/libmpv2) · [Bản phát hành libmpv Windows](https://github.com/mpv-player/mpv/releases/tag/v0.42.0)
 
 ## Phạm vi hỗ trợ
@@ -166,14 +168,14 @@ Bộ phát sử dụng libmpv nạp khi cần. Trên Debian 13, cài gói `libmp
 
 ```powershell
 pwsh -File ./build.ps1
-Get-Content out/dist/SHA256SUMS-0.31.0
+Get-Content out/dist/SHA256SUMS-0.32.0
 ```
 
 Nếu checkout module nằm ở vị trí khác, truyền `-ModuleRoot` và `-HttpRepo`. Script kiểm SHA-256 của nguồn libwebp trước khi biên dịch bộ giải mã CPU đi kèm. Hai gói portable chứa bộ giải mã, tài sản giao diện, font DejaVu và thông báo giấy phép. Mỗi gói ghi phiên bản compiler, commit, target và thời điểm build trong `build.json`.
 
 Để kiểm ZIP và thao tác tệp, trỏ `TIGR_NATIVE_BIN` vào `tigr-files.exe` trên Windows hoặc `tigr-files` trên Debian rồi chạy `node tests/archive.mjs`, `node tests/archive_control.mjs` và `node tests/operations.mjs` tại thư mục dự án. Debian cần `xvfb` và `xauth` để replay giao diện từ terminal. Khi kiểm một ổ ext4 đã gắn, đặt `TIGR_TEST_VOLUME` bằng đường dẫn vào ổ để `tests/operations.mjs` tạo thư mục thử ở đó.
 
-`node tests/video.mjs` dùng video và âm thanh tổng hợp để kiểm khung hình, tạm dừng, tua tới một thời điểm, tắt tiếng, nhận lỗi giải mã và dừng khi chuyển mục. Bài kiểm cần libmpv tại vị trí nêu ở phần xem video.
+`node tests/video.mjs` dùng video và âm thanh tổng hợp để kiểm phát từ ổ đĩa và ZIP, khung hình, tua, tắt tiếng, xử lý ZIP hỏng hoặc quá giới hạn và dọn dẹp khi chuyển mục. Bài kiểm cần libmpv tại vị trí nêu ở phần xem video.
 
 `tests/fixture.ps1` tạo dữ liệu mẫu. `tests/smoke.mjs` kiểm API trên Windows và Debian, và có thể dùng Playwright để kiểm dải tab, mở nhánh và bố cục hẹp của bản Web. `tests/operations.mjs` kiểm lỗi trùng tên, hai tác vụ đồng thời, ZIP lỗi và di chuyển qua phân vùng. "tests/media.mjs" kiểm gói ảnh trong pipe, thumbnail Lưới và tìm kiếm, lỗi giải mã và việc đổi ảnh đang chọn. Cửa sổ DaoMaiUI native có chế độ `--smoke OUTPUT_PREFIX` cho fixture, lưu ảnh framebuffer và JSON cây widget. `--smoke-ops OUTPUT_PREFIX` thao tác qua các nút thật của cửa sổ và kiểm tra kết quả trên ổ đĩa. Chạy chế độ này trên bản sao fixture riêng.
 

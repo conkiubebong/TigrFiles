@@ -10,6 +10,8 @@
 
 #ifdef _WIN32
 #define WIN32_LEAN_AND_MEAN
+#include <fcntl.h>
+#include <io.h>
 #include <windows.h>
 #define EXPORT __declspec(dllexport)
 #define seek64 _fseeki64
@@ -84,10 +86,20 @@ static FILE *open_file(const char *path) {
     if (length < 1 || length > 32768) return NULL;
     wchar_t *wide = malloc((size_t)length * sizeof(*wide));
     if (!wide) return NULL;
-    FILE *file = NULL;
+    HANDLE handle = INVALID_HANDLE_VALUE;
+    /* Preview workers inherit their pipes, so playback must not leak its input into them. */
     if (MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, path, -1, wide, length))
-        file = _wfopen(wide, L"rb");
+        handle = CreateFileW(wide, GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
+                             NULL, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, NULL);
     free(wide);
+    if (handle == INVALID_HANDLE_VALUE) return NULL;
+    int fd = _open_osfhandle((intptr_t)handle, _O_RDONLY | _O_BINARY | _O_NOINHERIT);
+    if (fd < 0) {
+        CloseHandle(handle);
+        return NULL;
+    }
+    FILE *file = _fdopen(fd, "rb");
+    if (!file) _close(fd);
     return file;
 #else
     return fopen(path, "rb");
