@@ -24,7 +24,7 @@ from tigr_http._bytes import utf8
 from folder_order import DENSITY_LABELS, GRID_SIZE_LABELS, DATE_GROUPS, GROUP_LABELS, SORT_LABELS, TYPE_GROUPS, FolderOrder, calendar_day, modified_text
 from browser_calendar import current_seconds
 from workspace_session import MAX_PINS, MAX_RECENT, MAX_TABS, encode_path, folder_available, restore_location
-from workspace_settings import LAUNCHER_KEYS, SETTINGS, VIEW_LABELS, WorkspaceSettings
+from workspace_settings import LAUNCHER_KEYS, SETTINGS, VIEW_LABELS, WorkspaceSettings, global_chord_from_event, global_chord_from_text, global_chord_label, global_key_name, GLOBAL_MODIFIERS
 import browser_host as host
 from browser_core import decode_path, resolve
 from file_operations import nested_path, same_path
@@ -223,8 +223,13 @@ class DesktopView:
     launcher_hidden: bool
     launcher_query: str
     launcher_focus: bool
-    global_shortcut: bool
-    shortcut_change: bool
+    global_shortcut: int
+    shortcut_request: int
+    shortcut_edit: bool
+    shortcut_capture: bool
+    shortcut_key: str
+    shortcut_mod: int
+    shortcut_notice: str
     launcher_result: int
     launcher_selected: str
     launcher_error: str
@@ -301,8 +306,13 @@ class DesktopView:
         self.launcher_rows = []
         self.launcher_cache = ""
         self.launcher_hidden = False
-        self.global_shortcut = False
-        self.shortcut_change = False
+        self.global_shortcut = 0
+        self.shortcut_request = -1
+        self.shortcut_edit = False
+        self.shortcut_capture = False
+        self.shortcut_key = ""
+        self.shortcut_mod = 0
+        self.shortcut_notice = ""
         self.launcher_query = ""
         self.launcher_focus = False
         self.launcher_result = 0
@@ -367,6 +377,8 @@ class DesktopView:
                     self.sidebar_open = "s" in fields[4]
                     self.show_preview = "p" in fields[4]
                     self.night = "d" in fields[4]
+                elif fields[0] == "launcher-hotkey":
+                    self.settings.restore_global_chord(fields)
                 elif fields[0] == "preferences":
                     self.settings.restore(fields)
                 elif fields[0] in ["pin", "recent"] and len(fields) == 2:
@@ -423,7 +435,7 @@ class DesktopView:
     def session_state(self) -> str:
         """Capture layout and navigable paths without storing search terms."""
         flags: str = ("s" if self.sidebar_open else "") + ("p" if self.show_preview else "") + ("d" if self.night else "")
-        rows: list[str] = ["layout|" + str(self.active) + "|" + str(self.side_width) + "|" + str(self.preview_width) + "|" + flags, self.settings.record()]
+        rows: list[str] = ["layout|" + str(self.active) + "|" + str(self.side_width) + "|" + str(self.preview_width) + "|" + flags, self.settings.record(), self.settings.global_record()]
         for tab in self.tabs:
             line: str = "tab|" + str(tab.mode) + "|" + encode_path(tab.location)
             if tab.tab_id in self.splits:
@@ -823,8 +835,9 @@ class DesktopView:
             ui.menu_separator()
             if ui.menu_item(self.settings.launcher_label()):
                 self.open_launcher(ui)
-            if ui.menu_item(("Tắt" if self.global_shortcut else "Bật") + " Ctrl+Space toàn hệ thống"):
-                self.shortcut_change = True
+            system_chord: int = self.global_shortcut if self.global_shortcut != 0 else self.settings.global_chord
+            if ui.menu_item(("Tắt " if self.global_shortcut != 0 else "Bật ") + global_chord_label(system_chord) + " toàn hệ thống"):
+                self.shortcut_request = 0 if self.global_shortcut != 0 else system_chord
             if ui.menu_item("Lịch sử thao tác"):
                 self.open_history(ui)
             if ui.menu_item_enabled("Duyệt Thùng rác", not self.shell.running and not self.files.running and not self.files.continuing):
@@ -968,7 +981,11 @@ class DesktopView:
     def draw_settings(self, ui: Ui) -> None:
         """Group workspace preferences into compact, keyboard-accessible pages."""
         if not ui.begin_modal(SETTINGS, 560):
+            self.shortcut_edit = False
+            self.shortcut_capture = False
             return
+        if self.shortcut_capture and self.settings_page == 2:
+            self.capture_global_chord(ui)
         ui.label("Cài đặt không gian làm việc")
         ui.begin_row()
         self.settings_page = ui.radio("Giao diện", self.settings_page, 0)
@@ -1007,14 +1024,78 @@ class DesktopView:
                 self.settings.launcher_key = ui.radio(LAUNCHER_KEYS[i], self.settings.launcher_key, i)
             ui.end_row()
             ui.separator()
-            if ui.checkbox("Ctrl+Space toàn hệ thống", self.global_shortcut) != self.global_shortcut:
-                self.shortcut_change = True
-            if self.files.notice.find("Ctrl+Space") >= 0:
-                ui.label_wrap(self.files.notice, 0)
+            enabled: bool = self.global_shortcut != 0
+            if ui.checkbox("Bật phím tắt toàn hệ thống", enabled) != enabled:
+                self.shortcut_request = 0 if enabled else self.settings.global_chord
+            chord: str = global_chord_label(self.settings.global_chord)
+            ui.label("Tổ hợp đã chọn  " + chord)
+            if enabled and self.global_shortcut != self.settings.global_chord:
+                ui.label("Tổ hợp đang hoạt động  " + global_chord_label(self.global_shortcut))
+            if self.shortcut_edit:
+                self.draw_shortcut_editor(ui)
+            elif ui.button("Đổi tổ hợp toàn hệ thống"):
+                self.shortcut_edit = True
+                self.shortcut_key = global_key_name(self.settings.global_chord % 256)
+                self.shortcut_mod = self.settings.global_chord // 256 - 2
+                self.shortcut_notice = ""
+            if self.shortcut_notice != "":
+                ui.label_wrap(self.shortcut_notice, 0)
+        if self.settings_page != 2:
+            self.shortcut_edit = False
+            self.shortcut_capture = False
         ui.separator()
         if ui.button("Đóng cài đặt"):
             ui.close_modal()
         ui.end_modal()
+
+    def draw_shortcut_editor(self, ui: Ui) -> None:
+        """Edit the chord by name or capture it from native key events."""
+        ui.begin_row()
+        ui.set_next_width(135)
+        self.shortcut_mod = ui.combo("Phím bổ trợ", self.shortcut_mod, GLOBAL_MODIFIERS)
+        ui.set_next_width(84)
+        self.shortcut_key = ui.text_edit("Phím chính", self.shortcut_key)[:8]
+        ui.end_row()
+        if ui.button("Hủy nhận phím" if self.shortcut_capture else "Nhận phím bấm"):
+            self.shortcut_capture = not self.shortcut_capture
+        if self.shortcut_capture:
+            ui.label_wrap("Nhấn tổ hợp mới. Dùng Esc để dừng nhận phím.", 0)
+        else:
+            ui.label_wrap("Nhập một chữ, số, Space hoặc F1–F12.", 0)
+        ui.begin_row()
+        if ui.button("Lưu tổ hợp"):
+            chord: int = global_chord_from_text(self.shortcut_mod + 2, self.shortcut_key)
+            if chord == 0:
+                self.shortcut_notice = "Phím chính không hợp lệ."
+            else:
+                self.shortcut_edit = False
+                self.shortcut_capture = False
+                if self.global_shortcut != 0:
+                    self.shortcut_request = chord
+                else:
+                    self.settings.global_chord = chord
+                    self.shortcut_notice = "Đã lưu " + global_chord_label(chord) + "."
+        if ui.button("Hủy sửa"):
+            self.shortcut_edit = False
+            self.shortcut_capture = False
+        ui.end_row()
+
+    def capture_global_chord(self, ui: Ui) -> None:
+        """Accept one portable chord while the shortcut editor has focus."""
+        i: int = 0
+        while i + 3 < len(ui.events):
+            if ui.events[i] == DUI_EV_KEY_DOWN and ui.events[i + 3] == 0:
+                key: int = ui.events[i + 1]
+                if key == DUI_KEY_ESCAPE:
+                    self.shortcut_capture = False
+                    return
+                chord: int = global_chord_from_event(ui.events[i + 2], key)
+                if chord != 0:
+                    self.shortcut_capture = False
+                    self.shortcut_mod = chord // 256 - 2
+                    self.shortcut_key = global_key_name(chord % 256)
+                    return
+            i += DUI_EV_STRIDE
 
     def refresh_locations(self) -> None:
         """Pick up mount and drive changes without resetting the typed path."""

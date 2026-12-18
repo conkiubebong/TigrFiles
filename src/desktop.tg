@@ -32,18 +32,23 @@ from drag_smoke import DragSmoke
 from archive_smoke import ArchiveSmoke
 from clipboard_smoke import ClipboardSmoke
 from history_smoke import HistorySmoke
+from workspace_settings import global_chord_label
 from desktop_view import DesktopView, ACCENT, ACTIVE, BG, INK, LINE, MUTED, SURFACE
 
-def update_global_shortcut(window: UiWindow, app: DesktopView, enabled: bool) -> None:
-    """Report registration failures while keeping the workspace usable."""
-    state: int = set_global_shortcut(window, enabled)
+def update_global_shortcut(window: UiWindow, app: DesktopView, chord: int) -> None:
+    """Apply a system shortcut and retain the active one on registration failure."""
+    state: int = set_global_shortcut(window, chord)
+    name: str = global_chord_label(chord if chord != 0 else app.settings.global_chord)
     if state == 1:
-        app.global_shortcut = enabled
-        app.files.notice = "Đã bật Ctrl+Space toàn hệ thống." if enabled else "Đã tắt Ctrl+Space toàn hệ thống."
+        app.global_shortcut = chord
+        if chord != 0:
+            app.settings.global_chord = chord
+        app.shortcut_notice = "Đã bật " + name + " toàn hệ thống." if chord != 0 else "Đã tắt " + name + " toàn hệ thống."
     elif state < 0:
-        app.files.notice = "Ctrl+Space toàn hệ thống cần phiên X11."
+        app.shortcut_notice = name + " toàn hệ thống cần phiên X11."
     else:
-        app.files.notice = "Không đăng ký được Ctrl+Space toàn hệ thống. Có thể phím đang được ứng dụng khác sử dụng."
+        app.shortcut_notice = "Không đăng ký được " + name + " toàn hệ thống. Có thể phím đang được ứng dụng khác sử dụng."
+    app.files.notice = app.shortcut_notice
 
 def main() -> None:
     """Open the platform window and render the shared DaoMaiUI workspace."""
@@ -182,8 +187,8 @@ def main() -> None:
         app.open_launcher(ui)
     inspect: bool = len(args) == 3 and args[1] == "--inspect"
     if global_shortcut:
-        update_global_shortcut(window, app, True)
-        print("Global Ctrl+Space registered" if app.global_shortcut else app.files.notice)
+        update_global_shortcut(window, app, app.settings.global_chord)
+        print("Global " + global_chord_label(app.global_shortcut) + " registered" if app.global_shortcut != 0 else app.files.notice)
     server: Loopback = Loopback(int(args[2]) if inspect else -1)
     token: str = ""
     if inspect and server.fd < 0:
@@ -245,14 +250,14 @@ def main() -> None:
             history_smoke.feed(frame, ui)
         app.poll_files()
         ui.begin_frame(frame)
-        if app.global_shortcut and poll_global_shortcut(window) and len(ui.modals) == 0:
+        if app.global_shortcut != 0 and poll_global_shortcut(window) and len(ui.modals) == 0:
             app.open_launcher(ui)
         app.draw(ui)
         ui.end_frame()
         frame.frame_done()
-        if app.shortcut_change:
-            app.shortcut_change = False
-            update_global_shortcut(window, app, not app.global_shortcut)
+        if app.shortcut_request >= 0:
+            update_global_shortcut(window, app, app.shortcut_request)
+            app.shortcut_request = -1
         present(window, pixels, ui.draw, app.media.images)
         count += 1
         if server.fd >= 0:
@@ -291,6 +296,8 @@ def main() -> None:
                 app.launcher_apps.close()
                 app.shell.stop()
                 app.media.close()
+                if next_app.global_shortcut != 0 and next_app.global_shortcut != next_app.settings.global_chord:
+                    update_global_shortcut(window, next_app, next_app.settings.global_chord)
                 app = next_app
                 session = next_session
             except Exception as error:
@@ -350,8 +357,8 @@ def main() -> None:
     server.close()
     if app.clipboard_native:
         app.clipboard.close()
-    if app.global_shortcut:
-        set_global_shortcut(window, False)
+    if app.global_shortcut != 0:
+        set_global_shortcut(window, 0)
     window.close()
 
 main()

@@ -1,14 +1,17 @@
 /* Build with the pinned DaoMaiUI X11 shim so its opaque handle stays private. */
 #include "daomaiui_x11.c"
 #include <X11/keysym.h>
+#include "hotkey_chord.h"
 
 static Display *shortcut_display;
 static dm_x11_window *shortcut_window;
+static int active_chord;
+static Display *grab_target;
 static XErrorHandler previous_handler;
 static int registration_error;
 
 static int catch_grab_error(Display *display, XErrorEvent *event) {
-    if (display == shortcut_display) {
+    if (display == grab_target) {
         registration_error = 1;
         return 0;
     }
@@ -29,52 +32,66 @@ static unsigned int lock_modifiers(Display *display) {
         }
         XFreeModifiermap(map);
     }
-    return mask & ~ControlMask;
+    return mask;
 }
 
 static void close_shortcut(void) {
     if (shortcut_display) XCloseDisplay(shortcut_display);
     shortcut_display = NULL;
     shortcut_window = NULL;
+    active_chord = 0;
 }
 
-int32_t tigr_hotkey_set(uint64_t handle, int32_t enable) {
+int32_t tigr_hotkey_set(uint64_t handle, int32_t chord) {
     dm_x11_window *window = from_handle(handle);
-    if (!enable) {
+    if (!chord) {
         if (window && window == shortcut_window) close_shortcut();
         return 1;
     }
     const char *session = getenv("XDG_SESSION_TYPE");
     const char *wayland = getenv("WAYLAND_DISPLAY");
     if ((session && strcmp(session, "wayland") == 0) || (wayland && wayland[0])) return -1;
-    if (window && window == shortcut_window) return 1;
-    if (!window || shortcut_display) return 0;
-    shortcut_display = XOpenDisplay(DisplayString(window->display));
-    if (!shortcut_display) return 0;
-    KeyCode key = XKeysymToKeycode(shortcut_display, XK_space);
+    int mods = chord / 256;
+    int code = chord % 256;
+    if (!window || (shortcut_window && shortcut_window != window) || !tigr_valid_chord(mods, code)) return 0;
+    if (active_chord == chord) return 1;
+
+    Display *candidate = XOpenDisplay(DisplayString(window->display));
+    if (!candidate) return 0;
+    KeySym symbol = (KeySym)code;
+    if (code >= TIGR_F1) symbol = XK_F1 + (KeySym)(code - TIGR_F1);
+    KeyCode key = XKeysymToKeycode(candidate, symbol);
     if (!key) {
-        close_shortcut();
+        XCloseDisplay(candidate);
         return 0;
     }
-    unsigned int locks = lock_modifiers(shortcut_display);
+    unsigned int modifiers = (mods & TIGR_CONTROL ? ControlMask : 0) |
+                             (mods & TIGR_ALT ? Mod1Mask : 0) |
+                             (mods & TIGR_SHIFT ? ShiftMask : 0);
+    unsigned int locks = lock_modifiers(candidate) & ~modifiers;
     registration_error = 0;
+    grab_target = candidate;
     previous_handler = XSetErrorHandler(catch_grab_error);
-    for (int screen = 0; screen < ScreenCount(shortcut_display); ++screen) {
-        Window root = RootWindow(shortcut_display, screen);
+    for (int screen = 0; screen < ScreenCount(candidate); ++screen) {
+        Window root = RootWindow(candidate, screen);
         unsigned int extra = locks;
         for (;;) {
-            XGrabKey(shortcut_display, key, ControlMask | extra, root, False, GrabModeAsync, GrabModeAsync);
+            XGrabKey(candidate, key, modifiers | extra, root, False, GrabModeAsync, GrabModeAsync);
             if (!extra) break;
             extra = (extra - 1) & locks;
         }
     }
-    XSync(shortcut_display, False);
+    XSync(candidate, False);
     XSetErrorHandler(previous_handler);
+    grab_target = NULL;
     if (registration_error) {
-        close_shortcut();
+        XCloseDisplay(candidate);
         return 0;
     }
+    close_shortcut();
+    shortcut_display = candidate;
     shortcut_window = window;
+    active_chord = chord;
     return 1;
 }
 

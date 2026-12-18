@@ -1,11 +1,53 @@
 """Defaults and shortcut choices stored in a workspace session."""
 
-from daomaiui.core.types import DUI_KEY_SPACE
+from daomaiui.core.types import DUI_KEY_F1, DUI_KEY_SPACE, DUI_MOD_ALT, DUI_MOD_CTRL, DUI_MOD_SHIFT
 from folder_order import DENSITY_LABELS, GRID_SIZE_LABELS
 
 SETTINGS = "Cài đặt"
 VIEW_LABELS: list[str] = ["Danh sách", "Lưới", "Cột"]
 LAUNCHER_KEYS: list[str] = ["Ctrl+Space", "Ctrl+K", "Tắt"]
+
+GLOBAL_SHORTCUT_DEFAULT = DUI_MOD_CTRL * 256 + 32
+GLOBAL_MODIFIERS: list[str] = ["Ctrl", "Ctrl+Shift", "Alt", "Alt+Shift", "Ctrl+Alt", "Ctrl+Alt+Shift"]
+
+def valid_global_chord(mods: int, key: int) -> bool:
+    """Match the modifier and key codes supported by both native backends."""
+    return 2 <= mods <= 7 and (key == 32 or 48 <= key <= 57 or 65 <= key <= 90 or 112 <= key <= 123)
+
+def global_chord_from_event(mods: int, key: int) -> int:
+    """Translate a DaoMaiUI key event into the stable session key encoding."""
+    code: int = key
+    if key == DUI_KEY_SPACE:
+        code = 32
+    elif DUI_KEY_F1 <= key < DUI_KEY_F1 + 12:
+        code = 112 + key - DUI_KEY_F1
+    return mods * 256 + code if valid_global_chord(mods, code) else 0
+
+def global_key_name(code: int) -> str:
+    """Format the key portion of a validated chord."""
+    return "Space" if code == 32 else "F" + str(code - 111) if code >= 112 else chr(code)
+
+def global_chord_from_text(mods: int, name: str) -> int:
+    """Accept a portable key name even when another app owns its shortcut."""
+    target: str = name.strip().upper()
+    if target == "SPACE":
+        return mods * 256 + 32
+    if len(target) == 1:
+        code: int = ord(target)
+        if 48 <= code <= 57 or 65 <= code <= 90:
+            return mods * 256 + code
+    for code in range(112, 124):
+        if global_key_name(code).upper() == target:
+            return mods * 256 + code
+    return 0
+
+def global_chord_label(chord: int) -> str:
+    """Render a previously validated chord."""
+    mods: int = chord // 256
+    code: int = chord % 256
+    name: str = global_key_name(code)
+    prefix: str = ("Ctrl+" if mods & DUI_MOD_CTRL != 0 else "") + ("Alt+" if mods & DUI_MOD_ALT != 0 else "") + ("Shift+" if mods & DUI_MOD_SHIFT != 0 else "")
+    return prefix + name
 
 class WorkspaceSettings:
     """The default presentation and key choices for one workspace."""
@@ -15,6 +57,7 @@ class WorkspaceSettings:
     tab_view: int
     split_tab: bool
     launcher_key: int
+    global_chord: int
 
     def __init__(self) -> None:
         self.density = 0
@@ -22,6 +65,19 @@ class WorkspaceSettings:
         self.tab_view = 0
         self.split_tab = False
         self.launcher_key = 0
+        self.global_chord = GLOBAL_SHORTCUT_DEFAULT
+
+    def restore_global_chord(self, fields: list[str]) -> None:
+        """Keep the default if the saved system shortcut is invalid."""
+        if len(fields) == 3:
+            mods: int = int(fields[1])
+            code: int = int(fields[2])
+            if valid_global_chord(mods, code):
+                self.global_chord = mods * 256 + code
+
+    def global_record(self) -> str:
+        """Serialize the system shortcut separately from the existing settings record."""
+        return "launcher-hotkey|" + str(self.global_chord // 256) + "|" + str(self.global_chord % 256)
 
     def restore(self, fields: list[str]) -> None:
         """Ignore a malformed settings record without partially applying it."""

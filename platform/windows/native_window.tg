@@ -12,16 +12,16 @@ def clipboard_window(window: UiWindow) -> int:
     return window.hwnd()
 
 @extern("C", dll="tigr_shell.dll")
-def tigr_hotkey_set(handle: u64, enable: i32) -> i32:
+def tigr_hotkey_set(handle: u64, chord: i32) -> i32:
     pass
 
 @extern("C", dll="tigr_shell.dll")
 def tigr_hotkey_poll(handle: u64) -> i32:
     pass
 
-def set_global_shortcut(window: UiWindow, enabled: bool) -> int:
-    """Register or release Ctrl+Space for this native window."""
-    return int(tigr_hotkey_set(u64(window.hwnd()), i32(int(enabled))))
+def set_global_shortcut(window: UiWindow, chord: int) -> int:
+    """Register a new chord or release the active system shortcut."""
+    return int(tigr_hotkey_set(u64(window.hwnd()), i32(chord)))
 
 def poll_global_shortcut(window: UiWindow) -> bool:
     """Read one pending system shortcut activation."""
