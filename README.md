@@ -148,6 +148,10 @@ Mở **Lịch sử thao tác** từ menu ở đầu cửa sổ hoặc nhấn Ctr
 
 Với di chuyển hoặc đổi tên, Tigr trả mục về tên và vị trí cũ bên trong thư mục gốc. Khi hoàn tác di chuyển qua hai ổ, Tigr kiểm tra bản sao khôi phục trước khi dọn mục ở ổ đích. Với sao chép, tạo thư mục, nén hoặc giải nén ZIP bên trong thư mục gốc, hộp thoại yêu cầu xác nhận trước khi xóa vĩnh viễn kết quả đã tạo. Tigr kiểm tra định danh, cây thư mục và SHA-256 của dữ liệu trước khi hoàn tác. Tên gốc đã được dùng hoặc kết quả bị sửa sẽ làm thao tác dừng. Giới hạn kiểm tra là 2.048 mục, 32 cấp con và 32 MiB dữ liệu.
 
+## Sửa văn bản
+
+Chọn **Sửa văn bản** ở khung xem trước để sửa tệp UTF-8 tối đa 64 KiB. Tigr giữ BOM và kiểu xuống dòng LF hoặc CRLF của tệp. Nếu nội dung hoặc danh tính của tệp thay đổi trong lúc sửa, Tigr giữ bản nháp để bạn có thể sao chép lại. Sau khi dùng Esc, mở menu tab và chọn **Tiếp tục sửa văn bản** để trở về bản nháp của phiên hiện tại.
+
 ## Ảnh thu nhỏ và xem trước
 
 Chế độ Lưới và kết quả tìm kiếm hiện ảnh thu nhỏ PNG, JPEG, WebP, GIF và TIFF ở các mục đang hiển thị. Khung **Xem trước** hỗ trợ JPEG baseline và progressive, tự xoay JPEG và WebP theo EXIF, dùng khung đầu của GIF/WebP động và trang đầu của TIFF. Việc đọc văn bản, ảnh và thành viên ZIP chạy ở một tiến trình riêng. Đổi mục hoặc đóng khung xem trước sẽ hủy lượt tải đang chờ, và giao diện chỉ nhận kết quả khớp với mục đang chọn.
@@ -176,7 +180,7 @@ Bộ phát sử dụng libmpv nạp khi cần. Trên Debian 13, cài gói `libmp
 
 ```powershell
 pwsh -File ./build.ps1
-Get-Content out/dist/SHA256SUMS-0.41.0
+Get-Content out/dist/SHA256SUMS-0.42.0
 ```
 
 Nếu checkout module nằm ở vị trí khác, truyền `-ModuleRoot` và `-HttpRepo`. Script kiểm SHA-256 của nguồn libwebp trước khi biên dịch bộ giải mã CPU đi kèm. Hai gói portable chứa bộ giải mã, tài sản giao diện, font DejaVu và thông báo giấy phép. Mỗi gói ghi phiên bản compiler, commit, target và thời điểm build trong `build.json`.

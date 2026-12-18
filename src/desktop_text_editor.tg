@@ -1,0 +1,97 @@
+"""DaoMaiUI editor for a single guarded text draft."""
+
+import browser_host as host
+from daomaiui.core.context import Ui
+from daomaiui.inputs.text_area import DinAreaOpts, DinTextDoc, din_text_area
+from text_revision import TextRevision
+
+EDIT_TEXT = "Sửa văn bản"
+
+class TextEditor:
+    """Keep the current draft separate from the file and its read-only preview."""
+    doc: DinTextDoc
+    options: DinAreaOpts
+    source: TextRevision | None
+    root: str
+    relative: str
+    message: str
+    discard: bool
+
+    def __init__(self) -> None:
+        self.doc = DinTextDoc()
+        self.options = DinAreaOpts()
+        self.options.wrap = False
+        self.options.line_numbers = True
+        self.source = None
+        self.root = ""
+        self.relative = ""
+        self.message = ""
+        self.discard = False
+
+    def open(self, ui: Ui, root: str, relative: str) -> None:
+        """Open a new document or return to the draft already in memory."""
+        if self.relative == "":
+            self.root = root
+            self.relative = relative
+            self.message = ""
+            try:
+                self.source = TextRevision(root, relative)
+                source: TextRevision | None = self.source
+                if source is not None:
+                    self.doc = DinTextDoc()
+                    self.doc.lines = source.text.split("\n")
+            except Exception as error:
+                self.message = str(error)
+        ui.open_modal(EDIT_TEXT)
+
+    def close(self, ui: Ui) -> None:
+        """Release the document and its edit history."""
+        self.doc = DinTextDoc()
+        self.source = None
+        self.relative = ""
+        self.discard = False
+        ui.close_modal()
+
+    def draw(self, ui: Ui, busy: bool) -> bool:
+        """Submit the editor and report a completed file write."""
+        if not ui.begin_modal(EDIT_TEXT, 720):
+            self.discard = False
+            return False
+        ui.label_fit(self.relative, 0)
+        saved: bool = False
+        source: TextRevision | None = self.source
+        if source is None:
+            ui.label_wrap(self.message, 0)
+            if ui.button("Đóng trình sửa"):
+                self.close(ui)
+        else:
+            self.options.height_pt = max(115, min(360, ui.screen_h * 1000 // max(1, ui.scale_permille) - 177))
+            din_text_area(ui, "Nội dung văn bản", self.doc, self.options)
+            if self.message != "":
+                ui.label_wrap(self.message, 0)
+            if self.discard:
+                ui.label("Bỏ bản sửa chưa lưu?")
+            ui.begin_row()
+            if self.discard:
+                if ui.button("Bỏ bản sửa"):
+                    self.close(ui)
+                if ui.button("Tiếp tục sửa"):
+                    self.discard = False
+            else:
+                if ui.button("Lưu văn bản") and not busy:
+                    try:
+                        draft: str = self.doc.text()
+                        if draft != source.text:
+                            self.message = source.save(self.root, self.relative, draft)
+                            saved = True
+                        self.close(ui)
+                    except Exception as error:
+                        self.message = str(error)
+                if ui.button("Đóng trình sửa"):
+                    if self.doc.text() != source.text:
+                        self.discard = True
+                    else:
+                        self.close(ui)
+            ui.end_row()
+        ui.end_modal()
+        return saved

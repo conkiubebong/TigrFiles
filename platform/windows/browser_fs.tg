@@ -2,6 +2,9 @@
 
 from win32.file import MoveFileExW
 from win32.text import wide
+from checksums.crc32 import crc32
+from checksums.adler32 import adler32
+from tigr_http._bytes import utf8
 from win32.errors import last_error
 from win32.process import WaitForSingleObject
 from win32.file import CloseHandle
@@ -42,3 +45,22 @@ def rename_unoccupied(source: str, target: str) -> None:
 def mount_key(path: str) -> int:
     """Windows tree walks already reject volume junctions as reparse entries."""
     return 0
+
+@extern("C", dll="kernel32.dll")
+def ReplaceFileW(target: list[u16], replacement: list[u16], backup: list[u16], flags: u32, exclude: int, reserved: int) -> i32:
+    pass
+
+def lock_text_edit(path: str) -> int:
+    """Serialize cooperating Windows editors for one canonical path."""
+    raw: list[int] = utf8(path.lower())
+    return begin_undo("text-" + str(crc32(raw)) + "-" + str(adler32(raw)))
+
+def unlock_text_edit(handle: int) -> None:
+    """Release the Windows editor lock."""
+    end_undo(handle)
+
+def publish_text_edit(path: str, payload: str, backup: str, mode: int) -> None:
+    """Keep the original streams and Windows access control during replacement."""
+    if ReplaceFileW(wide(path), wide(payload), wide(backup), u32(0), 0, 0) == i32(0):
+        code: int = last_error()
+        raise FsError("Lưu văn bản", path, code, kind_of_win32(code), "Lỗi hệ thống tệp Windows")

@@ -24,6 +24,8 @@ from tigr_http._bytes import utf8
 from folder_order import DENSITY_LABELS, GRID_SIZE_LABELS, DATE_GROUPS, GROUP_LABELS, SORT_LABELS, TYPE_GROUPS, FolderOrder, calendar_day, modified_text
 from browser_calendar import current_seconds
 from workspace_session import MAX_PINS, MAX_RECENT, MAX_TABS, encode_path, folder_available, restore_location
+from desktop_text_editor import EDIT_TEXT, TextEditor
+from text_revision import editable_name
 from workspace_settings import LAUNCHER_KEYS, SETTINGS, VIEW_LABELS, WorkspaceSettings, global_chord_from_event, global_chord_from_text, global_chord_label, global_key_name, GLOBAL_MODIFIERS
 import browser_host as host
 from browser_core import decode_path, resolve
@@ -230,6 +232,7 @@ class DesktopView:
     shortcut_key: str
     shortcut_mod: int
     shortcut_notice: str
+    text_editor: TextEditor
     launcher_result: int
     launcher_selected: str
     launcher_error: str
@@ -313,6 +316,7 @@ class DesktopView:
         self.shortcut_key = ""
         self.shortcut_mod = 0
         self.shortcut_notice = ""
+        self.text_editor = TextEditor()
         self.launcher_query = ""
         self.launcher_focus = False
         self.launcher_result = 0
@@ -846,6 +850,8 @@ class DesktopView:
                 self.desktop_action(ui, "", "open-trash")
             if ui.menu_item("Dùng nền sáng" if self.night else "Dùng nền tối"):
                 self.night = not self.night
+            if self.text_editor.relative != "" and ui.menu_item("Tiếp tục sửa văn bản"):
+                ui.open_modal(EDIT_TEXT)
             if ui.menu_item(SETTINGS):
                 ui.open_modal(SETTINGS)
             ui.end_popup()
@@ -2486,6 +2492,10 @@ class DesktopView:
                 self.draw_video(ui, pane, format, x, width, height)
                 return
             ext: str = host.path_ext(selected).lower()
+            if pane.preview_member == "" and editable_name(pane.preview_file):
+                if action(ui, "edit-text", EDIT_TEXT, x + 23, top, min(158, width - 46), 30, self.small, False, not self.files.running and not self.files.continuing):
+                    self.text_editor.open(ui, self.root, pane.preview_file)
+                top += 38
             page_format: str = "PDF" if ext == ".pdf" else ("TIFF" if ext in [".tif", ".tiff"] else "")
             paged: bool = page_format != ""
             if paged and self.media.paged_document == document and self.media.page_count > 0:
@@ -2609,6 +2619,9 @@ class DesktopView:
             if adjust != 0:
                 self.preview_width = min(410, max(190, preview - adjust))
         self.finish_drag(ui)
+        if self.text_editor.draw(ui, self.files.running or self.files.continuing):
+            self.files.notice = "Đã lưu văn bản."
+            self.file_dirty = True
         self.draw_settings(ui)
         self.draw_location_manager(ui, pane)
         self.draw_history(ui)

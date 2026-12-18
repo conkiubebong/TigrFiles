@@ -1,0 +1,90 @@
+"""Bounded UTF-8 document editing with a guarded, staged save."""
+
+import browser_host as host
+from browser_core import resolve
+from browser_fs import lock_text_edit, publish_text_edit, rename_unoccupied, unlock_text_edit
+from file_operations import clean_stage, same_path
+from tigr_http._bytes import decode_all, utf8, utf8_valid
+from tigrfs.types import FileInfo
+from undo_guard import identity
+
+EDIT_LIMIT = 65536
+TEXT_EXTENSIONS: list[str] = [".txt", ".md", ".log", ".csv", ".tsv", ".json", ".xml", ".yaml", ".yml", ".toml", ".ini", ".conf", ".cfg", ".tg", ".py", ".rs", ".c", ".h", ".cpp", ".js", ".ts", ".css", ".html", ".sh", ".ps1", ".sql"]
+
+def editable_name(path: str) -> bool:
+    """Offer the text editor for common document, source and configuration files."""
+    return host.path_ext(path).lower() in TEXT_EXTENSIONS or host.path_base(path) in ["README", "LICENSE", "Makefile", "Dockerfile", ".gitignore", ".editorconfig"]
+
+def keep_text_backup(path: str, backup: str) -> bool:
+    """Attempt a no-overwrite recovery and retain any remaining backup."""
+    if not host.is_file(backup):
+        return False
+    try:
+        rename_unoccupied(backup, path)
+        return False
+    except Exception:
+        return True
+
+class TextRevision:
+    """Keep the complete bounded document and the identity read from disk."""
+    path: str
+    metadata: str
+    raw: list[int]
+    mode: int
+    text: str
+    crlf: bool
+    bom: bool
+
+    def __init__(self, root: str, relative: str) -> None:
+        self.path = resolve(root, relative)
+        info: FileInfo = host.lstat(self.path)
+        if not info.is_file() or info.nlink != 1 or info.is_readonly():
+            raise ValueError("Cần một tệp thường có quyền ghi và một tên liên kết.")
+        if info.size > EDIT_LIMIT:
+            raise ValueError("Trình sửa văn bản hỗ trợ tệp tối đa 64 KiB.")
+        self.mode = info.mode
+        self.metadata = identity(info)
+        self.raw = host.read_range(self.path, 0, EDIT_LIMIT + 1)
+        if len(self.raw) != info.size or identity(host.lstat(self.path)) != self.metadata:
+            raise ValueError("Tệp thay đổi trong lúc đọc. Hãy mở lại.")
+        if not utf8_valid(self.raw, 0, len(self.raw)) or 0 in self.raw:
+            raise ValueError("Chỉ sửa văn bản UTF-8.")
+        self.bom = len(self.raw) >= 3 and self.raw[0:3] == [239, 187, 191]
+        text: str = decode_all(self.raw[3:] if self.bom else self.raw)
+        self.crlf = "\r\n" in text
+        remainder: str = text.replace("\r\n", "")
+        if "\r" in remainder or (self.crlf and "\n" in remainder):
+            raise ValueError("Tệp dùng nhiều kiểu xuống dòng. Hãy dùng trình sửa ngoài.")
+        self.text = text.replace("\r\n", "\n") if self.crlf else text
+
+    def save(self, root: str, relative: str, draft: str) -> str:
+        """Stage the new bytes, check the original again and publish a whole file."""
+        body: str = draft.replace("\n", "\r\n") if self.crlf else draft
+        data: list[int] = utf8(("\ufeff" if self.bom else "") + body)
+        if len(data) > EDIT_LIMIT or 0 in data:
+            raise ValueError("Nội dung phải là UTF-8 và tối đa 64 KiB.")
+        path: str = resolve(root, relative)
+        if not same_path(path, self.path):
+            raise ValueError("Vị trí của tệp đã thay đổi. Bản sửa vẫn được giữ.")
+        lock: int = lock_text_edit(path)
+        stage: str = ""
+        keep: bool = False
+        try:
+            stage = host.make_temp_dir(host.path_dir(path), ".tigr-files-edit-")
+            payload: str = host.path_join(stage, "payload")
+            backup: str = host.path_join(stage, "original")
+            host.write_atomic(payload, data, self.mode)
+            if not same_path(resolve(root, relative), path) or identity(host.lstat(path)) != self.metadata or host.read_range(path, 0, EDIT_LIMIT + 1) != self.raw:
+                raise ValueError("Tệp đã thay đổi trên đĩa. Bản sửa vẫn được giữ.")
+            try:
+                publish_text_edit(path, payload, backup, self.mode)
+            except Exception:
+                keep = keep_text_backup(path, backup)
+                if keep:
+                    raise ValueError("Không thể thay tệp. Bản gốc còn tại " + backup)
+                raise
+        finally:
+            unlock_text_edit(lock)
+            if stage != "" and not keep:
+                clean_stage(stage)
+        return "Đã lưu văn bản."

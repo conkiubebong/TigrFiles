@@ -1,7 +1,7 @@
 """Atomic no-replace publish for Linux file operations."""
 
 import mem
-from tigrfs_linux import _cstr, _errno, calloc, free, statx
+from tigrfs_linux import _cstr, _errno, _sync_dir, __close, calloc, chmod, free, open64, path_dir, rename_path, statx
 from tigrfs.types import FsError, kind_of_errno
 
 @extern("C", dll="libc.so.6")
@@ -48,3 +48,50 @@ def begin_undo(expected: str) -> int:
 def end_undo(handle: int) -> None:
     """There is no additional handle to release on Linux."""
     pass
+
+@extern("C", dll="libc.so.6")
+def flock(fd: i32, operation: i32) -> i32:
+    pass
+
+@extern("C", dll="libc.so.6")
+def llistxattr(path: int, names: int, length: int) -> int:
+    pass
+
+def lock_text_edit(path: str) -> int:
+    """Require write permission and serialize cooperating editors on the inode."""
+    name: int = _cstr(path)
+    fd: int = int(open64(name, i32(2 | 2048 | 131072 | 524288), u32(0)))
+    free(name)
+    if fd < 0:
+        raise ValueError("Không thể mở tệp để ghi.")
+    if flock(i32(fd), i32(6)) != i32(0):
+        __close(i32(fd))
+        raise ValueError("Tệp đang được sửa ở một cửa sổ khác.")
+    return fd
+
+def unlock_text_edit(fd: int) -> None:
+    """Release the Linux editor lock."""
+    __close(i32(fd))
+
+def text_owner(path: str, mode: int = -1) -> str:
+    """Verify the metadata that an atomic rename would otherwise replace."""
+    name: int = _cstr(path)
+    data: int = calloc(256, 1)
+    try:
+        if llistxattr(name, 0, 0) != 0:
+            raise ValueError("Tệp có thuộc tính mở rộng. Hãy dùng trình sửa ngoài.")
+        if mode >= 0 and chmod(name, u32(mode)) != i32(0):
+            raise ValueError("Không thể giữ quyền tệp khi lưu.")
+        if statx(i32(-100), name, i32(256), u32(26), data) != i32(0) or mem.read_u32(data) & 26 != 26:
+            raise ValueError("Không thể kiểm tra quyền sở hữu của tệp.")
+        return str(mem.read_u32(data + 20)) + ":" + str(mem.read_u32(data + 24))
+    finally:
+        free(data)
+        free(name)
+
+def publish_text_edit(path: str, payload: str, backup: str, mode: int) -> None:
+    """Replace a file after confirming permissions and ownership survive."""
+    if mode & 3584 != 0 or text_owner(path) != text_owner(payload, mode):
+        raise ValueError("Không thể giữ quyền sở hữu của tệp. Hãy dùng trình sửa ngoài.")
+    rename_path(payload, path)
+    _sync_dir(path_dir(path))

@@ -281,6 +281,7 @@ def main() -> None:
                 next_session: SessionStore = SessionStore(target, directory)
                 next_app.restore_session(next_session.load())
                 next_app.history.load(next_session)
+                next_app.text_editor = app.text_editor
                 next_app.previous_root = app.root
                 next_app.global_shortcut = app.global_shortcut
                 next_app.clipboard_native = app.clipboard_native
