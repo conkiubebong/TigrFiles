@@ -188,9 +188,14 @@ class DesktopView:
             opts: DinLineOpts = DinLineOpts()
             opts.width_pt = 139
             opts.placeholder = "Lọc theo tên"
+            opts.clear_button = True
             ui.push_id_int(self.active)
             ui.push_layout_at(DUI_DIR_VERTICAL, width - 346, 71, width - 201)
-            pane.filter = din_line_edit(ui, "Lọc theo tên", pane.filter, opts)
+            ui.font = self.small
+            pane.filter = din_line_edit(ui, "##file-filter", pane.filter, opts)
+            ui.inspect_label(ui.last.id, "Lọc theo tên")
+            if opts.changed:
+                pane.scroll = 0
             ui.pop_layout_measure()
             ui.pop_id()
         if action(ui, "dual-pane", "Hai khung", width - 197, 70, 88, 32, self.small, self.dual):
@@ -271,7 +276,7 @@ class DesktopView:
             selected: bool = pane.selection == row.path + chr(0) + row.member
             if selected:
                 rect(ui, x + 12, y, width - 24, ROW_H - 2, 6, ACTIVE)
-            if row.expandable() and action(ui, "branch-" + str(number), "⌄" if row.expanded else "›", left, y + 3, 23, 30, self.font):
+            if row.expandable() and action(ui, "branch-" + str(number), "-" if row.expanded else "+", left, y + 3, 23, 30, self.font):
                 pane.toggle(number)
                 break
             symbol: str = "D" if row.entry.kind in ["folder", "zip-folder"] else "Z" if row.entry.kind == "zip" else "F"

@@ -8,8 +8,9 @@ const windows = process.argv[2] !== "debian";
 const nativeLinux = process.platform === "linux";
 const viaWsl = !windows && !nativeLinux;
 const execute = promisify(execFile);
-const command = windows ? "./out/browser.exe" : nativeLinux ? "./out/browser" : "wsl.exe";
-const args = windows || nativeLinux ? ["out/fixture"] : ["-d", "Debian", "--exec", "sh", "-c", 'echo "test-pid=$$"; exec "$@"', "tigr-test", "./out/browser", "out/fixture"];
+const binary = process.env.TIGR_BROWSER_BIN || (windows ? "./out/browser.exe" : "./out/browser");
+const command = viaWsl ? "wsl.exe" : binary;
+const args = windows || nativeLinux ? ["out/fixture"] : ["-d", "Debian", "--exec", "sh", "-c", 'echo "test-pid=$$"; exec "$@"', "tigr-test", binary, "out/fixture"];
 const child = spawn(command, args, {windowsHide: true, stdio: ["pipe", "pipe", "pipe"]});
 const closed = once(child, "close");
 let output = "";
@@ -64,6 +65,7 @@ try {
   assert.equal(page.status, 200);
   assert.match(await page.text(), /Tigr Files/);
   assert.equal((await localFetch(url.origin + "/app.js")).status, 200);
+  assert.equal((await localFetch(url.origin + "/icon.png")).headers.get("content-type") || (viaWsl ? "image/png" : ""), "image/png");
   console.log("API smoke passed on " + (windows ? "Windows" : "Debian"));
 
   if (process.env.PLAYWRIGHT_PATH) {

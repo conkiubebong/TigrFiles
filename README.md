@@ -42,3 +42,7 @@ Get-Content out/dist/SHA256SUMS
 Nếu checkout module nằm ở vị trí khác, truyền `-ModuleRoot` và `-HttpRepo`. Script tạo hai gói portable, kèm tài sản giao diện, font DejaVu và thông báo giấy phép. Mỗi gói ghi phiên bản compiler, commit, target và thời điểm build trong `build.json`.
 
 `tests/fixture.ps1` tạo dữ liệu mẫu. `tests/smoke.mjs` kiểm API trên Windows và Debian, và có thể dùng Playwright để kiểm dải tab, mở nhánh và bố cục hẹp của bản Web. Cửa sổ DaoMaiUI native có chế độ `--smoke OUTPUT_PREFIX` cho fixture, lưu ảnh framebuffer và JSON cây widget.
+
+### Inspector DaoMaiUI
+
+Chạy `tigr-files ROOT --inspect 8765` để bật endpoint đọc cây widget, cây trợ năng và ảnh cắt màn hình. Chương trình in token phiên. Endpoint chỉ nhận kết nối loopback có token. DaoMaiUI MCP trên Windows có thể dùng cặp cổng và token này qua cấu hình stdio của module. Chế độ chạy thường không mở cổng inspector.

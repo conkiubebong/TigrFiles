@@ -8,16 +8,19 @@ from daomaiui.core.context import Ui
 from daomaiui.core.types import UiInput
 from daomaiui.render.raster import UiFramebuffer, dui_fb_to_ppm
 from daomaiui.text.font_registry import dui_fonts_load_file
-from daomaiui.debug.snapshot import dui_debug_snapshot
+from daomaiui.debug.snapshot import dui_debug_snapshot, dui_debug_accessibility_tree
+from native_inspector import poll_inspector
+from tigr_http.loopback import Loopback
+from hexcodec import bytes_to_hex
 from desktop_model import DesktopPane
-from desktop_view import DesktopView
+from desktop_view import DesktopView, ACCENT, BG, INK, LINE, MUTED
 
 def main() -> None:
     """Open the platform window and render the shared DaoMaiUI workspace."""
     args: list[str] = sys.argv[1:] if host.IS_WINDOWS else sys.argv
     if len(args) < 1 or args[0] in ["--help", "--version"]:
         print("Tigr Files " + BUILD_INFO)
-        print("Usage: tigr-files ROOT [--smoke OUTPUT_PREFIX]")
+        print("Usage: tigr-files ROOT [--inspect PORT | --smoke OUTPUT_PREFIX]")
         return
     if not host.is_dir(args[0]):
         print("Choose an existing folder")
@@ -32,8 +35,6 @@ def main() -> None:
     app: DesktopView = DesktopView(root, font_id)
     smoke: bool = len(args) == 3 and args[1] == "--smoke"
     if smoke:
-        app.add_tab("")
-        app.active = 0
         pane: DesktopPane = app.tabs[app.active]
         for i in range(len(pane.rows)):
             if pane.rows[i].entry.name == "sample.zip":
@@ -44,27 +45,55 @@ def main() -> None:
                 pane.select(pane.rows[i + 2])
                 assert "Nội dung trong ZIP" in pane.preview_text
                 break
-        assert len(app.tabs) == 2
         assert pane.preview_name == "hướng dẫn.txt"
     ui: Ui = Ui()
-    ui.inspect = smoke
+    inspect: bool = len(args) == 3 and args[1] == "--inspect"
+    server: Loopback = Loopback(int(args[2]) if inspect else -1)
+    token: str = ""
+    if inspect and server.fd < 0:
+        print("Could not start the inspector")
+    if server.fd >= 0:
+        random: list[int] = host.os_random_bytes(24)
+        token = bytes_to_hex(random)
+        print("Inspector port " + str(server.port) + " token " + token)
+    ui.inspect = smoke or server.fd >= 0
     if font_id >= 0:
         ui.style.font_id = font_id
+    ui.style.col_field = BG
+    ui.style.col_border = LINE
+    ui.style.col_field_border_hover = ACCENT
+    ui.style.col_text = INK
+    ui.style.col_text_dim = MUTED
+    ui.style.col_accent = ACCENT
     frame: UiInput = UiInput()
     pixels: UiFramebuffer = UiFramebuffer()
     count: int = 0
     while window.poll(frame, 75):
+        if smoke and count == 1:
+            frame.pointer_move(301, 34)
+            frame.pointer_button(0, True)
+        if smoke and count == 2:
+            frame.pointer_button(0, False)
+        if smoke and count == 4:
+            assert len(app.tabs) == 2
+            assert app.active == 1
+            app.active = 0
+            frame.pointer_move(0, 0)
         ui.begin_frame(frame)
         app.draw(ui)
         ui.end_frame()
         frame.frame_done()
         present(window, pixels, ui.draw, app.images)
         count += 1
-        if smoke and count >= 2:
+        if server.fd >= 0:
+            poll_inspector(server, token, ui, pixels)
+        if smoke and count >= 6:
             host.write_text(args[2] + ".json", dui_debug_snapshot(ui))
+            host.write_text(args[2] + ".a11y.json", dui_debug_accessibility_tree(ui))
             host.write_text(args[2] + ".ppm", dui_fb_to_ppm(pixels))
             print("DaoMaiUI native smoke passed")
             break
+    server.close()
     window.close()
 
 main()

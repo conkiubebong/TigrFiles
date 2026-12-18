@@ -1,0 +1,54 @@
+"""Optional local endpoint compatible with DaoMaiUI's read-only inspector."""
+
+from daomaiui.core.context import Ui
+from daomaiui.debug.snapshot import dui_debug_snapshot, dui_debug_accessibility_tree
+from daomaiui.render.raster import UiFramebuffer, dui_fb_to_ppm_region
+from tigr_http.loopback import Loopback, read_request, reply
+from tigr_http.message import Request, Response, text_response
+
+def inspector_response(request: Request, port: int, token: str, ui: Ui, pixels: UiFramebuffer) -> Response:
+    """Produce the health, widget tree, accessibility tree or screenshot response."""
+    if request.headers.get("Host") != "127.0.0.1:" + str(port):
+        return text_response(403, "Invalid host")
+    if request.headers.get("Authorization") != "Bearer " + token:
+        return text_response(401, "Invalid inspector token")
+    if request.method != "GET":
+        return text_response(405, "Read only")
+    path: str = request.path()
+    if path == "/health":
+        return text_response(200, '{"ok":true}', "application/json")
+    if path == "/snapshot":
+        return text_response(200, dui_debug_snapshot(ui), "application/json")
+    if path == "/accessibility-tree":
+        return text_response(200, dui_debug_accessibility_tree(ui), "application/json")
+    if path == "/screenshot":
+        x: int = 0
+        y: int = 0
+        w: int = min(640, pixels.w)
+        h: int = min(480, pixels.h)
+        query_index: int = request.target.find("?")
+        try:
+            if query_index >= 0:
+                for argument in request.target[query_index + 1:].split("&"):
+                    pair: list[str] = argument.split("=")
+                    if len(pair) == 2:
+                        if pair[0] == "x":
+                            x = int(pair[1])
+                        elif pair[0] == "y":
+                            y = int(pair[1])
+                        elif pair[0] == "w":
+                            w = int(pair[1])
+                        elif pair[0] == "h":
+                            h = int(pair[1])
+            return text_response(200, dui_fb_to_ppm_region(pixels, x, y, w, h), "image/x-portable-pixmap")
+        except ValueError:
+            return text_response(400, "Invalid screenshot region")
+    return text_response(404, "Inspector route not found")
+
+def poll_inspector(listener: Loopback, token: str, ui: Ui, pixels: UiFramebuffer) -> None:
+    """Serve an optional request between native frames."""
+    fd: int = listener.accept(0)
+    if fd >= 0:
+        response: Response = inspector_response(read_request(fd), listener.port, token, ui, pixels)
+        response.headers.add("Cache-Control", "no-store")
+        reply(fd, response)
