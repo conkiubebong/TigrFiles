@@ -5,6 +5,8 @@ from browser_calendar import calendar_parts
 SORT_LABELS: list[str] = ["Tên", "Dung lượng", "Ngày sửa", "Loại"]
 GROUP_LABELS: list[str] = ["Không nhóm", "Theo ngày sửa", "Theo loại"]
 DATE_GROUPS: list[str] = ["Ngày tương lai", "Hôm nay", "Hôm qua", "7 ngày qua", "30 ngày qua", "Cũ hơn", "Không rõ ngày"]
+DENSITY_LABELS: list[str] = ["Hàng tiêu chuẩn", "Hàng gọn", "Hàng thoáng"]
+GRID_SIZE_LABELS: list[str] = ["Biểu tượng vừa", "Biểu tượng nhỏ", "Biểu tượng lớn"]
 TYPE_GROUPS: list[str] = ["Thư mục", "Tệp nén", "Tệp", "Mục đặc biệt"]
 
 class FolderOrder:
@@ -13,11 +15,15 @@ class FolderOrder:
     sort_field: int
     reverse: bool
     group: int
+    density: int
+    grid_size: int
 
-    def __init__(self, field: int = 0, reverse: bool = False, group: int = 0) -> None:
+    def __init__(self, field: int = 0, reverse: bool = False, group: int = 0, density: int = 0, grid_size: int = 0) -> None:
         self.sort_field = field
         self.reverse = reverse
         self.group = group
+        self.density = density
+        self.grid_size = grid_size
 
 def calendar_day(seconds: int) -> int:
     """Map a local date to an ordinal so daylight saving cannot move day boundaries."""

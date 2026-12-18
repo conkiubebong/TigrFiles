@@ -15,7 +15,7 @@ def prepare_session_smoke(app: DesktopView, mode: str) -> None:
         split.shift = 18
         split.pane.mode = 1
         app.splits[0] = split
-        app.orders["Tài liệu"] = FolderOrder(2, True, 1)
+        app.orders["Tài liệu"] = FolderOrder(2, True, 1, 1, 2)
         app.pins = ["Tài liệu/Ghi chú", "Tài liệu"]
         app.remember_location("Tài liệu")
         app.remember_location("Hình ảnh")
@@ -29,6 +29,8 @@ def prepare_session_smoke(app: DesktopView, mode: str) -> None:
         return
     order: FolderOrder = app.orders["Tài liệu"]
     assert order.sort_field == 2 and order.reverse and order.group == 1
+    assert order.density == 1 and order.grid_size == 2
+    assert "Hình ảnh" not in app.orders
     assert len(app.tabs) == 2 and app.active == 1
     assert app.tabs[1].location == "Hình ảnh" and app.tabs[1].mode == 1
     assert app.tabs[1].tab_id not in app.splits

@@ -64,7 +64,8 @@ class WorkspaceSmoke:
         self.prefix = prefix
         self.steps = [
             "Cột", "0:Tài liệu", "1:Ghi chú", "2:thiết kế.md", "@preview",
-            "+", "@second", "@previous", "@retained", "@next", "@close", "@reopen", "@returned", "Lưới", "@grid",
+            "+", "@second", "@previous", "@retained", "@next", "@close", "@reopen", "@returned", "Lưới", "@grid", "Sắp xếp ▾", "Biểu tượng lớn", "@large-grid",
+            "Danh sách", "Sắp xếp ▾", "Hàng gọn", "@compact-rows", "Cột", "@compact-columns",
             "Danh sách", "Trang chủ", "@home", "Duyệt thư mục gốc", "@details",
             "Cột", "0:README.md", "Thao tác ›", "Sao chép đến…", "Sao chép", "Giữ cả hai", "@copied", "@drag", "@reordered",
             "Trang chủ", "Tìm tệp trong thư mục gốc", "@query", "@indexed-first", "@switch-query", "@indexed-second", "@restore-query", "Cập nhật chỉ mục", "@updated-index", "@auto-refresh", "@auto-updated", "thiết kế.md", "@search-copy", "@clear-query",
@@ -255,6 +256,19 @@ class WorkspaceSmoke:
                 ready = True
             elif action == "@grid":
                 ready = pane.mode == 1
+            elif action == "@large-grid":
+                if "" in app.orders and app.orders[""].grid_size == 2:
+                    for i in range(0, len(ui.hits), 6):
+                        if ui.hits[i + 4] == 111:
+                            ready = True
+                            break
+            elif action == "@compact-rows":
+                if "" in app.orders and app.orders[""].density == 1:
+                    first: list[int] = locate(ui, "Hình ảnh", 195, 231)
+                    second: list[int] = locate(ui, "Mã nguồn", 195, 231)
+                    ready = len(first) == 2 and len(second) == 2 and second[1] - first[1] == 31
+            elif action == "@compact-columns":
+                ready = pane.mode == 2 and pane.columns.row_h == 28
             elif action == "@home":
                 ready = pane.mode == 3
             elif action == "@details":
