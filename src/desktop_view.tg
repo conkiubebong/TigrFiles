@@ -2029,7 +2029,9 @@ class DesktopView:
             clipped_w: int = min(col_x + cv.col_w, cv.x + cv.w) - clipped_x
             self.files_drag.target(path if kind == "folder" else chr(0), 2, clipped_x, 195, clipped_w, area_h + top - 195)
             dvw_columns_count(ui, cv, len(column.rows))
-            if column.pending or column.message != "":
+            content_height: int = len(column.rows) * cv.row_h
+            scrollbar_w: int = 10 if content_height > cv.h else 0
+            if column.pending or (column.message != "" and len(column.rows) == 0):
                 message: str = tr("Đang đọc thư mục…") if column.pending else column.message
                 label(ui, col_x + 11, top + 10, cv.col_w - 22, message, self.small, MUTED)
             while dvw_columns_next(ui, cv):
@@ -2046,16 +2048,20 @@ class DesktopView:
                     rect(ui, cv.cell_x + 4, cv.cell_y + 7, 2, cv.cell_h - 14, 1, ACCENT)
                 side: int = DETAIL_ICON_SIZES[density]
                 file_icon(ui, cv.cell_x + 10, cv.cell_y + (cv.cell_h - side) // 2, row.entry.kind, side)
-                tail: int = 12
+                tail: int = 12 + scrollbar_w
                 if row.expandable():
-                    tail = 26
-                    chevron_x: int = (cv.cell_x + cv.cell_w - 15) * 256
+                    tail = 26 + scrollbar_w
+                    chevron_x: int = (cv.cell_x + cv.cell_w - 15 - scrollbar_w) * 256
                     chevron_y: int = (cv.cell_y + cv.cell_h // 2) * 256
                     color: int = tone(ui, ACCENT if active_path else MUTED)
                     ui.paint_line(chevron_x - 512, chevron_y - 896, chevron_x + 384, chevron_y, 336, 1, color)
                     ui.paint_line(chevron_x + 384, chevron_y, chevron_x - 512, chevron_y + 896, 336, 1, color)
                 text_left: int = max(37, 20 + side)
                 label(ui, cv.cell_x + text_left, cv.cell_y + (cv.cell_h - dui_text_height(row_font)) // 2, cv.cell_w - text_left - tail, row.entry.name, row_font, INK)
+            if scrollbar_w > 0:
+                bar: int = ui.make_id("column-scroll-" + str(lv))
+                cv.scrolls[lv] = ui.scrollbar(bar, False, col_x + cv.col_w - scrollbar_w - 1, cv.y, scrollbar_w, cv.h, content_height, cv.h, cv.scrolls[lv])
+                ui.inspect_label(bar, tr("Cuộn cột ") + column.name)
             if lv < len(cv.path) and cv.path[lv] < len(column.rows):
                 entry: DesktopRow = column.rows[cv.path[lv]]
                 path = entry.path
@@ -2070,7 +2076,10 @@ class DesktopView:
             cx: int = cv.x + lv * cv.col_w - cv.scroll_x
             if levels[lv].name != "":
                 outlined(ui, cx, 195, cv.col_w - 3, 31, 8, BG, SOFT_LINE)
-                label(ui, cx + 10, 202, cv.col_w - 21, levels[lv].name, self.small, MUTED)
+                caption: str = levels[lv].name
+                if levels[lv].message != "" and len(levels[lv].rows) > 0:
+                    caption = levels[lv].message + " · " + caption
+                label(ui, cx + 10, 202, cv.col_w - 21, caption, self.small, MUTED)
         ui.pop_clip()
         if right_click and cv.hover_level >= 0 and cv.hover_level < len(levels) and cv.hover_item >= 0 and cv.hover_item < len(levels[cv.hover_level].rows):
             item: DesktopRow = levels[cv.hover_level].rows[cv.hover_item]

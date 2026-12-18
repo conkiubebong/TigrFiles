@@ -184,7 +184,7 @@ Bộ phát sử dụng libmpv nạp khi cần. Trên Debian 13, cài gói `libmp
 
 - Đọc văn bản UTF-8 và duyệt ZIP stored hoặc DEFLATE, kể cả tên tệp UTF-8. Nội dung ZIP được đọc tại chỗ.
 - Native giới hạn nguồn ảnh ở 8 MiB. Giới hạn điểm ảnh là 16.777.216 cho JPEG và WebP tĩnh, 4.194.304 cho WebP động, và 2.000.000 cho PNG, GIF và TIFF. Bản Web hiển thị PNG, JPEG, GIF và WebP qua trình duyệt.
-- Khi duyệt tệp, tab và khung được khôi phục chỉ đọc nội dung khi hiển thị. Thư mục đang mở, lối tắt gốc, nhánh bung tại chỗ và cột con được đọc trong tiến trình nền. Có thể thu nhánh hoặc đổi cột khi đang tải. Danh sách, Lưới và cột đầu dùng chung dữ liệu thư mục. Kéo thanh cuộn Danh sách hoặc Lưới để chuyển nhanh đến vị trí khác trong thư mục lớn. Mỗi cấp giới hạn 5.000 hàng và báo khi bị cắt.
+- Khi duyệt tệp, tab và khung được khôi phục chỉ đọc nội dung khi hiển thị. Thư mục đang mở, lối tắt gốc, nhánh bung tại chỗ và cột con được đọc trong tiến trình nền. Có thể thu nhánh hoặc đổi cột khi đang tải. Danh sách, Lưới và cột đầu dùng chung dữ liệu thư mục. Kéo thanh cuộn trong Danh sách, Lưới hoặc từng cột Miller để tới nhanh các mục ở xa. Bản native đọc tối đa 32.000 mục và 8,2 MB dữ liệu truyền cho mỗi cấp, đồng thời báo nếu chỉ hiển thị được một phần. Bản web có giới hạn 5.000 mục mỗi cấp.
 - Danh sách và nguồn thao tác nằm trong thư mục gốc. Đích ngoài thư mục gốc chỉ được dùng khi bạn nhập đường dẫn tuyệt đối. Không sao chép hoặc di chuyển cây thư mục chứa liên kết hay tệp đặc biệt qua hai ổ đĩa. Tệp ZIP bị giới hạn 10.000 mục và 512 MiB sau giải nén.
 - Native trên Debian 13 x64 cần X11 hoặc XWayland. Thao tác ghi chỉ có ở bản native. 7z và RAR chưa được hỗ trợ. Ổ Linux phải hỗ trợ đổi tên không ghi đè.
 
@@ -194,7 +194,7 @@ Bộ phát sử dụng libmpv nạp khi cần. Trên Debian 13, cài gói `libmp
 
 ```powershell
 pwsh -File ./build.ps1
-Get-Content out/dist/SHA256SUMS-0.52.0
+Get-Content out/dist/SHA256SUMS-0.53.0
 ```
 
 Nếu checkout module nằm ở vị trí khác, truyền `-ModuleRoot` và `-HttpRepo`. Script kiểm SHA-256 của nguồn libwebp trước khi biên dịch bộ giải mã CPU đi kèm. Hai gói portable chứa bộ giải mã, tài sản giao diện, font DejaVu và thông báo giấy phép. Mỗi gói ghi phiên bản compiler, commit, target và thời điểm build trong `build.json`.

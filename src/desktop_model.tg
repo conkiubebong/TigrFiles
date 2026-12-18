@@ -228,7 +228,7 @@ class DesktopPane:
         self.append_rows(listing, self.location, "", 0, False, self.rows)
         self.rows_truncated = listing.truncated
         if self.rows_truncated:
-            self.error = tr("Chỉ hiển thị tối đa 5.000 mục.")
+            self.error = tr("Đã tải một phần danh sách.")
 
     def grid_entries(self) -> list[DesktopRow]:
         """Reuse the filtered immediate children while scrolling and painting."""
@@ -414,7 +414,7 @@ class DesktopPane:
             self.rows = self.rows[0:index + 1] + children + self.rows[index + 1:]
             self.detail_valid = False
             if listing.truncated:
-                self.error = tr("Chỉ hiển thị tối đa 5.000 mục.")
+                self.error = tr("Đã tải một phần danh sách.")
             elif len(children) == 0:
                 self.error = tr("Thư mục trống.")
             return
@@ -584,7 +584,7 @@ class DesktopPane:
                 if row.depth == 0:
                     level.rows.append(row)
             if self.rows_truncated:
-                level.message = tr("Tối đa 5.000 mục")
+                level.message = tr("Danh sách một phần")
             self.filter_column(level)
         else:
             level.pending = True
@@ -602,7 +602,7 @@ class DesktopPane:
             return
         self.append_rows(listing, level.path, level.member, 0, level.kind != "folder", level.rows)
         if listing.truncated:
-            level.message = tr("Tối đa 5.000 mục")
+            level.message = tr("Danh sách một phần")
         self.filter_column(level)
 
     def filter_column(self, level: ColumnRows) -> None:

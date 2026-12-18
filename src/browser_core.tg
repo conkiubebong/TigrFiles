@@ -102,14 +102,14 @@ def describe_entry(path: str, name: str) -> BrowserEntry:
         return BrowserEntry(name, kind, info.size, info.mtime_sec, host.hidden_entry(path, name))
     raise ValueError("Links and special files cannot be opened")
 
-def list_entries(path: str) -> BrowserListing:
+def list_entries(path: str, limit: int = ROW_LIMIT) -> BrowserListing:
     """List one folder level without following directory links."""
     if not host.is_dir(path):
         raise ValueError("Select a folder")
     result: BrowserListing = BrowserListing()
     entries = host.read_dir(path)
     for item in entries:
-        if len(result.entries) >= ROW_LIMIT:
+        if len(result.entries) >= limit:
             result.truncated = True
             break
         if item.kind in [host.FILE_DIR, host.FILE_REGULAR]:
@@ -131,7 +131,7 @@ def safe_member(name: str) -> bool:
             return False
     return True
 
-def archive_entries(path: str, folder: str) -> BrowserListing:
+def archive_entries(path: str, folder: str, limit: int = ROW_LIMIT) -> BrowserListing:
     """List the immediate children of a virtual folder inside a ZIP."""
     if folder != "" and not safe_member(folder):
         raise ValueError("Invalid ZIP member path")
@@ -157,7 +157,7 @@ def archive_entries(path: str, folder: str) -> BrowserListing:
             key: str = ("d/" if directory else "f/") + name
             if key in names:
                 continue
-            if len(result.entries) >= ROW_LIMIT:
+            if len(result.entries) >= limit:
                 result.truncated = True
                 break
             names[key] = True
