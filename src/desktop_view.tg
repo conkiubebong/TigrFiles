@@ -360,6 +360,7 @@ class DesktopView:
         self.font = dui_font_handle(font_id, 15) if font_id >= 0 else 16
         self.title_font = dui_font_handle(font_id, 25) if font_id >= 0 else 25
         self.small = dui_font_handle(font_id, 13) if font_id >= 0 else 13
+        self.tabs[0].ensure_rows()
         for row in self.tabs[0].rows:
             if row.entry.kind == "folder" and len(self.shortcuts) < 7:
                 self.shortcuts.append(row.path)
@@ -1564,6 +1565,7 @@ class DesktopView:
         if pane.mode != 3:
             self.draw_order_menu(ui, pane, order, x, width)
             pane.apply_order(order)
+            pane.ensure_rows()
         label(ui, x + 20, 169, width - (155 if pane.mode != 3 and width >= 220 else 36), path_label, self.small, MUTED)
         if pane.mode != 3:
             self.files_drag.target(pane.location, 1, x + 4, 192, width - 8, height - 228)
@@ -1670,6 +1672,10 @@ class DesktopView:
                 pane.scroll -= ui.wheel_y // max(1, abs(ui.wheel_y)) * 3
         pane.scroll = max(0, min(pane.scroll, max(0, len(visible) - slots)))
         ui.push_clip(x, body_top, width, max(1, body_end - body_top))
+        if len(visible) > slots and body_end > body_top and width >= 80:
+            bar: int = ui.make_id("details-scroll")
+            pane.scroll = ui.scrollbar(bar, False, x + width - 11, body_top, 9, body_end - body_top, len(visible), slots, pane.scroll)
+            ui.inspect_label(bar, tr("Cuộn danh sách tệp"))
         y: int = body_top
         i: int = pane.scroll
         while i < min(len(visible), pane.scroll + slots + 1):
@@ -1775,17 +1781,18 @@ class DesktopView:
         icon_side: int = [21, 17, 30][grid_size]
         top: int = 195
         end: int = height - 34
-        entries: list[DesktopRow] = []
-        query: str = pane.filter.lower()
-        for row in pane.rows:
-            if row.depth == 0 and (query == "" or query in row.entry.name.lower()):
-                entries.append(row)
+        entries: list[DesktopRow] = pane.grid_entries()
         view_rows: int = max(1, (end - top) // tile_h)
-        last_scroll: int = max(0, (len(entries) + cols - 1) // cols - view_rows)
+        total_rows: int = (len(entries) + cols - 1) // cols
+        last_scroll: int = max(0, total_rows - view_rows)
         if ui.pointer_x >= x and ui.pointer_x < x + width and ui.pointer_y >= top and ui.pointer_y < end and ui.wheel_y != 0:
             pane.grid_scroll -= ui.wheel_y // max(1, abs(ui.wheel_y))
         pane.grid_scroll = max(0, min(last_scroll, pane.grid_scroll))
         ui.push_clip(x, top, width, max(1, end - top))
+        if last_scroll > 0 and end > top and width >= 80:
+            bar: int = ui.make_id("grid-scroll")
+            pane.grid_scroll = ui.scrollbar(bar, False, x + width - 11, top, 9, end - top, total_rows, view_rows, pane.grid_scroll)
+            ui.inspect_label(bar, tr("Cuộn lưới tệp"))
         start: int = pane.grid_scroll * cols
         i: int = start
         while i < min(len(entries), start + (view_rows + 1) * cols):

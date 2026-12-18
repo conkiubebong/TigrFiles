@@ -106,6 +106,11 @@ class DesktopPane:
     back_stack: list[str]
     forward_stack: list[str]
     rows: list[DesktopRow]
+    rows_loaded: bool
+    rows_truncated: bool
+    grid_rows: list[DesktopRow]
+    grid_valid: bool
+    grid_query: str
     scroll: int
     selection: str
     checked: dict[str, bool]
@@ -143,12 +148,6 @@ class DesktopPane:
         self.location = location
         self.back_stack = []
         self.forward_stack = []
-        self.rows = []
-        self.scroll = 0
-        self.grid_scroll = 0
-        self.columns = DvwColumns()
-        self.column_cache = {}
-        self.column_filter = self.filter
         self.selection = ""
         self.checked = {}
         self.anchor = ""
@@ -181,9 +180,14 @@ class DesktopPane:
         return self.location.split("/")[-1]
 
     def refresh(self) -> None:
-        """Reload the current directory and reset its visible rows."""
+        """Invalidate the directory and release any cached branch rows."""
         self.detail_valid = False
         self.rows = []
+        self.rows_loaded = False
+        self.rows_truncated = False
+        self.grid_rows = []
+        self.grid_valid = False
+        self.grid_query = ""
         self.scroll = 0
         self.grid_scroll = 0
         self.columns = DvwColumns()
@@ -191,13 +195,32 @@ class DesktopPane:
         self.column_filter = self.filter
         self.clear_selection()
         self.error = ""
+
+    def ensure_rows(self) -> None:
+        """Read this pane on demand after navigation or invalidation."""
+        if self.rows_loaded:
+            return
+        self.rows_loaded = True
         try:
             listing: BrowserListing = list_entries(resolve(self.root, self.location))
             self.append_rows(listing, self.location, "", 0, False, self.rows)
-            if listing.truncated:
+            self.rows_truncated = listing.truncated
+            if self.rows_truncated:
                 self.error = tr("Chỉ hiển thị tối đa 5.000 mục.")
         except Exception:
             self.error = tr("Không thể đọc thư mục.")
+
+    def grid_entries(self) -> list[DesktopRow]:
+        """Reuse the filtered immediate children while scrolling and painting."""
+        if not self.grid_valid or self.grid_query != self.filter:
+            query: str = self.filter.lower()
+            self.grid_rows = []
+            for row in self.rows:
+                if row.depth == 0 and (query == "" or query in row.entry.name.lower()):
+                    self.grid_rows.append(row)
+            self.grid_valid = True
+            self.grid_query = self.filter
+        return self.grid_rows
 
     def append_rows(self, listing: BrowserListing, path: str, member: str, depth: int, inside_zip: bool, output: list[DesktopRow]) -> None:
         """Append one sorted level without moving descendants to other parents."""
@@ -247,10 +270,12 @@ class DesktopPane:
             self.column_cache = {}
             self.scroll = 0
             self.grid_scroll = 0
+            self.grid_valid = False
             self.detail_valid = False
 
     def details(self, today: int) -> list[int]:
         """Build visible row indexes and group headers once per view change."""
+        self.ensure_rows()
         if self.detail_valid and self.detail_query == self.filter and self.detail_day == today:
             return self.detail_slots
         query: str = self.filter.lower()
@@ -453,6 +478,7 @@ class DesktopPane:
         """Select a direct child and scroll the details list to its row."""
         if parent_path(path) != self.location:
             raise ValueError(tr("Mục không nằm trong thư mục đang mở."))
+        self.ensure_rows()
         absolute: str = resolve(self.root, path)
         found: bool = False
         for row in self.rows:
@@ -465,6 +491,8 @@ class DesktopPane:
             ordered: list[DesktopRow] = []
             self.reorder_level(0, len(self.rows), ordered)
             self.rows = ordered
+            self.grid_valid = False
+            self.column_cache = {}
         self.mode = 0
         self.filter = ""
         self.detail_valid = False
@@ -504,20 +532,28 @@ class DesktopPane:
         level: ColumnRows = ColumnRows(title)
         if kind == "leaf":
             return level
-        try:
-            path_abs: str = resolve(self.root, path)
-            listing: BrowserListing = list_entries(path_abs) if kind == "folder" else archive_entries(path_abs, member)
-            self.append_rows(listing, path, member, 0, kind != "folder", level.rows)
-            if self.filter != "":
-                keep: list[DesktopRow] = []
-                query: str = self.filter.lower()
-                for row in level.rows:
-                    if row.expandable() or query in row.entry.name.lower():
-                        keep.append(row)
-                level.rows = keep
-            if listing.truncated:
+        if path == self.location and member == "" and kind == "folder":
+            self.ensure_rows()
+            for row in self.rows:
+                if row.depth == 0:
+                    level.rows.append(row)
+            if self.rows_truncated:
                 level.message = tr("Tối đa 5.000 mục")
-        except Exception:
-            level.message = tr("Không thể đọc thư mục")
+        else:
+            try:
+                path_abs: str = resolve(self.root, path)
+                listing: BrowserListing = list_entries(path_abs) if kind == "folder" else archive_entries(path_abs, member)
+                self.append_rows(listing, path, member, 0, kind != "folder", level.rows)
+                if listing.truncated:
+                    level.message = tr("Tối đa 5.000 mục")
+            except Exception:
+                level.message = tr("Không thể đọc thư mục")
+        if self.filter != "":
+            keep: list[DesktopRow] = []
+            query: str = self.filter.lower()
+            for row in level.rows:
+                if row.expandable() or query in row.entry.name.lower():
+                    keep.append(row)
+            level.rows = keep
         self.column_cache[key] = level
         return level
