@@ -77,6 +77,9 @@ def main() -> None:
         if smoke and count == 4:
             assert len(app.tabs) == 2
             assert app.active == 1
+            app.tabs[1].enter("Tài liệu")
+            assert app.tabs[1].location == "Tài liệu"
+            assert app.tabs[0].location == ""
             app.active = 0
             frame.pointer_move(0, 0)
         ui.begin_frame(frame)

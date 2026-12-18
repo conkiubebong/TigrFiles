@@ -10,12 +10,14 @@ from image import PngInfo, probe_png
 from desktop_model import DesktopPane, DesktopRow, parent_path
 
 SURFACE = 0xFFFFFFFF
-BG = 0xFFF7F7FB
-CHROME = 0xFFE9E8F4
-LINE = 0xFFE5E5EF
+BG = 0xFFF6F7FB
+CHROME = 0xFFE9EAF5
+LINE = 0xFFE0E2EE
+SOFT_LINE = 0xFFEBEDF4
+FIELD = 0xFFFBFBFE
 INK = 0xFF252537
 MUTED = 0xFF60647B
-ACCENT = 0xFF5141AC
+ACCENT = 0xFF5142AA
 ACTIVE = 0xFFEEEBFE
 FOLDER_BG = 0xFFF9EDCE
 FOLDER_INK = 0xFF79521C
@@ -25,6 +27,44 @@ def rect(ui: Ui, x: int, y: int, w: int, h: int, radius: int, ink: int) -> None:
     """Paint a rounded rectangle in screen pixels."""
     if w > 0 and h > 0:
         ui.paint_rrect(x * 256, y * 256, w * 256, h * 256, radius * 256, ink)
+
+def outlined(ui: Ui, x: int, y: int, w: int, h: int, radius: int, fill: int, border: int) -> None:
+    """Paint a one-pixel border with a consistent rounded inset."""
+    rect(ui, x, y, w, h, radius, border)
+    rect(ui, x + 1, y + 1, w - 2, h - 2, max(0, radius - 1), fill)
+
+def file_icon(ui: Ui, x: int, y: int, kind: str) -> None:
+    """Draw a folder, document or archive mark from the same desktop palette."""
+    if kind == "folder" or kind == "zip-folder":
+        rect(ui, x + 1, y + 3, 9, 6, 2, 0xFFCC9638)
+        rect(ui, x + 1, y + 7, 19, 12, 3, 0xFFE7B956)
+        rect(ui, x + 3, y + 9, 15, 1, 0, 0xFFF4D491)
+    elif kind == "zip":
+        outlined(ui, x + 3, y + 2, 15, 18, 3, ACTIVE, 0xFFCDC5EE)
+        rect(ui, x + 9, y + 4, 3, 2, 0, ACCENT)
+        rect(ui, x + 9, y + 8, 3, 2, 0, ACCENT)
+        rect(ui, x + 9, y + 12, 3, 4, 1, ACCENT)
+    else:
+        outlined(ui, x + 3, y + 2, 15, 18, 3, 0xFFF0F3F9, 0xFFD5DDEB)
+        rect(ui, x + 6, y + 8, 8, 1, 0, 0xFF8391AA)
+        rect(ui, x + 6, y + 12, 6, 1, 0, 0xFF8391AA)
+
+def branch_button(ui: Ui, row: DesktopRow, id: str, x: int, y: int) -> bool:
+    """Paint a compact chevron with a full accessible and keyboard hit area."""
+    key: int = ui.make_id(id)
+    ui.interact(key, x, y, 24, 29, DUI_SENSE_CLICK | DUI_SENSE_HOVER | DUI_SENSE_FOCUS, "button")
+    ui.inspect_label(key, ("Thu gọn " if row.expanded else "Bung ") + row.entry.name)
+    ui.inspect_bool(key, "expanded", row.expanded)
+    if ui.last.hovered or ui.last.focused:
+        rect(ui, x + 1, y + 3, 21, 23, 6, ACTIVE)
+    if row.expanded:
+        ui.paint_line((x + 7) * 256, (y + 12) * 256, (x + 12) * 256, (y + 17) * 256, 336, 1, ACCENT)
+        ui.paint_line((x + 12) * 256, (y + 17) * 256, (x + 17) * 256, (y + 12) * 256, 336, 1, ACCENT)
+    else:
+        ui.paint_line((x + 10) * 256, (y + 9) * 256, (x + 15) * 256, (y + 14) * 256, 336, 1, MUTED)
+        ui.paint_line((x + 15) * 256, (y + 14) * 256, (x + 10) * 256, (y + 19) * 256, 336, 1, MUTED)
+    return ui.last.clicked
+
 
 def label(ui: Ui, x: int, y: int, w: int, text: str, font: int, color: int) -> None:
     """Paint one ellipsized label in an allocated region."""
@@ -38,7 +78,7 @@ def action(ui: Ui, key: str, title: str, x: int, y: int, w: int, h: int, font: i
         ui.interact(id, x, y, w, h, DUI_SENSE_CLICK | DUI_SENSE_HOVER | DUI_SENSE_FOCUS, "button")
         ui.inspect_label(id, title)
         if ui.last.hovered or ui.last.focused or selected:
-            rect(ui, x, y, w, h, 7, ACTIVE)
+            outlined(ui, x, y, w, h, 8, ACTIVE, 0xFFE1DBF9)
     label(ui, x + 8, y + (h - 16) // 2, w - 13, title, font, ACCENT if selected else INK if enabled else MUTED)
     return enabled and ui.last.clicked
 
@@ -118,8 +158,10 @@ class DesktopView:
     def draw_tabs(self, ui: Ui, width: int) -> None:
         """Paint the top tab strip and its overflow navigation."""
         rect(ui, 0, 0, width, 58, 0, CHROME)
-        rect(ui, 17, 17, 25, 25, 7, ACCENT)
-        label(ui, 24, 19, 16, "T", self.font, SURFACE)
+        rect(ui, 0, 57, width, 1, 0, LINE)
+        rect(ui, 17, 16, 27, 27, 8, ACCENT)
+        outlined(ui, 24, 22, 10, 9, 2, ACCENT, 0xFFF0EAFF)
+        outlined(ui, 28, 27, 10, 9, 2, ACCENT, 0xFFF0EAFF)
         label(ui, 51, 20, 83, "Tigr Files", self.font, INK)
         slots: int = max(1, (width - 225) // 143)
         self.tab_first = min(self.tab_first, max(0, len(self.tabs) - slots))
@@ -132,8 +174,10 @@ class DesktopView:
             x: int = 142 + (i - self.tab_first) * 143
             current: bool = i == self.active
             if current:
-                ui.paint_rrect4(x * 256, 13 * 256, 140 * 256, 45 * 256, 10 * 256, 10 * 256, 0, 0, SURFACE)
-            if action(ui, "tab-" + str(i), self.tabs[i].name(), x + 3, 18, 108, 34, self.font, current):
+                ui.paint_rrect4(x * 256, 12 * 256, 140 * 256, 46 * 256, 12 * 256, 12 * 256, 0, 0, LINE)
+                ui.paint_rrect4((x + 1) * 256, 13 * 256, 138 * 256, 45 * 256, 11 * 256, 11 * 256, 0, 0, SURFACE)
+                rect(ui, x + 15, 16, 26, 2, 1, ACCENT)
+            if action(ui, "tab-" + str(i), self.tabs[i].name(), x + 7, 21, 104, 29, self.font, False):
                 self.active = i
                 self.preview_second = False
                 self.preview_scroll = 0
@@ -163,7 +207,7 @@ class DesktopView:
         if action(ui, "reload", "↻", 120, 70, 33, 33, self.font):
             pane.refresh()
         path_end: int = max(276, width - 359)
-        rect(ui, 161, 69, path_end - 161, 34, 8, BG)
+        outlined(ui, 161, 69, path_end - 161, 34, 9, FIELD, LINE)
         root_w: int = min(dui_text_width("Gốc", self.font) + 19, path_end - 172)
         if action(ui, "path-root", "Gốc", 167, 70, root_w, 32, self.font, pane.location == ""):
             pane.enter("")
@@ -213,8 +257,9 @@ class DesktopView:
         label(ui, 20, 136, width - 32, "VỊ TRÍ", self.small, MUTED)
         if action(ui, "root-location", "Thư mục gốc", 12, 159, width - 24, 33, self.font, pane.location == ""):
             pane.enter("")
-        label(ui, 20, 208, width - 35, "ĐÃ GHIM", self.small, MUTED)
-        if action(ui, "pin", "Ghim / bỏ ghim", 12, 229, width - 24, 31, self.small, pane.location in self.pins, pane.location != ""):
+        rect(ui, 16, 199, width - 32, 1, 0, LINE)
+        label(ui, 20, 214, width - 35, "ĐÃ GHIM", self.small, MUTED)
+        if action(ui, "pin", "Ghim / bỏ ghim", 12, 235, width - 24, 31, self.small, pane.location in self.pins, pane.location != ""):
             if pane.location in self.pins:
                 keep: list[str] = []
                 for pin in self.pins:
@@ -223,7 +268,7 @@ class DesktopView:
                 self.pins = keep
             elif len(self.pins) < 7:
                 self.pins.append(pane.location)
-        y: int = 265
+        y: int = 272
         i: int = 0
         for pin in self.pins:
             if action(ui, "pinned-" + str(i), pin, 12, y, width - 24, 29, self.small, pane.location == pin):
@@ -250,7 +295,7 @@ class DesktopView:
         label(ui, x + (54 if secondary else 20), 132, width - 67, pane.name(), self.title_font, INK)
         path_label: str = self.root if pane.location == "" else pane.location
         label(ui, x + 20, 169, width - 36, path_label, self.small, MUTED)
-        rect(ui, x + 12, 195, width - 24, 33, 7, BG)
+        outlined(ui, x + 12, 195, width - 24, 34, 9, BG, SOFT_LINE)
         label(ui, x + 46, 204, width - 100, "Tên", self.small, MUTED)
         if width > 275:
             label(ui, x + width - 95, 204, 77, "Dung lượng", self.small, MUTED)
@@ -275,17 +320,20 @@ class DesktopView:
             left: int = x + 12 + min(7, row.depth) * 17
             selected: bool = pane.selection == row.path + chr(0) + row.member
             if selected:
-                rect(ui, x + 12, y, width - 24, ROW_H - 2, 6, ACTIVE)
-            if row.expandable() and action(ui, "branch-" + str(number), "-" if row.expanded else "+", left, y + 3, 23, 30, self.font):
+                outlined(ui, x + 12, y, width - 24, ROW_H - 2, 8, ACTIVE, 0xFFE1DBF9)
+                rect(ui, x + 12, y + 7, 3, ROW_H - 16, 1, ACCENT)
+            for level in range(min(7, row.depth)):
+                rect(ui, x + 21 + level * 17, y, 1, ROW_H, 0, LINE)
+            if row.depth > 0:
+                rect(ui, left - 8, y + 18, 9, 1, 0, LINE)
+            if row.expandable() and branch_button(ui, row, "branch-" + str(number), left, y + 3):
                 pane.toggle(number)
                 break
-            symbol: str = "D" if row.entry.kind in ["folder", "zip-folder"] else "Z" if row.entry.kind == "zip" else "F"
-            rect(ui, left + 25, y + 9, 19, 19, 5, FOLDER_BG if symbol == "D" else ACTIVE)
-            label(ui, left + 29, y + 10, 13, symbol, self.small, FOLDER_INK if symbol == "D" else ACCENT)
+            file_icon(ui, left + 25, y + 7, row.entry.kind)
             text_x: int = left + 48
             name_w: int = x + width - text_x - (84 if width > 275 else 16)
             if name_w > 15:
-                clicked: bool = action(ui, "entry-" + str(number), row.entry.name, text_x, y + 2, name_w, 31, self.font, selected)
+                clicked: bool = action(ui, "entry-" + str(number), row.entry.name, text_x, y + 2, name_w, 31, self.font)
                 if ui.last.double_clicked and row.entry.kind == "folder":
                     pane.enter(row.path)
                     break
@@ -295,7 +343,8 @@ class DesktopView:
                     self.preview_scroll = 0
             if width > 275 and row.entry.kind not in ["folder", "zip-folder", "special"]:
                 label(ui, x + width - 95, y + 11, 75, size_text(row.entry.size), self.small, MUTED)
-            rect(ui, x + 14, y + ROW_H - 1, width - 28, 1, 0, BG)
+            if not selected:
+                rect(ui, x + 16, y + ROW_H - 1, width - 32, 1, 0, SOFT_LINE)
             y += ROW_H
             i += 1
         if len(visible) == 0:
@@ -311,14 +360,17 @@ class DesktopView:
         """Show the selected member without opening another window."""
         rect(ui, x, 114, width, height - 114, 0, BG)
         rect(ui, x, 114, 1, height - 114, 0, LINE)
-        label(ui, x + 18, 136, width - 35, "Xem trước", self.font, INK)
+        label(ui, x + 19, 136, width - 37, "XEM TRƯỚC", self.small, MUTED)
         rect(ui, x + 1, 163, width - 1, 1, 0, LINE)
         if pane.preview_name == "":
-            label(ui, x + 18, 194, width - 38, "Chọn một tệp", self.font, INK)
-            label(ui, x + 18, 224, width - 38, "Văn bản và nội dung ZIP", self.small, MUTED)
+            outlined(ui, x + 17, 181, width - 34, 125, 12, SURFACE, LINE)
+            rect(ui, x + 30, 194, 29, 28, 8, ACTIVE)
+            file_icon(ui, x + 34, 197, "file")
+            label(ui, x + 31, 234, width - 61, "Chọn một tệp", self.font, INK)
+            label(ui, x + 31, 262, width - 61, "Văn bản, ảnh PNG và ZIP", self.small, MUTED)
             return
         label(ui, x + 18, 181, width - 38, pane.preview_name, self.font, INK)
-        rect(ui, x + 16, 213, width - 32, height - 229, 8, SURFACE)
+        outlined(ui, x + 16, 213, width - 32, height - 229, 11, SURFACE, LINE)
         if len(pane.preview_png) > 0:
             if self.image_key != pane.selection:
                 self.images = UiImages()
