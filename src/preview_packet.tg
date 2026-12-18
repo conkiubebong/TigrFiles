@@ -10,6 +10,7 @@ ANIMATION_HEADER = 11
 ANIMATION_EDGE = 192
 ANIMATION_FRAMES = 240
 ANIMATION_PIXELS = 2000000
+ANIMATION_MAX_DELAY = 16777215
 ANIMATION_BYTES = ANIMATION_HEADER + (ANIMATION_PIXELS + ANIMATION_FRAMES) * 4
 PREVIEW_EDGE = 512
 THUMB_EDGE = 96
@@ -23,3 +24,10 @@ def pixel_packet(width: int, height: int) -> list[int]:
 def preview_u32(packet: list[int], offset: int) -> int:
     """Read a little-endian 32-bit packet field after bounds validation."""
     return packet[offset] | packet[offset + 1] << 8 | packet[offset + 2] << 16 | packet[offset + 3] << 24
+
+def append_preview_u32(packet: list[int], value: int) -> None:
+    """Append a 32-bit field in the byte order shared by native preview workers."""
+    packet.append(value & 255)
+    packet.append((value >> 8) & 255)
+    packet.append((value >> 16) & 255)
+    packet.append((value >> 24) & 255)

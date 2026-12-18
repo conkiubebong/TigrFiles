@@ -40,7 +40,8 @@ class MediaJob:
         try:
             command: ProcCommand = ProcCommand(host.module_path())
             selected: str = member if member != "" else path
-            animated: bool = not thumb and selected.lower().endswith(".gif")
+            ext: str = host.path_ext(selected).lower()
+            animated: bool = not thumb and ext in [".gif", ".webp"]
             mode: str = "thumb" if thumb else ("animation" if animated else "preview")
             command.args = ["--preview-worker", root, path, member, mode, str(page), str(self.edge)]
             command.timeout_ms = WORKER_TIMEOUT_MS

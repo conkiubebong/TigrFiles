@@ -1,3 +1,7 @@
 @extern("C", dll="libtigr_webp.so")
 def tigr_webp_bgra(data: int, length: i32, bound: i32, pixels: int, capacity: i32, dimensions: int) -> i32:
     pass
+
+@extern("C", dll="libtigr_webp.so")
+def tigr_webp_animation(data: int, length: i32, bound: i32, pixels: int, capacity: i32, frames: i32, budget: i32, dimensions: int) -> i32:
+    pass

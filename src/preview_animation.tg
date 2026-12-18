@@ -1,6 +1,6 @@
 """Validate one animation cycle and advance the preview using a monotonic clock."""
 
-from preview_packet import ANIMATION_EDGE, ANIMATION_FRAMES, ANIMATION_HEADER, ANIMATION_PIXELS, PACKET_ANIMATION, preview_u32
+from preview_packet import ANIMATION_EDGE, ANIMATION_FRAMES, ANIMATION_HEADER, ANIMATION_MAX_DELAY, ANIMATION_PIXELS, PACKET_ANIMATION, preview_u32
 
 class PreviewAnimation:
     """Playback state for a bounded sequence of composited BGRA frames."""
@@ -51,7 +51,7 @@ class PreviewAnimation:
             return False
         for offset in range(ANIMATION_HEADER, len(packet), stride):
             delay: int = preview_u32(packet, offset)
-            if delay < 20 or delay > 655350:
+            if delay < 20 or delay > ANIMATION_MAX_DELAY:
                 return False
         self.packet = packet
         self.width = width

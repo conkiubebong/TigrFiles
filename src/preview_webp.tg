@@ -2,31 +2,61 @@
 
 import mem
 from preview_orientation import RasterFit, webp_orientation
-from preview_packet import pixel_packet
-from webp_native import tigr_webp_bgra
+from preview_packet import ANIMATION_BYTES, ANIMATION_EDGE, ANIMATION_FRAMES, ANIMATION_PIXELS, PACKET_ANIMATION, append_preview_u32, pixel_packet
+from webp_native import tigr_webp_animation, tigr_webp_bgra
 
-def webp_packet(data: list[int], bound: int) -> list[int]:
-    """Produce one oriented BGRA image for the preview worker reply."""
-    capacity: int = bound * bound * 4
-    block: int = mem.alloc(capacity + 8 + len(data))
+def append_webp_pixels(result: list[int], block: int, fit: RasterFit) -> None:
+    """Append an oriented frame from the decoder's tightly packed BGRA pixels."""
+    for y in range(fit.height):
+        for x in range(fit.width):
+            address: int = block + fit.index(x, y) * 4
+            for channel in range(4):
+                result.append(mem.read_u8(address + channel))
+
+def webp_cycle(block: int, dimensions: int, orientation: int) -> list[int]:
+    """Write animated WebP canvases in the same packet format as animated GIF."""
+    width: int = mem.read_i32(dimensions)
+    height: int = mem.read_i32(dimensions + 4)
+    count: int = mem.read_i32(dimensions + 8)
+    plays: int = mem.read_i32(dimensions + 12)
+    fit: RasterFit = RasterFit(width, height, orientation, max(width, height))
+    result: list[int] = [PACKET_ANIMATION, fit.width & 255, fit.width >> 8, fit.height & 255, fit.height >> 8, count & 255, count >> 8]
+    append_preview_u32(result, plays)
+    stride: int = (width * height + 1) * 4
+    for i in range(count):
+        offset: int = block + i * stride
+        append_preview_u32(result, mem.read_i32(offset))
+        append_webp_pixels(result, offset + 4, fit)
+    return result
+
+def webp_packet(data: list[int], bound: int, animate: bool = False) -> list[int]:
+    """Produce an oriented poster or a bounded animation for the preview worker."""
+    extended: bool = len(data) >= 21 and data[12] == 86 and data[13] == 80 and data[14] == 56 and data[15] == 88
+    animated: bool = animate and extended and data[20] & 2 != 0
+    capacity: int = ANIMATION_BYTES if animated else bound * bound * 4
+    dimensions_at: int = (capacity + 3) & ~3
+    block: int = mem.alloc(dimensions_at + 16 + len(data))
     if block == 0:
         raise ValueError("Cannot allocate WebP buffers")
     try:
-        dimensions: int = block + capacity
-        input: int = dimensions + 8
+        dimensions: int = block + dimensions_at
+        input: int = dimensions + 16
         for i in range(len(data)):
             mem.write_u8(input + i, data[i])
+        orientation: int = webp_orientation(data)
+        if animated:
+            decoded: i32 = tigr_webp_animation(input, i32(len(data)), i32(min(bound, ANIMATION_EDGE)), block, i32(capacity), i32(ANIMATION_FRAMES), i32(ANIMATION_PIXELS), dimensions)
+            if decoded < i32(0):
+                raise ValueError("Invalid animated WebP")
+            if decoded == i32(1):
+                return webp_cycle(block, dimensions, orientation)
         if tigr_webp_bgra(input, i32(len(data)), i32(bound), block, i32(capacity), dimensions) == i32(0):
             raise ValueError("Invalid WebP or image exceeds preview limits")
         width: int = mem.read_i32(dimensions)
         height: int = mem.read_i32(dimensions + 4)
-        fit: RasterFit = RasterFit(width, height, webp_orientation(data), bound)
+        fit: RasterFit = RasterFit(width, height, orientation, bound)
         result: list[int] = pixel_packet(fit.width, fit.height)
-        for y in range(fit.height):
-            for x in range(fit.width):
-                address: int = block + fit.index(x, y) * 4
-                for channel in range(4):
-                    result.append(mem.read_u8(address + channel))
+        append_webp_pixels(result, block, fit)
         return result
     finally:
         mem.free(block)

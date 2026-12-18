@@ -9,7 +9,7 @@ from jpeg import JpegImage, jpeg_decode
 from preview_orientation import RasterFit, jpeg_orientation
 from preview_webp import webp_packet
 from preview_pdf import pdf_packet
-from preview_packet import ANIMATION_EDGE, ANIMATION_FRAMES, ANIMATION_PIXELS, PACKET_ANIMATION, PACKET_TEXT, PDF_EDGES, PREVIEW_EDGE, THUMB_EDGE, pixel_packet
+from preview_packet import ANIMATION_EDGE, ANIMATION_FRAMES, ANIMATION_PIXELS, PACKET_ANIMATION, PACKET_TEXT, PDF_EDGES, PREVIEW_EDGE, THUMB_EDGE, append_preview_u32, pixel_packet
 from preview_pipe import write_preview_packet
 from tigr_http._bytes import decode_all, utf8, utf8_valid
 
@@ -94,10 +94,7 @@ def gif_animation(data: list[int], bound: int) -> list[int]:
     result: list[int] = [PACKET_ANIMATION, size[0] & 255, size[0] >> 8, size[1] & 255, size[1] >> 8, 0, 0, 0, 0, 0, 0]
     for frame in range(1, limit + 1):
         delay: int = max(20, gif.delay_cs * 10)
-        result.append(delay & 255)
-        result.append((delay >> 8) & 255)
-        result.append(delay >> 16)
-        result.append(0)
+        append_preview_u32(result, delay)
         append_gif_pixels(result, gif, pixels, size)
         if not gif.read_frame(data, pixels):
             if frame == 1:
@@ -170,7 +167,7 @@ def load_preview(root: str, path: str, member: str, thumb: bool, page: int = 0, 
         if image_type == "image/jpeg":
             return jpeg_packet(data, bound)
         if image_type == "image/webp":
-            return webp_packet(data, bound)
+            return webp_packet(data, bound, animate and not thumb)
         if image_type == "image/gif":
             if animate and not thumb:
                 return gif_animation(data, bound)

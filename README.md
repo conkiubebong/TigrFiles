@@ -168,7 +168,7 @@ Bộ phát sử dụng libmpv nạp khi cần. Trên Debian 13, cài gói `libmp
 
 ```powershell
 pwsh -File ./build.ps1
-Get-Content out/dist/SHA256SUMS-0.34.0
+Get-Content out/dist/SHA256SUMS-0.35.0
 ```
 
 Nếu checkout module nằm ở vị trí khác, truyền `-ModuleRoot` và `-HttpRepo`. Script kiểm SHA-256 của nguồn libwebp trước khi biên dịch bộ giải mã CPU đi kèm. Hai gói portable chứa bộ giải mã, tài sản giao diện, font DejaVu và thông báo giấy phép. Mỗi gói ghi phiên bản compiler, commit, target và thời điểm build trong `build.json`.
@@ -179,7 +179,7 @@ Khi kiểm một ảnh ext4 dùng riêng cho kiểm thử, đặt `TIGR_TEST_VOL
 
 `node tests/video.mjs` dùng video và âm thanh tổng hợp để kiểm phát từ ổ đĩa và ZIP, khung hình, tua, tắt tiếng, xử lý ZIP hỏng hoặc quá giới hạn và dọn dẹp khi chuyển mục. Bài kiểm cần libmpv tại vị trí nêu ở phần xem video.
 
-Khung xem trước phát GIF trên đĩa và trong ZIP theo thời lượng từng khung và số vòng của tệp. Có thể tạm dừng, tiếp tục hoặc phát lại. Thumbnail dùng khung đầu. GIF vượt ngân sách bộ giải mã cũng hiển thị khung đầu. Chạy `node tests/animated-gif.mjs` để kiểm gói trả về từ bộ giải mã.
+Khung xem trước phát GIF và WebP động trên đĩa và trong ZIP theo thời lượng từng khung và số vòng của tệp. Có thể tạm dừng, tiếp tục hoặc phát lại. WebP áp dụng hướng EXIF cho cả chu kỳ và tự giảm kích thước raster để giữ đủ khung trong ngân sách pixel. Thumbnail và ảnh vượt giới hạn giải mã dùng khung đầu. Chạy `node tests/animated-gif.mjs` và `node tests/animated-webp.mjs` để kiểm gói trả về từ bộ giải mã.
 
 `tests/fixture.ps1` tạo dữ liệu mẫu. `tests/smoke.mjs` kiểm API trên Windows và Debian, và có thể dùng Playwright để kiểm dải tab, mở nhánh và bố cục hẹp của bản Web. `tests/operations.mjs` kiểm lỗi trùng tên, hai tác vụ đồng thời, ZIP lỗi và di chuyển qua phân vùng. "tests/media.mjs" kiểm gói ảnh trong pipe, thumbnail Lưới và tìm kiếm, lỗi giải mã và việc đổi ảnh đang chọn. Cửa sổ DaoMaiUI native có chế độ `--smoke OUTPUT_PREFIX` cho fixture, lưu ảnh framebuffer và JSON cây widget. `--smoke-ops OUTPUT_PREFIX` thao tác qua các nút thật của cửa sổ và kiểm tra kết quả trên ổ đĩa. Chạy chế độ này trên bản sao fixture riêng.
 
