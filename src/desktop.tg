@@ -54,14 +54,15 @@ def main() -> None:
         run_shell(args[1], args[2], args[3], args[4])
         return
     select_target: bool = len(args) > 0 and args[0] == "--select"
-    if select_target:
+    launch_search: bool = len(args) > 0 and args[0] == "--launcher"
+    if select_target or launch_search:
         args = args[1:]
     literal_path: bool = len(args) > 0 and args[0] == "--"
     if literal_path:
         args = args[1:]
     if len(args) < 1 or (not literal_path and args[0] in ["--help", "--version"]):
         print("Tigr Files " + BUILD_INFO)
-        print("Usage: tigr-files [--select] [--] PATH [--inspect PORT | --smoke OUTPUT_PREFIX | --smoke-ops OUTPUT_PREFIX | --smoke-layout OUTPUT_PREFIX | --smoke-media OUTPUT_PREFIX | --smoke-batch OUTPUT_PREFIX]")
+        print("Usage: tigr-files [--select | --launcher] [--] PATH [--inspect PORT | --smoke OUTPUT_PREFIX | --smoke-ops OUTPUT_PREFIX | --smoke-layout OUTPUT_PREFIX | --smoke-media OUTPUT_PREFIX | --smoke-batch OUTPUT_PREFIX]")
         return
     root: str = ""
     launch_item: str = ""
@@ -92,7 +93,8 @@ def main() -> None:
     smoke_locations: bool = len(args) == 5 and args[1] == "--smoke-locations"
     smoke_mount: bool = len(args) == 5 and args[1] == "--smoke-mount"
     smoke_trash: bool = len(args) == 4 and args[1] == "--smoke-trash"
-    smoke_layout: bool = smoke_locations or smoke_mount or smoke_trash or (len(args) == 3 and args[1] in ["--smoke-layout", "--smoke-choose-app"])
+    smoke_launcher: bool = len(args) == 3 and args[1] == "--smoke-launcher"
+    smoke_layout: bool = smoke_launcher or smoke_locations or smoke_mount or smoke_trash or (len(args) == 3 and args[1] in ["--smoke-layout", "--smoke-choose-app"])
     smoke_pdf: bool = len(args) == 3 and args[1] == "--smoke-pdf"
     smoke_video: bool = len(args) == 3 and args[1] == "--smoke-video"
     smoke_media: bool = smoke_pdf or smoke_video or (len(args) == 3 and args[1] == "--smoke-media")
@@ -120,6 +122,8 @@ def main() -> None:
     layout: WorkspaceSmoke = WorkspaceSmoke(args[2] if smoke_layout else "")
     if smoke_layout and args[1] == "--smoke-choose-app":
         layout.choose_app()
+    if smoke_launcher:
+        layout.check_launcher(launch_search)
     if smoke_locations:
         layout.check_locations(host.real_path(args[3]), root)
     if smoke_mount:
@@ -155,6 +159,8 @@ def main() -> None:
                 break
         assert pane.preview_name == "hướng dẫn.txt"
     ui: Ui = Ui()
+    if launch_search:
+        app.open_launcher(ui)
     inspect: bool = len(args) == 3 and args[1] == "--inspect"
     server: Loopback = Loopback(int(args[2]) if inspect else -1)
     token: str = ""

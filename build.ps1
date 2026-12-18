@@ -19,7 +19,7 @@ try {
     $toolchain = (& $compiler --version | Select-Object -First 1).Trim()
     if ($toolchain -ne $requested.toolchain) { throw "Cần $($requested.toolchain). Đang dùng $toolchain" }
 
-    $version = "0.24.0"
+    $version = "0.25.0"
     $output = (New-Item -ItemType Directory -Path out/dist -Force).FullName
     $stageRoot = (New-Item -ItemType Directory -Path "out/stage/$version" -Force).FullName
     $cache = (New-Item -ItemType Directory -Path out/sources -Force).FullName
@@ -86,7 +86,20 @@ try {
         $webName = if ($windows) { "tigr-files-web.exe" } else { "tigr-files-web" }
         $desktopName = if ($windows) { "tigr-files.exe" } else { "tigr-files-bin" }
         & $compiler build src/main.tg --target $target --path $compilerRoot --path $selector --path $stamp @include -o (Join-Path $stage $webName)
-        & $compiler build src/desktop.tg --target $target --path $compilerRoot --path $selector --path $stamp @include -o (Join-Path $stage $desktopName)
+        $desktopInclude = $include
+        if (-not $windows) {
+            # The pinned X11 adapter maps the compose key where XK_space belongs.
+            $linuxOverlay = Join-Path $cache "daomaiui-x11-overlay"
+            $modulePath = "daomaiui/platform/linux_x11.tg"
+            $adapter = Get-Content -Raw -LiteralPath (Join-Path $sources["tigr_daomaiui"] $modulePath)
+            if (-not $adapter.Contains("0xFF20, DUI_KEY_SPACE")) { throw "Review the DaoMaiUI X11 Space key fix for the new pin." }
+            $overlayFile = Join-Path $linuxOverlay $modulePath
+            New-Item -ItemType Directory -Path (Split-Path -Parent $overlayFile) -Force | Out-Null
+            $adapter.Replace("0xFF20, DUI_KEY_SPACE", "0x0020, DUI_KEY_SPACE") |
+                Set-Content -LiteralPath $overlayFile -Encoding utf8 -NoNewline
+            $desktopInclude = @("--path", $linuxOverlay) + $include
+        }
+        & $compiler build src/desktop.tg --target $target --path $compilerRoot --path $selector --path $stamp @desktopInclude -o (Join-Path $stage $desktopName)
 
         sh "$PSScriptRoot/native/webp/build.sh" $webpArchive $webp.version $target $stage
 

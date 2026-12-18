@@ -178,6 +178,16 @@ class WorkspaceSearch:
             except Exception:
                 self.status = "Không thể bắt đầu tìm kiếm."
 
+    def message(self) -> str:
+        """Report the state of the current filename query to either search view."""
+        if not self.ready and self.indexing:
+            return "Đang lập chỉ mục tên tệp…"
+        if not self.ready and self.build_error:
+            return "Không thể lập chỉ mục tên tệp."
+        if self.starting and len(self.rows) == 0:
+            return "Đang chuẩn bị tìm kiếm…"
+        return self.status
+
     def leave(self) -> None:
         """Keep the index warm when leaving Home and abandon only its query."""
         if self.tab_id != -1:

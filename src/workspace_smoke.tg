@@ -2,12 +2,12 @@
 
 import browser_host as host
 from daomaiui.core.context import Ui
-from daomaiui.core.types import UiInput, DUI_KEY_DELETE, DUI_KEY_ENTER, DUI_KEY_TAB, DUI_MOD_ALT, DUI_MOD_CTRL, DUI_MOD_SHIFT
+from daomaiui.core.types import UiInput, DUI_KEY_DELETE, DUI_KEY_DOWN, DUI_KEY_ENTER, DUI_KEY_ESCAPE, DUI_KEY_SPACE, DUI_KEY_TAB, DUI_MOD_ALT, DUI_MOD_CTRL, DUI_MOD_SHIFT
 from daomaiui.debug.snapshot import dui_debug_snapshot
 from daomaiui.render.raster import UiFramebuffer, dui_fb_to_ppm
 from desktop_model import ColumnRows, DesktopPane, DesktopRow
 from desktop_ops_smoke import locate
-from desktop_view import DesktopView
+from desktop_view import LAUNCHER, DesktopView
 
 def column_point(pane: DesktopPane, level: int, name: str) -> list[int]:
     """Find a named item's center in the measured DaoMaiUI column geometry."""
@@ -54,6 +54,7 @@ class WorkspaceSmoke:
     stable: int
     index_slot: int
     chooser: bool
+    launcher: bool
     extra_root: str
     first_root: str
     trash: bool
@@ -81,6 +82,7 @@ class WorkspaceSmoke:
         self.drag_step = 0
         self.index_slot = 0
         self.chooser = False
+        self.launcher = False
         self.extra_root = ""
         self.first_root = ""
         self.trash = False
@@ -125,6 +127,18 @@ class WorkspaceSmoke:
         self.mount_preset = preset
         self.mount_root = host.real_path(preset)
         self.steps = ["Vị trí trên máy", "Cập nhật ổ đĩa", "@mount-discovered"]
+
+    def check_launcher(self, from_cli: bool) -> None:
+        """Find a nested file, reveal it, cancel and open a folder from the launcher."""
+        self.launcher = True
+        self.steps = [
+            "@quick-open", "@quick-file-query", "@quick-file-found", "@quick-revealed",
+            "@quick-open", "@quick-cancel", "@quick-cancelled",
+            "@quick-open", "@quick-many-query", "@quick-down", "@quick-second", "@quick-cancel", "@quick-cancelled",
+            "@quick-open", "@quick-folder-query", "@quick-folder-found", "@quick-folder-opened"
+        ]
+        if from_cli:
+            self.steps = self.steps[1:]
 
     def shortcut(self, input: UiInput, key: int, mods: int) -> None:
         """Feed a platform-independent key chord to DaoMaiUI."""
@@ -171,7 +185,36 @@ class WorkspaceSmoke:
         pane: DesktopPane = app.tabs[app.active]
         if action.startswith("@"):
             ready: bool = False
-            if action == "@mount-discovered":
+            if action == "@quick-open":
+                self.shortcut(frame, DUI_KEY_SPACE, DUI_MOD_CTRL)
+                ready = True
+            elif action in ["@quick-file-query", "@quick-many-query", "@quick-folder-query"]:
+                if ui.modal_is_open(LAUNCHER) and ui.focus_id != 0 and not app.launcher_focus:
+                    frame.text("THIẾT KẾ" if action == "@quick-file-query" else "." if action == "@quick-many-query" else "Tài liệu")
+                    ready = True
+            elif action == "@quick-file-found" and len(app.search.rows) == 1:
+                assert app.search.rows[0].path == "Tài liệu/Ghi chú/thiết kế.md"
+                self.shortcut(frame, DUI_KEY_ENTER, DUI_MOD_CTRL)
+                ready = True
+            elif action == "@quick-revealed":
+                ready = not ui.modal_is_open(LAUNCHER) and pane.location == "Tài liệu/Ghi chú" and pane.selected_item() == "Tài liệu/Ghi chú/thiết kế.md"
+            elif action == "@quick-cancel" and ui.modal_is_open(LAUNCHER):
+                self.shortcut(frame, DUI_KEY_ESCAPE, 0)
+                ready = True
+            elif action == "@quick-cancelled":
+                ready = not ui.modal_is_open(LAUNCHER) and pane.selected_item() == "Tài liệu/Ghi chú/thiết kế.md"
+            elif action == "@quick-down" and len(app.search.rows) > 1:
+                self.shortcut(frame, DUI_KEY_DOWN, 0)
+                ready = True
+            elif action == "@quick-second":
+                ready = app.launcher_result == 1
+            elif action == "@quick-folder-found" and len(app.search.rows) == 1:
+                assert app.search.rows[0].entry.kind == "folder"
+                self.shortcut(frame, DUI_KEY_ENTER, 0)
+                ready = True
+            elif action == "@quick-folder-opened":
+                ready = not ui.modal_is_open(LAUNCHER) and pane.location == "Tài liệu"
+            elif action == "@mount-discovered":
                 for i in range(len(app.location_presets)):
                     if app.location_presets[i] == self.mount_preset:
                         for page in range(i // 3):
@@ -380,6 +423,14 @@ class WorkspaceSmoke:
             host.write_text(self.prefix + ".failed.json", dui_debug_snapshot(ui))
             print("Workspace replay stopped at " + str(self.stage))
             assert False
+        if self.launcher:
+            if ui.modal_is_open(LAUNCHER) and len(app.search.rows) > 1 and not self.saved:
+                host.write_text(self.prefix + ".ppm", dui_fb_to_ppm(pixels))
+                self.saved = True
+            if self.stage < len(self.steps):
+                return False
+            print("DaoMaiUI launcher focus, Unicode query, keyboard selection, reveal, Escape and open folder passed")
+            return True
         if self.trash:
             if self.stage == 4 and not self.today_saved:
                 host.write_text(self.prefix + ".confirmation.ppm", dui_fb_to_ppm(pixels))

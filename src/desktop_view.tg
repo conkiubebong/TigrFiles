@@ -8,7 +8,7 @@ from workspace_media import WorkspaceMedia
 from workspace_video import WorkspaceVideo, video_format, video_time
 from shell_actions import CHOOSE_APP, PROPERTIES, ShellActions
 from desktop_model import ColumnRows, DesktopPane, DesktopRow, parent_path, rebase_path
-from daomaiui.core.types import DUI_EV_KEY_DOWN, DUI_EV_STRIDE, DUI_KEY_DELETE, DUI_KEY_ENTER, DUI_KEY_ESCAPE, DUI_KEY_LEFT, DUI_KEY_RIGHT, DUI_KEY_TAB, DUI_CURSOR_RESIZE_H, DUI_CURSOR_COPY, DUI_CURSOR_MOVE, DUI_CURSOR_NOT_ALLOWED, DUI_MOD_ALT, DUI_MOD_CTRL, DUI_MOD_SHIFT
+from daomaiui.core.types import DUI_EV_KEY_DOWN, DUI_EV_STRIDE, DUI_KEY_DELETE, DUI_KEY_ENTER, DUI_KEY_ESCAPE, DUI_KEY_UP, DUI_KEY_DOWN, DUI_KEY_SPACE, DUI_KEY_LEFT, DUI_KEY_RIGHT, DUI_KEY_TAB, DUI_CURSOR_RESIZE_H, DUI_CURSOR_COPY, DUI_CURSOR_MOVE, DUI_CURSOR_NOT_ALLOWED, DUI_MOD_ALT, DUI_MOD_CTRL, DUI_MOD_SHIFT
 from daomaiui.views.columns import DvwColumns, dvw_columns_begin, dvw_columns_level, dvw_columns_count, dvw_columns_next, dvw_columns_item, dvw_columns_end
 from file_dialog import FileDialog, MODAL_NAME, verb_label
 from workspace_history import HistoryEntry, WorkspaceHistory
@@ -40,6 +40,8 @@ FOLDER_BG = 0xFFF9EDCE
 FOLDER_INK = 0xFF79521C
 NIGHT = 0xFF202332
 LOCATIONS = "Vị trí trên máy"
+LAUNCHER = "Tìm nhanh"
+LAUNCHER_SEARCH = -2
 
 def tone(ui: Ui, color: int) -> int:
     """Translate the workspace's drawing roles to the selected palette."""
@@ -204,6 +206,10 @@ class DesktopView:
     files_drag: FileDrag
     search: WorkspaceSearch
     search_id: int
+    launcher_query: str
+    launcher_focus: bool
+    launcher_result: int
+    launcher_error: str
     search_locations: list[str]
     search_all: bool
     location_input: str
@@ -269,6 +275,10 @@ class DesktopView:
         self.files_drag = FileDrag()
         self.search = WorkspaceSearch()
         self.search_id = 0
+        self.launcher_query = ""
+        self.launcher_focus = False
+        self.launcher_result = 0
+        self.launcher_error = ""
         self.search_locations = []
         self.search_all = False
         self.location_input = ""
@@ -554,7 +564,7 @@ class DesktopView:
 
     def tab_keys(self, ui: Ui) -> None:
         """Read Chrome-like shortcuts from the platform-independent key events."""
-        if ui.modal_is_open(MODAL_NAME) or ui.modal_is_open("Lịch sử thao tác") or ui.modal_is_open(PROPERTIES) or ui.modal_is_open(CHOOSE_APP) or ui.modal_is_open(LOCATIONS):
+        if ui.modal_is_open(MODAL_NAME) or ui.modal_is_open("Lịch sử thao tác") or ui.modal_is_open(PROPERTIES) or ui.modal_is_open(CHOOSE_APP) or ui.modal_is_open(LOCATIONS) or ui.modal_is_open(LAUNCHER):
             return
         i: int = 0
         while i + 3 < len(ui.events):
@@ -572,7 +582,10 @@ class DesktopView:
                     selected = self.splits[selected.tab_id].pane
                 self.confirm_trash(ui, selected)
             elif new_key and mods & DUI_MOD_CTRL != 0:
-                if key == ord("T"):
+                if key == DUI_KEY_SPACE and mods == DUI_MOD_CTRL:
+                    self.open_launcher(ui)
+                    return
+                elif key == ord("T"):
                     if mods & DUI_MOD_SHIFT != 0:
                         self.reopen_tab()
                     else:
@@ -731,6 +744,8 @@ class DesktopView:
         plus: int = first_x + (end - self.tab_first) * tab_w + 5
         if action(ui, "new-tab", "+", plus, 19, 32, 32, self.font):
             self.add_tab(self.tabs[self.active].location)
+        if width >= 440 and action(ui, "quick-launcher", "Tìm", width - 79, 17, 33, 33, self.small, access_name=LAUNCHER):
+            self.open_launcher(ui)
         if action(ui, "tab-overflow", "⌄", width - 44, 17, 33, 33, self.font, len(self.tabs) > slots):
             ui.open_popup("tabs")
         if ui.begin_popup("tabs"):
@@ -742,6 +757,8 @@ class DesktopView:
             if ui.menu_item_enabled("Mở lại tab vừa đóng", len(self.restore_tabs) > 0):
                 self.reopen_tab()
             ui.menu_separator()
+            if ui.menu_item("Tìm nhanh    Ctrl+Space"):
+                self.open_launcher(ui)
             if ui.menu_item("Lịch sử thao tác"):
                 self.open_history(ui)
             if ui.menu_item_enabled("Mở Thùng rác", not self.shell.running and not self.files.running):
@@ -1686,7 +1703,8 @@ class DesktopView:
             if action(ui, "search-refresh", "Cập nhật chỉ mục", x + width - 165, 199, 143, 25, self.small):
                 pane.clear_selection()
                 self.search.invalidate()
-            self.search.tick(self.root, pane.tab_id, pane.home_query)
+            if not ui.modal_is_open(LAUNCHER):
+                self.search.tick(self.root, pane.tab_id, pane.home_query)
         if width >= 415 and not secondary:
             if action(ui, "scope-locations", "Gồm vị trí đã thêm", x + 14, 274, 157, 27, self.small, self.search_all, len(self.search_locations) > 0):
                 self.search_all = not self.search_all
@@ -1696,7 +1714,7 @@ class DesktopView:
         elif not secondary:
             if action(ui, "compact-location-manager", LOCATIONS, x + 14, 274, 134, 27, self.small):
                 self.open_locations(ui)
-        if pane.home_query.strip() != "" and not secondary:
+        if pane.home_query.strip() != "" and not secondary and not ui.modal_is_open(LAUNCHER):
             return self.draw_search_results(ui, pane, x, width, height)
         outlined(ui, x + 14, 310, max(1, width - 28), 48, 10, FIELD, LINE)
         file_icon(ui, x + 25, 324, "folder")
@@ -1732,17 +1750,129 @@ class DesktopView:
                 pane.mode = 0
             top += 34
 
+    def open_launcher(self, ui: Ui) -> None:
+        """Focus a fresh launcher query while retaining the workspace index."""
+        self.launcher_query = ""
+        self.launcher_focus = True
+        self.launcher_result = 0
+        self.launcher_error = ""
+        ui.open_modal(LAUNCHER)
+
+    def activate_launcher_item(self, pane: DesktopPane, item: DesktopRow, reveal: bool) -> bool:
+        """Open or reveal a validated search result from any indexed root."""
+        root: str = self.root if item.workspace == "" else item.workspace
+        try:
+            path: str = resolve(root, item.path)
+            if not host.is_file(path) and not host.is_dir(path):
+                raise ValueError("Mục này không còn truy cập được.")
+            folder: bool = host.is_dir(path)
+            if not reveal and not folder:
+                if self.shell.running:
+                    raise ValueError("Hãy đợi thao tác mở tệp hiện tại hoàn tất.")
+                self.files.notice = ""
+                self.shell.start(root, item.path, "open")
+                return True
+            if item.workspace != "":
+                if self.request_workspace(root, item.path, folder and not reveal):
+                    return True
+                self.launcher_error = self.files.notice
+                return False
+            location: str = item.path if folder and not reveal else parent_path(item.path)
+            pane.enter(location)
+            pane.mode = 0
+            if reveal:
+                self.reveal_in_pane(pane, item.path)
+            return True
+        except Exception as error:
+            self.launcher_error = str(error)
+            return False
+
+    def draw_launcher(self, ui: Ui, pane: DesktopPane) -> None:
+        """Draw and operate the keyboard-first search dialog over the workspace."""
+        if not ui.begin_modal(LAUNCHER, 610):
+            return
+        ui.label(LAUNCHER)
+        ui.label_fit("↑ ↓ Chọn   ·   Enter Mở   ·   Ctrl+Enter Hiện vị trí", 0)
+        opts: DinLineOpts = DinLineOpts()
+        opts.placeholder = "Nhập tên tệp hoặc thư mục"
+        opts.clear_button = True
+        opts.max_len = 300
+        opts.skip_vert = True
+        key: int = ui.make_id("##launcher-query")
+        access_label: str = "Tìm tên tệp hoặc thư mục"
+        if ui.inspect:
+            # Accessibility reads the first label recorded by make_id.
+            ui.labels[len(ui.labels) - 1] = access_label
+        if self.launcher_focus:
+            ui.request_focus(key)
+        ui.set_next_width_fill()
+        self.launcher_query = din_line_edit(ui, "##launcher-query", self.launcher_query, opts)
+        if opts.focused:
+            self.launcher_focus = False
+        ui.inspect_label(key, access_label)
+        if opts.changed:
+            self.launcher_result = 0
+            self.launcher_error = ""
+        self.search.tick(self.root, LAUNCHER_SEARCH, self.launcher_query)
+        message: str = self.search.message()
+        if message == "":
+            message = "Tìm trong thư mục gốc và các vị trí đã bật."
+        ui.label_fit(self.launcher_error if self.launcher_error != "" else message, 0)
+        count: int = len(self.search.rows) if self.launcher_query.strip() != "" else 0
+        selected: int = self.launcher_result + ui.raw_key_downs(DUI_KEY_DOWN) - ui.raw_key_downs(DUI_KEY_UP)
+        self.launcher_result = max(0, min(count - 1, selected))
+        shown: int = max(1, min(6, (ui.screen_h - ui.px(230)) // max(1, ui.px(41))))
+        first: int = max(0, min(self.launcher_result - shown + 1, count - shown))
+        row_h: int = ui.px(41)
+        row_w: int = ui.available_width()
+        ui.allocate(row_w, shown * row_h)
+        x: int = ui.ax
+        top: int = ui.ay
+        request: int = 0
+        if opts.focused:
+            for i in range(0, len(ui.events), DUI_EV_STRIDE):
+                if ui.events[i] == DUI_EV_KEY_DOWN and ui.events[i + 1] == DUI_KEY_ENTER and ui.events[i + 3] == 0:
+                    mods: int = ui.events[i + 2]
+                    if mods == DUI_MOD_CTRL:
+                        request = 2
+                    elif mods == 0:
+                        request = 1
+        for i in range(first, min(count, first + shown)):
+            row: DesktopRow = self.search.rows[i]
+            y: int = top + (i - first) * row_h
+            id: int = ui.make_id("launcher-" + row.workspace + chr(0) + row.path)
+            ui.interact(id, x, y, row_w, row_h - 2, DUI_SENSE_CLICK | DUI_SENSE_HOVER, "button")
+            ui.inspect_label(id, row.entry.name)
+            ui.inspect_bool(id, "selected", i == self.launcher_result)
+            if i == self.launcher_result or ui.last.hovered:
+                rect(ui, x, y, row_w, row_h - 2, 8, ACTIVE)
+            file_icon(ui, x + 9, y + 9, row.entry.kind)
+            self.draw_search_name(ui, x + 41, y + 3, row_w - 53, row.entry.name)
+            location: str = self.root if row.workspace == "" else row.workspace
+            label(ui, x + 41, y + 22, row_w - 53, host.path_join(location, row.path), self.small, MUTED)
+            if ui.last.clicked:
+                self.launcher_result = i
+                ui.request_focus(key)
+            if ui.last.double_clicked:
+                request = 1
+        ui.begin_row()
+        ui.begin_disabled(count == 0)
+        if ui.button("Mở"):
+            request = 1
+        if ui.button("Hiện trong thư mục"):
+            request = 2
+        ui.end_disabled()
+        cancelled: bool = ui.button("Đóng") or ui.raw_key_downs(DUI_KEY_ESCAPE) > 0
+        ui.end_row()
+        if cancelled or (count > 0 and request != 0 and self.activate_launcher_item(pane, self.search.rows[self.launcher_result], request == 2)):
+            self.search.leave()
+            ui.close_modal()
+        ui.end_modal()
+
     def draw_search_results(self, ui: Ui, pane: DesktopPane, x: int, width: int, height: int) -> int:
         """Draw bounded search results with selection, preview and file actions."""
         count: int = len(self.search.rows)
-        message: str = self.search.status
-        if not self.search.ready and self.search.indexing:
-            message = "Đang lập chỉ mục tên tệp…"
-        elif not self.search.ready and self.search.build_error:
-            message = "Không thể lập chỉ mục. Hãy thử cập nhật lại."
-        elif self.search.starting and count == 0:
-            message = "Đang chuẩn bị tìm kiếm…"
-        label(ui, x + 24, 311, width - 44, message, self.small, MUTED)
+        label(ui, x + 24, 311, width - 44, self.search.message(), self.small, MUTED)
         top: int = 332
         row_h: int = 44
         end: int = height - 36
@@ -1933,7 +2063,7 @@ class DesktopView:
         self.draw_tabs(ui, width)
         pane: DesktopPane = self.tabs[self.active]
         self.draw_toolbar(ui, pane, width)
-        if pane.mode != 3:
+        if pane.mode != 3 and not ui.modal_is_open(LAUNCHER):
             self.search.leave()
         sidebar: int = min(self.side_width, width * 27 // 100) if self.sidebar_open and width >= 620 else 45 if width >= 450 else 0
         preview: int = min(self.preview_width, width * 35 // 100) if self.show_preview and width >= 720 else 0
@@ -1978,4 +2108,5 @@ class DesktopView:
         self.shell.draw_properties(ui)
         self.shell.draw_chooser(ui, self.root)
         self.files.draw(ui)
+        self.draw_launcher(ui, pane)
         self.media.finish(self.root)

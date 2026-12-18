@@ -49,6 +49,12 @@ Thanh trên cùng có tab với nút mở, đóng, kéo đổi thứ tự và da
 Chọn **Danh sách**, **Lưới** hoặc **Cột** ở đầu khung tệp. Danh sách vẫn bung thư mục ngay trong bảng. Chế độ Cột mở từng cấp sang bên phải và giữ đường đang xem khi chuyển tab. Lưới hiển thị biểu tượng theo loại tệp. **Trang chủ** mở thư mục gốc và các vị trí ghim. Có thể thu thanh vị trí thành dải hẹp, hoặc chọn nền sáng/tối trong menu tab. Bản Web dùng giao diện dự phòng chỉ đọc.
 
 `--smoke-layout OUTPUT_PREFIX` kiểm điều hướng ba cấp bằng cột Miller, giữ cột khi chuyển tab, đóng và khôi phục tab, Lưới, Trang chủ, thao tác tệp từ chế độ Cột kéo đổi thứ tự tab, tìm kiếm theo tên Unicode và sao chép qua clipboard nội bộ. Chạy trên bản sao fixture vì kiểm thử tạo một bản sao tệp.
+## Tìm nhanh bằng bàn phím
+
+Trong cửa sổ Tigr Files, nhấn **Ctrl+Space** hoặc bấm **Tìm** trên dải tab. Hộp tìm dùng chỉ mục tên của thư mục gốc và các vị trí tìm kiếm đã bật. Dùng **↑/↓** để chọn, **Enter** để vào thư mục hoặc mở tệp bằng ứng dụng mặc định, **Ctrl+Enter** để chọn và xem mục trong thư mục chứa, và **Esc** để đóng.
+
+Để mở thẳng hộp tìm khi khởi động, dùng `tigr-files --launcher PATH` với đường dẫn đến thư mục gốc. Có thể dùng lệnh này khi tự gán phím tắt trong desktop. Lối tắt Ctrl+Space của Tigr bắt đầu hoạt động khi cửa sổ Tigr nhận bàn phím.
+
 ## Cách hiển thị theo thư mục
 
 Trong menu **Sắp xếp**, chọn mật độ hàng tiêu chuẩn, gọn hoặc thoáng khi xem Danh sách hay Cột. Trong chế độ Lưới, cùng menu có ba cỡ biểu tượng và ảnh thu nhỏ. Tigr Files lưu cả hai thiết lập theo thư mục, áp dụng khi mở thư mục đó ở tab hoặc khung khác và khôi phục sau khi khởi động lại.
@@ -154,7 +160,7 @@ Bộ phát sử dụng libmpv nạp khi cần. Trên Debian 13, cài gói `libmp
 
 ```powershell
 pwsh -File ./build.ps1
-Get-Content out/dist/SHA256SUMS-0.24.0
+Get-Content out/dist/SHA256SUMS-0.25.0
 ```
 
 Nếu checkout module nằm ở vị trí khác, truyền `-ModuleRoot` và `-HttpRepo`. Script kiểm SHA-256 của nguồn libwebp trước khi biên dịch bộ giải mã CPU đi kèm. Hai gói portable chứa bộ giải mã, tài sản giao diện, font DejaVu và thông báo giấy phép. Mỗi gói ghi phiên bản compiler, commit, target và thời điểm build trong `build.json`.
