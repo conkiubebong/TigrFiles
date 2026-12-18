@@ -1,19 +1,22 @@
 [CmdletBinding()]
 param(
     [string]$ModuleRoot = (Split-Path $PSScriptRoot -Parent),
-    [string]$HttpRepo = (Join-Path $ModuleRoot "tigr_http"),
-    [string]$WslDistribution = "Debian"
+    [string]$HttpRepo = (Join-Path $ModuleRoot "tigr_http")
 )
 
 $ErrorActionPreference = "Stop"
 $PSNativeCommandUseErrorActionPreference = $true
 Push-Location -LiteralPath $PSScriptRoot
 try {
+    if (-not $IsLinux -or [System.Runtime.InteropServices.RuntimeInformation]::OSArchitecture -ne 'X64') {
+        throw 'Chạy script bằng PowerShell 7 trên Debian x64. Script dùng MinGW-w64 để tạo gói Windows.'
+    }
+    # Keep paths absolute when calling build helpers in subdirectories.
     $requested = Get-Content -LiteralPath dependencies.json -Raw | ConvertFrom-Json -AsHashtable
     $toolchain = (daomai --version | Select-Object -First 1).Trim()
     if ($toolchain -ne $requested.toolchain) { throw "Cần $($requested.toolchain). Đang dùng $toolchain" }
 
-    $version = "0.18.0"
+    $version = "0.19.0"
     $output = (New-Item -ItemType Directory -Path out/dist -Force).FullName
     $stageRoot = (New-Item -ItemType Directory -Path "out/stage/$version" -Force).FullName
     $cache = (New-Item -ItemType Directory -Path out/sources -Force).FullName
@@ -44,9 +47,6 @@ try {
     }
     $digest = (Get-FileHash -LiteralPath $webpArchive -Algorithm SHA256).Hash.ToLowerInvariant()
     if ($digest -ne $webp.sha256) { throw "SHA-256 mismatch for $webpArchive" }
-    $cacheWsl = (wsl.exe -d $WslDistribution --exec wslpath -a $cache).Trim()
-    $projectWsl = (wsl.exe -d $WslDistribution --exec wslpath -a $PSScriptRoot).Trim()
-
     foreach ($target in @("windows-x64", "linux-x64")) {
         $windows = $target -eq "windows-x64"
         $pdf = $requested.native.pdfium
@@ -61,8 +61,7 @@ try {
         $pdfHash = (Get-FileHash -LiteralPath $pdfArchive -Algorithm SHA256).Hash.ToLowerInvariant()
         if ($pdfHash -ne $pdfPin.sha256) { throw "SHA-256 mismatch for $pdfArchive" }
         $pdfSource = (New-Item -ItemType Directory -Force (Join-Path $pdfCache $pdfHash)).FullName
-        tar.exe -xf $pdfArchive -C $pdfSource
-        $pdfWsl = (wsl.exe -d $WslDistribution --exec wslpath -a $pdfSource).Trim()
+        tar -xf $pdfArchive -C $pdfSource
         $selector = if ($windows) { "platform/windows" } else { "platform/linux" }
         $stage = (New-Item -ItemType Directory -Path (Join-Path $stageRoot "tigr-files-$target") -Force).FullName
         $stamp = (New-Item -ItemType Directory -Path (Join-Path $cache "$target-build-info") -Force).FullName
@@ -73,8 +72,7 @@ try {
         daomai build src/main.tg --target $target --path $selector --path $stamp @include -o (Join-Path $stage $webName)
         daomai build src/desktop.tg --target $target --path $selector --path $stamp @include -o (Join-Path $stage $desktopName)
 
-        $stageWsl = (wsl.exe -d $WslDistribution --exec wslpath -a $stage).Trim()
-        wsl.exe -d $WslDistribution --exec sh "$projectWsl/native/webp/build.sh" "$cacheWsl/$webpName.tar.gz" $webp.version $target $stageWsl
+        sh "$PSScriptRoot/native/webp/build.sh" $webpArchive $webp.version $target $stage
 
         foreach ($folder in @("assets", "web")) {
             $destination = (New-Item -ItemType Directory -Path (Join-Path $stage $folder) -Force).FullName
@@ -105,23 +103,19 @@ try {
 
         if ($windows) {
             Copy-Item -LiteralPath (Join-Path $pdfSource "bin/pdfium.dll") -Destination $stage -Force
-            wsl.exe -d $WslDistribution --exec x86_64-w64-mingw32-gcc -std=c11 -O2 -s -shared -I "$pdfWsl/include" "$projectWsl/native/pdf/pdf_bridge.c" "$pdfWsl/lib/pdfium.dll.lib" -o "$stageWsl/tigr_pdf.dll"
-            wsl.exe -d $WslDistribution --exec x86_64-w64-mingw32-gcc -std=c11 -O2 -s -shared "$projectWsl/native/shell/recycle_windows.c" "$projectWsl/native/shell/clipboard_windows.c" -luser32 -lole32 -lshell32 -luuid -o "$stageWsl/tigr_shell.dll"
+            x86_64-w64-mingw32-gcc -std=c11 -O2 -s -shared -I "$pdfSource/include" native/pdf/pdf_bridge.c "$pdfSource/lib/pdfium.dll.lib" -o "$stage/tigr_pdf.dll"
+            x86_64-w64-mingw32-gcc -std=c11 -O2 -s -shared native/shell/recycle_windows.c native/shell/clipboard_windows.c -luser32 -lole32 -lshell32 -luuid -o "$stage/tigr_shell.dll"
             $asset = Join-Path $output "tigr-files-$version-windows-x64.zip"
             Compress-Archive -LiteralPath $stage -DestinationPath $asset -Force
         } else {
             Copy-Item -LiteralPath (Join-Path $pdfSource "lib/libpdfium.so") -Destination $stage -Force
-            wsl.exe -d $WslDistribution --exec cc -std=c11 -O2 -fPIC -shared -I "$pdfWsl/include" "$projectWsl/native/pdf/pdf_bridge.c" -L "$pdfWsl/lib" -lpdfium -o "$stageWsl/libtigr_pdf.so"
+            cc -std=c11 -O2 -fPIC -shared -I "$pdfSource/include" native/pdf/pdf_bridge.c -L "$pdfSource/lib" -lpdfium -o "$stage/libtigr_pdf.so"
             $shimDirectory = Join-Path $sources["tigr_daomaiui"] "native/linux-x11"
-            $shim = (wsl.exe -d $WslDistribution --exec wslpath -a $shimDirectory).Trim()
-            $stageLinux = (wsl.exe -d $WslDistribution --exec wslpath -a $stage).Trim()
-            wsl.exe -d $WslDistribution --exec cc -std=c11 -O2 -fPIC -shared "$projectWsl/native/shell/gio_bridge.c" "$projectWsl/native/shell/clipboard_x11.c" -ldl -lX11 -o "$stageLinux/libtigr_shell.so"
-            wsl.exe -d $WslDistribution --exec cc -std=c11 -O2 -fPIC -shared -I $shim "$shim/daomaiui_x11.c" -lX11 -o "$stageLinux/libdaomaiui_x11.so"
+            cc -std=c11 -O2 -fPIC -shared native/shell/gio_bridge.c native/shell/clipboard_x11.c -ldl -lX11 -o "$stage/libtigr_shell.so"
+            cc -std=c11 -O2 -fPIC -shared -I $shimDirectory "$shimDirectory/daomaiui_x11.c" -lX11 -o "$stage/libdaomaiui_x11.so"
             Copy-Item -LiteralPath platform/linux/tigr-files -Destination $stage
-            $outputLinux = (wsl.exe -d $WslDistribution --exec wslpath -a $output).Trim()
-            wsl.exe -d $WslDistribution --exec chmod +x "$stageLinux/tigr-files" "$stageLinux/tigr-files-bin" "$stageLinux/tigr-files-web"
-            $stageRootLinux = (wsl.exe -d $WslDistribution --exec wslpath -a $stageRoot).Trim()
-            wsl.exe -d $WslDistribution --exec tar -C $stageRootLinux -czf "$outputLinux/tigr-files-$version-linux-x64.tar.gz" "tigr-files-$target"
+            chmod +x "$stage/tigr-files" "$stage/tigr-files-bin" "$stage/tigr-files-web"
+            tar -C $stageRoot -czf "$output/tigr-files-$version-linux-x64.tar.gz" "tigr-files-$target"
         }
     }
 

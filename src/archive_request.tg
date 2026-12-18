@@ -1,5 +1,7 @@
 """The private ZIP worker selection limits and portable output name."""
 
+import browser_host as host
+
 ZIP_ENTRIES = 10000
 ZIP_BYTES = 536870912
 ZIP_PATH_BYTES = 131072
@@ -8,3 +10,13 @@ ZIP_SELECTION_BYTES = 8388608
 def archive_name(name: str) -> str:
     """Keep an explicit ZIP suffix or add one for the proposed archive."""
     return name if name.lower().endswith(".zip") else name + ".zip"
+
+
+def archive_gate(control: str) -> str:
+    """Name the exclusive cancellation/publication claim in the private control directory."""
+    return host.path_join(control, "decision")
+
+def zip_progress_line(count: int, processed: int, total: int) -> str:
+    """Encode a progress sample, with the known uncompressed total when extracting."""
+    suffix: str = "|" + str(total) if total >= 0 else ""
+    return "zip|" + str(count) + "|" + str(processed) + suffix + "\n"

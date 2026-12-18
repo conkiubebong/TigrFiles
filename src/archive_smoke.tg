@@ -19,6 +19,7 @@ class ArchiveSmoke:
     stable: int
     anchor: list[int]
     saved: bool
+    cancelling: bool
 
     def __init__(self, prefix: str) -> None:
         self.prefix = prefix
@@ -34,12 +35,21 @@ class ArchiveSmoke:
         self.stable = 0
         self.anchor = []
         self.saved = False
+        self.cancelling = False
+
+    def check_cancel(self) -> None:
+        """Exercise the cancellation button in both ZIP worker modes."""
+        self.cancelling = True
+        self.steps = [
+            "large.dat", "Thao tác ›", "Nén ZIP…", "Nén ZIP", "@cancel", "@zip-cancelled",
+            "large.zip", "Thao tác ›", "Giải nén ZIP…", "Giải nén ZIP", "@cancel", "@extract-cancelled"
+        ]
 
     def prepare(self, app: DesktopView) -> None:
         """Use an isolated fixture directory before the replay."""
         app.tabs[app.active].enter("Luồng")
 
-    def feed(self, frame: UiInput, ui: Ui) -> None:
+    def feed(self, frame: UiInput, ui: Ui, app: DesktopView) -> None:
         """Send real pointer presses, modifiers and text input."""
         if self.stage >= len(self.steps):
             return
@@ -50,6 +60,15 @@ class ArchiveSmoke:
             self.stage += 1
             self.pressed = False
             self.stable = 0
+            return
+        if action == "@cancel":
+            if app.files.archive_bytes > 0 and app.files.running:
+                button: list[int] = locate(ui, "Hủy tác vụ ZIP")
+                if len(button) == 2:
+                    frame.pointer_move(button[0], button[1])
+                    frame.pointer_button(0, True)
+                    frame.pointer_button(0, False)
+                    self.stage += 1
             return
         if action == "@name":
             frame.text("Bộ hồ sơ")
@@ -81,11 +100,19 @@ class ArchiveSmoke:
             print("Archive replay stopped at " + str(self.stage) + " · " + app.files.error)
             assert False
         step: str = self.steps[self.stage] if self.stage < len(self.steps) else ""
+        if self.cancelling and step == "@cancel" and app.files.archive_total > 0 and app.files.archive_bytes > 0 and app.files.running and not self.saved:
+            host.write_text(self.prefix + ".progress.json", dui_debug_snapshot(ui))
+            self.saved = True
         if step == "Tên tệp ZIP" and not self.saved and len(locate(ui, "Tên tệp ZIP")) == 2:
             host.write_text(self.prefix + ".dialog.ppm", dui_fb_to_ppm(pixels))
             self.saved = True
         folder: str = host.path_join(app.root, "Luồng")
-        if step == "@packed" and len(app.history.entries) == 1 and not app.files.running:
+        if step in ["@zip-cancelled", "@extract-cancelled"] and not app.files.running:
+            assert "Đã hủy tác vụ ZIP" in app.files.notice and len(app.history.entries) == 0
+            assert not host.is_file(host.path_join(folder, "large.dat.zip"))
+            assert not host.is_dir(host.path_join(folder, "large"))
+            self.stage += 1
+        elif step == "@packed" and len(app.history.entries) == 1 and not app.files.running:
             assert app.history.entries[0].verb == "compress"
             assert app.history.entries[0].source == "2 mục đã chọn"
             assert host.is_file(host.path_join(folder, "Bộ hồ sơ (2).zip"))
@@ -99,5 +126,9 @@ class ArchiveSmoke:
             self.stage += 1
         if self.stage < len(self.steps):
             return False
-        print("DaoMaiUI archive selection, custom name, conflict and batch extraction passed")
+        if self.cancelling:
+            assert self.saved
+            print("DaoMaiUI ZIP cancellation and extracted-byte progress passed")
+        else:
+            print("DaoMaiUI archive selection, custom name, conflict and batch extraction passed")
         return True

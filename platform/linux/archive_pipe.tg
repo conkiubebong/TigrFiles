@@ -3,6 +3,8 @@
 from posix import PosixBytes, posix_read_all, posix_write_all
 from tigr_http._bytes import ascii_bytes
 
+from archive_request import zip_progress_line
+
 def read_selection(limit: int) -> list[int]:
     """Read a bounded selection from the child's standard input."""
     reply: PosixBytes = posix_read_all(0, limit + 1)
@@ -12,6 +14,6 @@ def read_selection(limit: int) -> list[int]:
         raise ValueError("Danh sách đường dẫn ZIP quá dài.")
     return reply.data
 
-def report_zip(count: int, processed: int) -> None:
+def report_zip(count: int, processed: int, total: int) -> None:
     """Write one progress record independently of the final reply."""
-    posix_write_all(2, ascii_bytes("zip|" + str(count) + "|" + str(processed) + "\n"))
+    posix_write_all(2, ascii_bytes(zip_progress_line(count, processed, total)))

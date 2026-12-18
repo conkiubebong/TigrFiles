@@ -4,6 +4,8 @@ from win32.console import GetStdHandle, STD_INPUT, write_stderr
 from win32.errors import last_error
 from win32.file import ReadFile
 
+from archive_request import zip_progress_line
+
 def read_selection(limit: int) -> list[int]:
     """Read a bounded selection from the child's standard input."""
     handle: int = GetStdHandle(u32(STD_INPUT))
@@ -25,6 +27,6 @@ def read_selection(limit: int) -> list[int]:
         for i in range(count):
             data.append(int(block[i]))
 
-def report_zip(count: int, processed: int) -> None:
+def report_zip(count: int, processed: int, total: int) -> None:
     """Write one progress record independently of the final reply."""
-    write_stderr("zip|" + str(count) + "|" + str(processed) + "\n")
+    write_stderr(zip_progress_line(count, processed, total))

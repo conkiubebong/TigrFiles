@@ -63,7 +63,7 @@ Chọn thư mục đích trong hộp thoại hoặc nhập đường dẫn tuy�
 
 Giữ **Ctrl** khi bấm để thêm hoặc bỏ từng mục. Giữ **Shift** khi bấm để chọn một dải theo thứ tự hiển thị. Chế độ Cột chọn dải trong cùng cột. Dùng **Sao chép đến…**, **Di chuyển đến…** hoặc Ctrl+C/X/V để đưa những mục đã chọn vào cùng một tác vụ. Nếu chọn một thư mục và cả tệp bên trong, thao tác xử lý cả thư mục một lần.
 
-Hộp thoại hiển thị số thứ tự mục đang xử lý. Tên bị trùng có thể giữ cả hai, bỏ qua hoặc dừng lô. Nút **Dừng sau mục này** để mục đang chạy kết thúc trước khi dừng. Những mục được xử lý thành công vẫn nằm tại đích. Khi chọn nhiều ZIP, lệnh **Giải nén ZIP…** đưa từng tệp vào cùng hàng đợi, nên có thể tiếp tục sau một ZIP lỗi. Lệnh đổi tên xử lý từng mục.
+Hộp thoại hiển thị số thứ tự mục đang xử lý. Tên bị trùng có thể giữ cả hai, bỏ qua hoặc dừng lô. Nút **Dừng sau mục này** để mục đang chạy kết thúc trước khi dừng. Những mục được xử lý thành công vẫn nằm tại đích. Khi chọn nhiều ZIP, lệnh **Giải nén ZIP…** đưa từng tệp vào cùng hàng đợi, nên có thể tiếp tục sau một ZIP lỗi. Trong lúc nén hoặc giải nén, **Hủy tác vụ ZIP** dừng mục đang chạy, dọn kết quả tạm và dừng các mục còn lại trong lô. Mục đã đến bước xuất bản sẽ hoàn tất. Giải nén báo byte đã xử lý và tổng byte đầu ra. Lệnh đổi tên xử lý từng mục.
 
 ## Mở bằng ứng dụng hệ thống và xem thuộc tính
 
@@ -114,18 +114,20 @@ Chế độ Lưới và kết quả tìm kiếm hiện ảnh thu nhỏ PNG, JPEG
 - Native giới hạn nguồn ảnh ở 8 MiB. Giới hạn điểm ảnh là 16.777.216 cho JPEG và WebP tĩnh, 4.194.304 cho WebP động, và 2.000.000 cho PNG, GIF và TIFF. Bản Web hiển thị PNG, JPEG, GIF và WebP qua trình duyệt.
 - Khi duyệt danh sách, mỗi lần chỉ đọc một cấp thư mục. Nhánh chưa bung chưa được đọc. Mỗi cấp giới hạn 5.000 hàng và báo khi bị cắt.
 - Danh sách và nguồn thao tác nằm trong thư mục gốc. Đích ngoài thư mục gốc chỉ được dùng khi bạn nhập đường dẫn tuyệt đối. Không sao chép hoặc di chuyển cây thư mục chứa liên kết hay tệp đặc biệt qua hai ổ đĩa. Tệp ZIP bị giới hạn 10.000 mục và 512 MiB sau giải nén.
-- Gói Linux đã kiểm trên Debian 13 x64. Native trên Linux cần X11 hoặc XWayland. Thao tác ghi chỉ có ở bản native. 7z và RAR chưa được hỗ trợ. Ổ Linux phải hỗ trợ đổi tên không ghi đè. Một số ổ Windows gắn qua WSL không đáp ứng, do đó dùng bản Windows cho các ổ đó hoặc dùng thư mục trên hệ thống tệp Debian.
+- Native trên Debian 13 x64 cần X11 hoặc XWayland. Thao tác ghi chỉ có ở bản native. 7z và RAR chưa được hỗ trợ. Ổ Linux phải hỗ trợ đổi tên không ghi đè.
 
 ## Build và kiểm thử
 
-`dependencies.json` pin các checkout nguồn, gồm nhánh `codex/loopback-http` của `tigr_http` và nhánh `codex/close-failed-extract` của `tigr_zip`. Các commit này dùng qua checkout nguồn. Script dùng các bản nguồn theo SHA qua `--path`, không tạo lockfile registry giả. Trên Windows, cần DaoMai 0.2.29, các repo module đặt cạnh project, Git, PowerShell 7 và WSL Debian có CMake, Make, MinGW-w64 x64, `cc` cùng gói phát triển X11.
+`dependencies.json` pin các checkout nguồn, gồm nhánh `codex/loopback-http` của `tigr_http` và nhánh `codex/close-failed-extract` của `tigr_zip`. Script dùng các bản nguồn theo SHA qua `--path`. Đóng gói cả hai bản trên Debian 13 x64 chạy trực tiếp hoặc trong máy ảo. Cần DaoMai 0.2.29, các repo module đặt cạnh project, PowerShell 7, Git, CMake, Make, `gcc`, `gcc-mingw-w64-x86-64` và `libx11-dev`.
 
 ```powershell
-./build.ps1
-Get-Content out/dist/SHA256SUMS-0.18.0
+pwsh -File ./build.ps1
+Get-Content out/dist/SHA256SUMS-0.19.0
 ```
 
 Nếu checkout module nằm ở vị trí khác, truyền `-ModuleRoot` và `-HttpRepo`. Script kiểm SHA-256 của nguồn libwebp trước khi biên dịch bộ giải mã CPU đi kèm. Hai gói portable chứa bộ giải mã, tài sản giao diện, font DejaVu và thông báo giấy phép. Mỗi gói ghi phiên bản compiler, commit, target và thời điểm build trong `build.json`.
+
+Để kiểm hủy ZIP, trỏ `TIGR_NATIVE_BIN` vào `tigr-files.exe` trên Windows hoặc `tigr-files` trên Debian rồi chạy `node tests/archive_control.mjs` tại thư mục dự án. Debian cần `xvfb` và `xauth` để replay giao diện từ terminal.
 
 `tests/fixture.ps1` tạo dữ liệu mẫu. `tests/smoke.mjs` kiểm API trên Windows và Debian, và có thể dùng Playwright để kiểm dải tab, mở nhánh và bố cục hẹp của bản Web. `tests/operations.mjs` kiểm lỗi trùng tên, hai tác vụ đồng thời, ZIP lỗi và di chuyển qua phân vùng. "tests/media.mjs" kiểm gói ảnh trong pipe, thumbnail Lưới và tìm kiếm, lỗi giải mã và việc đổi ảnh đang chọn. Cửa sổ DaoMaiUI native có chế độ `--smoke OUTPUT_PREFIX` cho fixture, lưu ảnh framebuffer và JSON cây widget. `--smoke-ops OUTPUT_PREFIX` thao tác qua các nút thật của cửa sổ và kiểm tra kết quả trên ổ đĩa. Chạy chế độ này trên bản sao fixture riêng.
 

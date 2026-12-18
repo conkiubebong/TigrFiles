@@ -1,0 +1,63 @@
+"""Cancellation and progress for one ZIP worker and its staged result."""
+
+import browser_host as host
+from archive_pipe import report_zip
+from archive_request import archive_gate
+
+class ArchiveCancelled(Exception):
+    """The parent claimed cancellation before the worker claimed publication."""
+
+    def __init__(self) -> None:
+        super().__init__("Đã hủy tác vụ ZIP.")
+
+class ArchiveTask:
+    """Report completed data and rendezvous once before publishing the output."""
+
+    gate: str
+    report: bool
+    total: int
+    processed: int
+    count: int
+    last_check: int
+    last_report: int
+    reports: int
+
+    def __init__(self, control: str = "", report: bool = False) -> None:
+        self.gate = archive_gate(control) if control != "" else ""
+        self.report = report
+        self.total = -1
+        self.processed = 0
+        self.count = 0
+        self.last_check = -1000
+        self.last_report = -1000
+        self.reports = 0
+
+    def check(self, force: bool = False) -> None:
+        """Observe cancellation during bounded I/O without a stat per buffer."""
+        if self.gate == "":
+            return
+        now: int = host.monotonic_millis()
+        if force or now - self.last_check >= 40:
+            self.last_check = now
+            if host.is_dir(self.gate):
+                raise ArchiveCancelled()
+
+    def pulse(self, force: bool = False) -> None:
+        """Report monotonic counts without filling the captured progress pipe."""
+        if self.report:
+            now: int = host.monotonic_millis()
+            if force or (self.reports < 1024 and now - self.last_report >= 150):
+                report_zip(self.count, self.processed, self.total)
+                self.last_report = now
+                self.reports += 1
+
+    def claim_publication(self) -> None:
+        """Claim the same exclusive directory that the parent uses to cancel."""
+        if self.gate == "":
+            return
+        try:
+            host.create_dir(self.gate)
+        except Exception as error:
+            if host.is_dir(self.gate):
+                raise ArchiveCancelled()
+            raise error

@@ -2,7 +2,7 @@
 
 import browser_host as host
 from browser_core import resolve
-from archive_request import ZIP_ENTRIES, ZIP_PATH_BYTES, ZIP_SELECTION_BYTES, archive_name
+from archive_request import ZIP_ENTRIES, ZIP_PATH_BYTES, ZIP_SELECTION_BYTES, archive_gate, archive_name
 from hexcodec import bytes_to_hex, hex_to_bytes
 from tigr_http._bytes import decode_all, utf8, utf8_valid
 from browser_process import ProcChild, proc_spawn
@@ -98,6 +98,9 @@ class FileDialog:
     archive_count: int
     archive_bytes: int
     archive_offset: int
+    archive_total: int
+    archive_control: str
+    archive_cancel: int
 
     def __init__(self, root: str) -> None:
         self.root = root
@@ -137,6 +140,9 @@ class FileDialog:
         self.archive_count = 0
         self.archive_bytes = 0
         self.archive_offset = 0
+        self.archive_total = -1
+        self.archive_control = ""
+        self.archive_cancel = 0
 
     def open(self, ui: Ui, verb: str, source: str, destination: str, browse: bool = True) -> None:
         """Capture the selected item and read the default destination."""
@@ -213,6 +219,35 @@ class FileDialog:
             self.notice += " · Đã dừng"
             self.pending_close = True
 
+    def request_archive_cancel(self) -> None:
+        """Claim cancellation and stop subsequent items in the ZIP batch."""
+        if not self.running or self.archive_control == "" or self.archive_cancel != 0:
+            return
+        decision: str = archive_gate(self.archive_control)
+        try:
+            host.create_dir(decision)
+            self.archive_cancel = 1
+            self.request_stop()
+        except Exception:
+            if host.is_dir(decision):
+                self.archive_cancel = 2
+                self.request_stop()
+            else:
+                self.error = "Không gửi được yêu cầu hủy ZIP."
+
+    def close_archive_control(self) -> None:
+        """Release the temporary control directory after the worker exits."""
+        if self.archive_control == "":
+            return
+        try:
+            decision: str = archive_gate(self.archive_control)
+            if host.is_dir(decision):
+                host.remove_dir(decision)
+            host.remove_dir(self.archive_control)
+        except Exception:
+            pass
+        self.archive_control = ""
+
     def operation_error(self, message: str) -> None:
         """Pause a batch on an error so the current item can be skipped or retried."""
         self.error = message
@@ -253,14 +288,25 @@ class FileDialog:
             policy: str = "keep" if keep_both else "ask"
             if self.verb == "compress":
                 self.prepare_archive(cmd, to, policy)
+            elif self.verb == "extract":
+                cmd.args = ["--zip-extract", self.root, self.source, to, policy]
             else:
                 cmd.args = ["--file-op-framed", self.root, self.verb, self.source, to, name, policy]
+            if self.verb in ["compress", "extract"]:
+                self.archive_control = host.make_temp_dir("", ".tigr-files-zip-")
+                self.archive_cancel = 0
+                self.archive_total = -1
+                self.archive_count = 0
+                self.archive_bytes = 0
+                self.archive_offset = 0
+                cmd.args.append(self.archive_control)
             self.child = proc_spawn(cmd)
             self.running = True
             self.batch_started = True
             self.error = ""
             self.conflict = ""
         except Exception as error:
+            self.close_archive_control()
             self.error = str(error)
 
     def prepare_archive(self, cmd: ProcCommand, destination: str, policy: str) -> None:
@@ -280,9 +326,6 @@ class FileDialog:
             rows.append(encoded)
         cmd.args = ["--zip-create", self.root, destination, name, policy]
         cmd.input_text("\n".join(rows))
-        self.archive_count = 0
-        self.archive_bytes = 0
-        self.archive_offset = 0
 
     def read_archive_progress(self) -> None:
         """Consume complete progress records while leaving stdout for the result."""
@@ -292,10 +335,12 @@ class FileDialog:
                 continue
             fields: list[str] = decode_all(data[self.archive_offset:i]).split("|")
             self.archive_offset = i + 1
-            if len(fields) == 3 and fields[0] == "zip":
+            if len(fields) in [3, 4] and fields[0] == "zip":
                 try:
                     self.archive_count = int(fields[1])
                     self.archive_bytes = int(fields[2])
+                    if len(fields) == 4:
+                        self.archive_total = int(fields[3])
                 except Exception:
                     pass
 
@@ -309,12 +354,13 @@ class FileDialog:
         if not self.running:
             return
         active: bool = self.child.pump(wait_ms)
-        if self.verb == "compress":
+        if self.archive_control != "":
             self.read_archive_progress()
         if active:
             return
         self.running = False
         result: ProcResult = self.child.result()
+        self.close_archive_control()
         if not result.started or result.code != 0 or result.stdout_truncated:
             self.operation_error("Tác vụ dừng trước khi trả kết quả.")
             return
@@ -333,7 +379,14 @@ class FileDialog:
         except Exception:
             self.operation_error("Không đọc được kết quả tác vụ.")
             return
-        if status == "conflict":
+        if status == "cancelled":
+            self.stopping = True
+            self.continuing = False
+            self.notice = message
+            if self.succeeded > 0:
+                self.notice += " · " + str(self.succeeded) + " mục đã hoàn tất"
+            self.pending_close = True
+        elif status == "conflict":
             if self.stopping:
                 self.skipped += 1
                 self.advance()
@@ -444,12 +497,28 @@ class FileDialog:
         if self.running or self.continuing:
             if self.verb == "compress":
                 ui.label("Đã nén " + str(self.archive_count) + " mục · " + str(self.archive_bytes) + " byte dữ liệu nguồn")
+            elif self.verb == "extract" and self.archive_total >= 0:
+                ui.label("Đã giải nén " + str(self.archive_bytes) + " / " + str(self.archive_total) + " byte")
+                if self.archive_total > 0:
+                    ui.progress(self.archive_bytes, self.archive_total)
+            elif self.verb == "extract":
+                ui.label("Đang kiểm tra nội dung ZIP…")
             else:
                 ui.label("Đang thực hiện. Hãy chờ tác vụ hoàn tất…")
+            ui.begin_row()
+            if self.archive_control != "" and self.archive_cancel == 0 and ui.button("Hủy tác vụ ZIP"):
+                self.request_archive_cancel()
             if batch and not self.stopping and ui.button("Dừng sau mục này"):
                 self.request_stop()
+            ui.end_row()
+            if self.archive_cancel == 1:
+                ui.label("Đang hủy và dọn dữ liệu tạm…")
+            elif self.archive_cancel == 2:
+                ui.label("Đang hoàn tất mục hiện tại.")
             elif self.stopping:
                 ui.label("Đang chờ mục hiện tại kết thúc.")
+            if self.error != "":
+                ui.label_wrap(self.error, 0)
         elif self.conflict != "":
             ui.label_fit("Đích đã có mục: " + self.conflict, 0)
             ui.label("Giữ cả hai sẽ thêm số vào tên mới.")

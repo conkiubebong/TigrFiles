@@ -38,7 +38,7 @@ def main() -> None:
     if len(args) == 1 and args[0] == "--clipboard-read":
         clipboard_worker()
         return
-    if len(args) > 0 and args[0] in ["--file-op", "--file-op-framed", "--zip-create"]:
+    if len(args) > 0 and args[0] in ["--file-op", "--file-op-framed", "--zip-create", "--zip-extract"]:
         execute_file_operation(args)
         return
     if len(args) >= 4 and args[0] == "--search-index-build":
@@ -76,7 +76,7 @@ def main() -> None:
     smoke_pdf: bool = len(args) == 3 and args[1] == "--smoke-pdf"
     smoke_media: bool = smoke_pdf or (len(args) == 3 and args[1] == "--smoke-media")
     smoke_clipboard: bool = len(args) == 3 and args[1] == "--smoke-clipboard"
-    smoke_archive: bool = len(args) == 3 and args[1] == "--smoke-archive"
+    smoke_archive: bool = len(args) == 3 and args[1] in ["--smoke-archive", "--smoke-archive-cancel"]
     smoke_drag: bool = len(args) == 3 and args[1] == "--smoke-drag"
     smoke_batch: bool = len(args) == 3 and args[1] == "--smoke-batch"
     smoke_history: bool = len(args) == 4 and args[1] in ["--smoke-history-write", "--smoke-history-read"]
@@ -108,6 +108,8 @@ def main() -> None:
     archive_smoke: ArchiveSmoke = ArchiveSmoke(args[2] if smoke_archive else "")
     if smoke_archive:
         archive_smoke.prepare(app)
+        if args[1] == "--smoke-archive-cancel":
+            archive_smoke.check_cancel()
     drag_smoke: DragSmoke = DragSmoke(args[2] if smoke_drag else "")
     if smoke_drag:
         drag_smoke.prepare(app)
@@ -178,7 +180,7 @@ def main() -> None:
         if smoke_clipboard:
             clip_smoke.feed(frame, ui, app)
         if smoke_archive:
-            archive_smoke.feed(frame, ui)
+            archive_smoke.feed(frame, ui, app)
         if smoke_drag:
             drag_smoke.feed(frame, ui, app)
         if smoke_batch:
@@ -264,7 +266,8 @@ def main() -> None:
     app.shell.stop()
     app.media.preview.stop()
     app.media.thumb.stop()
-    app.files.stopping = True
+    app.files.request_stop()
+    app.files.request_archive_cancel()
     while app.files.running:
         app.poll_files(50)
     saved: bool = not persistent or session.save(app.session_state())

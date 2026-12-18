@@ -1,7 +1,8 @@
 """Private subprocess entry and line protocol used by the desktop file dialog."""
 
 import browser_host as host
-from file_operations import FileResult, create_archive, perform
+from file_operations import FileResult, create_archive, extract_archive, perform
+from archive_task import ArchiveCancelled
 from archive_pipe import read_selection
 from archive_request import ZIP_ENTRIES, ZIP_PATH_BYTES, ZIP_SELECTION_BYTES
 from browser_core import decode_path, resolve
@@ -10,14 +11,24 @@ from tigrfs.path import is_abs
 from hexcodec import bytes_to_hex
 from tigr_http._bytes import decode_all, utf8, utf8_valid
 
+def archive_control(path: str) -> str:
+    """Accept only an existing absolute path for the worker's control directory."""
+    if not is_abs(path, host.IS_WINDOWS) or chr(0) in path:
+        raise ValueError("Đường dẫn điều khiển ZIP không hợp lệ.")
+    actual: str = host.real_path(path)
+    if not host.is_dir(actual):
+        raise ValueError("Không đọc được thư mục điều khiển ZIP.")
+    return actual
+
 def execute_file_operation(args: list[str]) -> None:
     """Run a file operation in the same executable, without starting the UI."""
     result: FileResult = FileResult("error", "", "Lệnh thao tác tệp không hợp lệ.")
-    archive: bool = args[0] == "--zip-create"
+    archive: bool = args[0] in ["--zip-create", "--zip-extract"]
     framed: bool = archive or args[0] == "--file-op-framed"
     recycle: bool = len(args) == 7 and args[2] == "trash"
     try:
-        if archive and len(args) == 5:
+        if args[0] == "--zip-create" and len(args) in [5, 6]:
+            control: str = archive_control(args[5]) if len(args) == 6 else ""
             data: list[int] = read_selection(ZIP_SELECTION_BYTES)
             if not utf8_valid(data, 0, len(data)):
                 raise ValueError("Danh sách đường dẫn ZIP không hợp lệ.")
@@ -27,7 +38,9 @@ def execute_file_operation(args: list[str]) -> None:
             sources: list[str] = []
             for row in encoded:
                 sources.append(decode_path(row, ZIP_PATH_BYTES))
-            result = create_archive(host.real_path(args[1]), sources, args[2], args[3], args[4] == "keep", True)
+            result = create_archive(host.real_path(args[1]), sources, args[2], args[3], args[4] == "keep", True, control)
+        elif args[0] == "--zip-extract" and len(args) == 6:
+            result = extract_archive(host.real_path(args[1]), args[2], args[3], args[4] == "keep", True, archive_control(args[5]))
         elif len(args) == 7 and not archive:
             root: str = host.real_path(args[1])
             if recycle:
@@ -45,6 +58,8 @@ def execute_file_operation(args: list[str]) -> None:
                 result = perform(source_root, args[2], source_name, "absolute:" + destination, "", args[6] == "keep")
             else:
                 result = perform(root, args[2], args[3], args[4], args[5], args[6] == "keep", framed)
+    except ArchiveCancelled as error:
+        result = FileResult("cancelled", "", str(error))
     except ValueError as error:
         result = FileResult("error", "", str(error))
     except Exception as error:
