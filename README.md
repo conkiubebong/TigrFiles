@@ -118,7 +118,7 @@ Chế độ Lưới và kết quả tìm kiếm hiện ảnh thu nhỏ PNG, JPEG
 
 ## Build và kiểm thử
 
-`dependencies.json` pin các checkout nguồn, gồm nhánh `codex/loopback-http` của `tigr_http` và nhánh `codex/close-failed-extract` của `tigr_zip`. Script dùng các bản nguồn theo SHA qua `--path`. Đóng gói cả hai bản trên Debian 13 x64 chạy trực tiếp hoặc trong máy ảo. Cần DaoMai 0.2.29, các repo module đặt cạnh project, PowerShell 7, Git, CMake, Make, `gcc`, `gcc-mingw-w64-x86-64` và `libx11-dev`.
+`dependencies.json` pin các checkout nguồn, gồm nhánh `codex/loopback-http` của `tigr_http` và nhánh `codex/close-failed-extract` của `tigr_zip`. Script dùng các bản nguồn theo SHA qua `--path`. Đóng gói cả hai bản trên Debian 13 x64 chạy trực tiếp hoặc trong máy ảo. Cần DaoMai 0.2.29, các repo module đặt cạnh project, PowerShell 7, Git, CMake, Make, `gcc`, `libc6-dev`, `gcc-mingw-w64-x86-64` và `libx11-dev`.
 
 ```powershell
 pwsh -File ./build.ps1
