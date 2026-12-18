@@ -1,0 +1,53 @@
+"""Read the main TIFF directory chain and render only the selected page."""
+
+from image.tiff import TiffImage, decode_tiff
+from image.tiff._ifd import _Directory, _select_directory
+from image.tiff._raster import _decode_page
+from preview_orientation import RasterFit
+from preview_packet import PACKET_PAGE_ERROR, page_packet, pixel_packet
+from tigr_http._bytes import utf8
+
+MAX_TIFF_PAGES = 4096
+
+def tiff_raster(tif: TiffImage, bound: int, pages: int) -> list[int]:
+    """Produce an oriented BGRA page or thumbnail."""
+    fit: RasterFit = RasterFit(tif.info.width, tif.info.height, tif.info.orientation, bound)
+    result: list[int] = page_packet(fit.width, fit.height, pages) if pages > 0 else pixel_packet(fit.width, fit.height)
+    channels: int = tif.channels
+    stride: int = tif.sample_depth // 8
+    for y in range(fit.height):
+        for x in range(fit.width):
+            index: int = fit.index(x, y) * channels * stride
+            red: int = int(tif.pixels[index])
+            result.append(int(tif.pixels[index + 2 * stride]) if channels >= 3 else red)
+            result.append(int(tif.pixels[index + stride]) if channels >= 3 else red)
+            result.append(red)
+            result.append(int(tif.pixels[index + (channels - 1) * stride]) if channels in [2, 4] else 255)
+    return result
+
+def tiff_packet(data: list[int], bound: int, max_pixels: int, page: int = -1) -> list[int]:
+    """Decode one page and retain navigation when that page alone fails to decode."""
+    if page < 0:
+        return tiff_raster(decode_tiff(data, 0, max_pixels), bound, 0)
+    directory: _Directory = _select_directory(data, 0)
+    chosen: _Directory = directory
+    visited: dict[int, bool] = {}
+    count: int = 0
+    while True:
+        if directory.start in visited or count >= MAX_TIFF_PAGES:
+            raise ValueError("TIFF directory chain is cyclic or exceeds the preview limit")
+        visited[directory.start] = True
+        if count == page:
+            chosen = directory
+        count += 1
+        if directory.following == 0:
+            break
+        directory = _Directory(data, directory.following, directory.little, directory.big)
+    if page >= count:
+        raise ValueError("TIFF page does not exist")
+    try:
+        return tiff_raster(_decode_page(data, chosen, max_pixels), bound, count)
+    except Exception:
+        reply: list[int] = page_packet(0, 0, count)
+        reply[0] = PACKET_PAGE_ERROR
+        return reply + utf8("Không thể hiển thị trang TIFF này. Bạn có thể chuyển sang trang khác.")

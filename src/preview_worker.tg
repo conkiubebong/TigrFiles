@@ -4,12 +4,12 @@ import browser_host as host
 from browser_core import TEXT_LIMIT, preview_data, preview_type, resolve
 from image import PngImage, decode_png_bounded
 from image.gif import GifDecoder
-from image.tiff import TiffImage, decode_tiff
 from jpeg import JpegImage, jpeg_decode
 from preview_orientation import RasterFit, jpeg_orientation
 from preview_webp import webp_packet
 from preview_pdf import pdf_packet
-from preview_packet import ANIMATION_EDGE, ANIMATION_FRAMES, ANIMATION_PIXELS, PACKET_ANIMATION, PACKET_TEXT, PDF_EDGES, PREVIEW_EDGE, THUMB_EDGE, append_preview_u32, pixel_packet
+from preview_tiff import tiff_packet
+from preview_packet import ANIMATION_EDGE, ANIMATION_FRAMES, ANIMATION_PIXELS, PACKET_ANIMATION, PACKET_TEXT, PAGE_EDGES, PREVIEW_EDGE, THUMB_EDGE, append_preview_u32, pixel_packet
 from preview_pipe import write_preview_packet
 from tigr_http._bytes import decode_all, utf8, utf8_valid
 
@@ -108,23 +108,6 @@ def gif_animation(data: list[int], bound: int) -> list[int]:
             return result
     return gif_packet(data, bound)
 
-def tiff_packet(data: list[int], bound: int) -> list[int]:
-    """Decode the first TIFF page and orient its bounded display raster."""
-    tif: TiffImage = decode_tiff(data, 0, MAX_SOURCE_PIXELS)
-    fit: RasterFit = RasterFit(tif.info.width, tif.info.height, tif.info.orientation, bound)
-    result: list[int] = pixel_packet(fit.width, fit.height)
-    channels: int = tif.channels
-    stride: int = tif.sample_depth // 8
-    for y in range(fit.height):
-        for x in range(fit.width):
-            index: int = fit.index(x, y) * channels * stride
-            red: int = int(tif.pixels[index])
-            result.append(int(tif.pixels[index + 2 * stride]) if channels >= 3 else red)
-            result.append(int(tif.pixels[index + stride]) if channels >= 3 else red)
-            result.append(red)
-            result.append(int(tif.pixels[index + (channels - 1) * stride]) if channels in [2, 4] else 255)
-    return result
-
 def jpeg_packet(data: list[int], bound: int) -> list[int]:
     """Decode RGB or grayscale JPEG and apply its EXIF orientation."""
     photo: JpegImage = jpeg_decode(data, 16777216)
@@ -145,7 +128,7 @@ def text_packet(text: str) -> list[int]:
     header: list[int] = [PACKET_TEXT, 0, 0, 0, 0]
     return header + utf8(text)
 
-def load_preview(root: str, path: str, member: str, thumb: bool, page: int = 0, edge: int = PREVIEW_EDGE, animate: bool = False) -> list[int]:
+def load_preview(root: str, path: str, member: str, thumb: bool, page: int = 0, edge: int = PREVIEW_EDGE, animate: bool = False, paged: bool = False) -> list[int]:
     """Resolve a regular file or ZIP member and return a bounded preview."""
     selected: str = member if member != "" else path
     image_type: str = native_preview_type(selected)
@@ -156,7 +139,7 @@ def load_preview(root: str, path: str, member: str, thumb: bool, page: int = 0, 
         data: list[int] = preview_data(actual, member, image_type)
         bound: int = THUMB_EDGE if thumb else PREVIEW_EDGE
         if image_type == "application/pdf":
-            if not thumb and edge not in PDF_EDGES:
+            if not thumb and edge not in PAGE_EDGES:
                 raise ValueError("Invalid PDF render size")
             packet: list[int] = pdf_packet(data, bound if thumb else edge, page, thumb)
             if len(packet) == 0 and not thumb:
@@ -172,7 +155,11 @@ def load_preview(root: str, path: str, member: str, thumb: bool, page: int = 0, 
             if animate and not thumb:
                 return gif_animation(data, bound)
             return gif_packet(data, bound)
-        return tiff_packet(data, bound)
+        if paged and not thumb:
+            if page < 0 or edge not in PAGE_EDGES:
+                raise ValueError("Invalid TIFF page or render size")
+            return tiff_packet(data, edge, MAX_SOURCE_PIXELS, page)
+        return tiff_packet(data, bound, MAX_SOURCE_PIXELS)
     if preview_type(selected) != "application/octet-stream":
         return text_packet("Mở bản Web để xem định dạng ảnh này.")
     raw: list[int] = preview_data(actual, member, "application/octet-stream")
@@ -187,11 +174,11 @@ def load_preview(root: str, path: str, member: str, thumb: bool, page: int = 0, 
         text = text[0:12000] + "\n\nChỉ hiển thị phần đầu của tệp."
     return text_packet(text if text != "" else "(Tệp trống)")
 
-def run_preview(root: str, path: str, member: str, thumb: bool, page: int = 0, edge: int = PREVIEW_EDGE, animate: bool = False) -> None:
+def run_preview(root: str, path: str, member: str, thumb: bool, page: int = 0, edge: int = PREVIEW_EDGE, animate: bool = False, paged: bool = False) -> None:
     """Return either one valid packet or no bytes when a thumbnail is unavailable."""
     packet: list[int] = []
     try:
-        packet = load_preview(host.real_path(root), path, member, thumb, page, edge, animate)
+        packet = load_preview(host.real_path(root), path, member, thumb, page, edge, animate, paged)
     except Exception:
         if not thumb:
             packet = text_packet("Không thể đọc tệp hoặc tệp vượt giới hạn xem trước.")

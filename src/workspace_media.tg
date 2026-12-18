@@ -4,7 +4,7 @@ import browser_host as host
 from browser_process import ProcChild, proc_spawn
 from daomaiui.render.images import UiImages
 from preview_animation import PreviewAnimation
-from preview_packet import ANIMATION_BYTES, PACKET_ANIMATION, PACKET_HEADER, PACKET_PDF, PACKET_PIXELS, PACKET_TEXT, PDF_HEADER, PREVIEW_EDGE, THUMB_EDGE
+from preview_packet import ANIMATION_BYTES, PACKET_ANIMATION, PACKET_HEADER, PACKET_PAGED, PACKET_PAGE_ERROR, PACKET_PIXELS, PACKET_TEXT, PAGE_HEADER, PREVIEW_EDGE, THUMB_EDGE, preview_u32
 from preview_worker import native_preview_type
 from proc_command import ProcCommand, ProcResult
 from tigr_http._bytes import decode_all, utf8_valid
@@ -43,9 +43,11 @@ class MediaJob:
             ext: str = host.path_ext(selected).lower()
             animated: bool = not thumb and ext in [".gif", ".webp"]
             mode: str = "thumb" if thumb else ("animation" if animated else "preview")
+            if not thumb and ext in [".tif", ".tiff"]:
+                mode = "pages"
             command.args = ["--preview-worker", root, path, member, mode, str(page), str(self.edge)]
             command.timeout_ms = WORKER_TIMEOUT_MS
-            command.max_output = ANIMATION_BYTES if animated else PDF_HEADER + self.edge * self.edge * 4
+            command.max_output = ANIMATION_BYTES if animated else max(1024, PAGE_HEADER + self.edge * self.edge * 4)
             self.child = proc_spawn(command)
             self.running = True
             return True
@@ -92,9 +94,9 @@ class MediaPixels:
         self.height = 0
         self.pixels = []
         self.pages = 0
-        if len(packet) < PACKET_HEADER or packet[0] not in [PACKET_PDF, PACKET_PIXELS]:
+        if len(packet) < PACKET_HEADER or packet[0] not in [PACKET_PAGED, PACKET_PIXELS]:
             return
-        header: int = PDF_HEADER if packet[0] == PACKET_PDF else PACKET_HEADER
+        header: int = PAGE_HEADER if packet[0] == PACKET_PAGED else PACKET_HEADER
         if len(packet) < header:
             return
         width: int = packet[1] + packet[2] * 256
@@ -103,8 +105,8 @@ class MediaPixels:
             return
         if len(packet) != header + width * height * 4:
             return
-        if header == PDF_HEADER:
-            self.pages = packet[5] | packet[6] << 8 | packet[7] << 16 | packet[8] << 24
+        if header == PAGE_HEADER:
+            self.pages = preview_u32(packet, 5)
             if self.pages <= 0:
                 return
         self.width = width
@@ -126,8 +128,8 @@ class WorkspaceMedia:
     preview_slot: int
     preview_image_key: str
     preview_has_image: bool
-    pdf_document: str
-    pdf_pages: int
+    paged_document: str
+    page_count: int
     thumb_ids: dict[str, int]
     thumb_order: list[str]
     wanted_thumbs: dict[str, bool]
@@ -146,8 +148,8 @@ class WorkspaceMedia:
         self.preview_slot = 0
         self.preview_image_key = ""
         self.preview_has_image = False
-        self.pdf_document = ""
-        self.pdf_pages = 0
+        self.paged_document = ""
+        self.page_count = 0
         self.thumb_ids = {}
         self.thumb_order = []
         self.wanted_thumbs = {}
@@ -182,6 +184,12 @@ class WorkspaceMedia:
             if len(packet) >= PACKET_HEADER and packet[0] == PACKET_TEXT:
                 if utf8_valid(packet, PACKET_HEADER, len(packet)):
                     self.preview_text = decode_all(packet[PACKET_HEADER:])
+            elif len(packet) >= PAGE_HEADER and packet[0] == PACKET_PAGE_ERROR:
+                count: int = preview_u32(packet, 5)
+                if count > 0 and utf8_valid(packet, PAGE_HEADER, len(packet)):
+                    self.paged_document = self.preview.document
+                    self.page_count = count
+                    self.preview_text = decode_all(packet[PAGE_HEADER:])
             elif len(packet) >= PACKET_HEADER and packet[0] == PACKET_ANIMATION:
                 if self.animation.load(packet, host.monotonic_millis()):
                     self.store_preview(self.animation.width, self.animation.height, self.animation.pixels(), key)
@@ -190,8 +198,8 @@ class WorkspaceMedia:
                 if image.width > 0:
                     self.store_preview(image.width, image.height, image.pixels, key)
                     if image.pages > 0:
-                        self.pdf_document = self.preview.document
-                        self.pdf_pages = image.pages
+                        self.paged_document = self.preview.document
+                        self.page_count = image.pages
         if self.thumb.poll() and not self.thumb.abandoned and self.thumb.key in self.wanted_thumbs:
             thumbnail: MediaPixels = MediaPixels(self.thumb.packet(), THUMB_EDGE)
             if len(self.thumb_order) >= THUMB_CACHE:
@@ -265,8 +273,8 @@ class WorkspaceMedia:
         self.preview_has_image = False
         self.preview_key = ""
         self.preview_image_key = ""
-        self.pdf_document = ""
-        self.pdf_pages = 0
+        self.paged_document = ""
+        self.page_count = 0
         for key in self.thumb_order:
             image: int = self.thumb_ids[key]
             if image > 0:

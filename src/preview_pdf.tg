@@ -2,7 +2,7 @@
 
 import mem
 from pdf_native import tigr_pdf_bgra
-from preview_packet import PACKET_PDF, pixel_packet
+from preview_packet import page_packet, pixel_packet
 
 def pdf_packet(data: list[int], bound: int, page: int, thumbnail: bool) -> list[int]:
     """Return the page raster and optional document page count."""
@@ -22,12 +22,7 @@ def pdf_packet(data: list[int], bound: int, page: int, thumbnail: bool) -> list[
             raise ValueError("Invalid PDF or page")
         width: int = mem.read_i32(dimensions)
         height: int = mem.read_i32(dimensions + 4)
-        result: list[int] = pixel_packet(width, height)
-        if not thumbnail:
-            count: int = mem.read_i32(dimensions + 8)
-            result[0] = PACKET_PDF
-            for shift in [0, 8, 16, 24]:
-                result.append((count >> shift) & 255)
+        result: list[int] = pixel_packet(width, height) if thumbnail else page_packet(width, height, mem.read_i32(dimensions + 8))
         for i in range(width * height * 4):
             result.append(mem.read_u8(block + i))
         return result

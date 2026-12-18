@@ -2,10 +2,11 @@
 
 PACKET_TEXT = 1
 PACKET_PIXELS = 2
-PACKET_PDF = 3
+PACKET_PAGED = 3
 PACKET_ANIMATION = 4
+PACKET_PAGE_ERROR = 5
 PACKET_HEADER = 5
-PDF_HEADER = 9
+PAGE_HEADER = 9
 ANIMATION_HEADER = 11
 ANIMATION_EDGE = 192
 ANIMATION_FRAMES = 240
@@ -14,12 +15,19 @@ ANIMATION_MAX_DELAY = 16777215
 ANIMATION_BYTES = ANIMATION_HEADER + (ANIMATION_PIXELS + ANIMATION_FRAMES) * 4
 PREVIEW_EDGE = 512
 THUMB_EDGE = 96
-PDF_ZOOM: list[int] = [100, 150, 200, 300]
-PDF_EDGES: list[int] = [PREVIEW_EDGE, 768, 1024, 1280]
+PAGE_ZOOM: list[int] = [100, 150, 200, 300]
+PAGE_EDGES: list[int] = [PREVIEW_EDGE, 768, 1024, 1280]
 
 def pixel_packet(width: int, height: int) -> list[int]:
     """Start a little-endian header followed by width × height BGRA pixels."""
     return [PACKET_PIXELS, width & 255, width >> 8, height & 255, height >> 8]
+
+def page_packet(width: int, height: int, pages: int) -> list[int]:
+    """Write the common header for a rendered PDF or TIFF page."""
+    result: list[int] = pixel_packet(width, height)
+    result[0] = PACKET_PAGED
+    append_preview_u32(result, pages)
+    return result
 
 def preview_u32(packet: list[int], offset: int) -> int:
     """Read a little-endian 32-bit packet field after bounds validation."""
