@@ -1,5 +1,6 @@
 """Private subprocess entry and line protocol used by the desktop file dialog."""
 
+from app_locale import tr
 import browser_host as host
 from file_operations import FileResult, create_archive, extract_archive, filesystem_error, perform
 from archive_task import ArchiveCancelled
@@ -15,15 +16,15 @@ from tigr_http._bytes import decode_all, utf8, utf8_valid
 def archive_control(path: str) -> str:
     """Accept only an existing absolute path for the worker's control directory."""
     if not is_abs(path, host.IS_WINDOWS) or chr(0) in path:
-        raise ValueError("Đường dẫn điều khiển ZIP không hợp lệ.")
+        raise ValueError(tr("Đường dẫn điều khiển ZIP không hợp lệ."))
     actual: str = host.real_path(path)
     if not host.is_dir(actual):
-        raise ValueError("Không đọc được thư mục điều khiển ZIP.")
+        raise ValueError(tr("Không đọc được thư mục điều khiển ZIP."))
     return actual
 
 def execute_file_operation(args: list[str]) -> None:
     """Run a file operation in the same executable, without starting the UI."""
-    result: FileResult = FileResult("error", "", "Lệnh thao tác tệp không hợp lệ.")
+    result: FileResult = FileResult("error", "", tr("Lệnh thao tác tệp không hợp lệ."))
     archive: bool = args[0] in ["--zip-create", "--zip-extract"]
     transfer: bool = args[0] == "--file-op-transfer"
     framed: bool = archive or transfer or args[0] == "--file-op-framed"
@@ -33,10 +34,10 @@ def execute_file_operation(args: list[str]) -> None:
             control: str = archive_control(args[5]) if len(args) == 6 else ""
             data: list[int] = read_selection(ZIP_SELECTION_BYTES)
             if not utf8_valid(data, 0, len(data)):
-                raise ValueError("Danh sách đường dẫn ZIP không hợp lệ.")
+                raise ValueError(tr("Danh sách đường dẫn ZIP không hợp lệ."))
             encoded: list[str] = decode_all(data).split("\n")
             if len(encoded) > ZIP_ENTRIES:
-                raise ValueError("ZIP vượt giới hạn 10.000 mục.")
+                raise ValueError(tr("ZIP vượt giới hạn 10.000 mục."))
             sources: list[str] = []
             for row in encoded:
                 sources.append(decode_path(row, ZIP_PATH_BYTES))
@@ -47,13 +48,13 @@ def execute_file_operation(args: list[str]) -> None:
             root: str = host.real_path(args[1])
             if recycle:
                 if args[3] == "":
-                    raise ValueError("Hãy chọn một mục bên trong thư mục gốc.")
+                    raise ValueError(tr("Hãy chọn một mục bên trong thư mục gốc."))
                 path: str = resolve(root, args[3])
                 trash_path(path)
-                result = FileResult("done", "", "Đã chuyển vào Thùng rác • " + host.path_base(path))
+                result = FileResult("done", "", tr("Đã chuyển vào Thùng rác • ") + host.path_base(path))
             elif args[2] in ["copy", "move"] and args[5] == "clipboard-absolute" and framed:
                 if not is_abs(args[3], host.IS_WINDOWS) or chr(0) in args[3]:
-                    raise ValueError("Clipboard không có đường dẫn tệp hợp lệ.")
+                    raise ValueError(tr("Clipboard không có đường dẫn tệp hợp lệ."))
                 source_root: str = host.real_path(host.path_dir(args[3]))
                 source_name: str = host.path_base(args[3])
                 destination: str = resolve(root, args[4])

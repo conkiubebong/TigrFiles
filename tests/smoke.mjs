@@ -1,11 +1,14 @@
 import { spawn } from "node:child_process";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { once } from "node:events";
 import assert from "node:assert/strict";
-import { mkdir } from "node:fs/promises";
+import { mkdir, mkdtemp } from "node:fs/promises";
 
 const windows = process.platform === "win32";
 const binary = process.env.TIGR_BROWSER_BIN || (windows ? "./out/browser.exe" : "./out/browser");
-const child = spawn(binary, ["out/fixture"], {windowsHide: true, stdio: ["pipe", "pipe", "pipe"]});
+const state = await mkdtemp(join(tmpdir(), "tigr-web-test-"));
+const child = spawn(binary, ["out/fixture"], {windowsHide: true, stdio: ["pipe", "pipe", "pipe"], env: {...process.env, TIGR_FILES_LANGUAGE: "", LOCALAPPDATA: state, XDG_STATE_HOME: state}});
 const closed = once(child, "close");
 let output = "";
 child.stdout.on("data", (data) => { output += data; });
@@ -61,7 +64,15 @@ try {
       const errors = [];
       tab.on("pageerror", (error) => errors.push(error.message));
       await tab.goto(url.href);
+      await tab.getByRole("button", {name: "New tab", exact: true}).waitFor();
+      assert.equal(await tab.locator("html").getAttribute("lang"), "en");
+      await tab.getByRole("combobox", {name: "Language"}).selectOption("vi");
+      await tab.getByRole("button", {name: "Tab mới", exact: true}).waitFor();
+      assert.equal((await (await api("root")).json()).language, "vi");
+      await tab.reload();
       await tab.getByRole("button", {name: "Bung Tài liệu", exact: true}).click();
+      assert.equal(await tab.locator("html").getAttribute("lang"), "vi");
+      assert.equal(await tab.locator(".file-row").first().evaluate((row) => row.getBoundingClientRect().height), 32);
       await tab.getByRole("button", {name: "đọc tôi.txt", exact: false}).click();
       await tab.getByText("Xin chào từ Tigr.", {exact: true}).waitFor();
       await tab.getByRole("button", {name: "Tab mới", exact: true}).click();

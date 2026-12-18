@@ -1,5 +1,6 @@
 """Cancellation and progress for one ZIP worker and its staged result."""
 
+from app_locale import tr
 import browser_host as host
 from archive_pipe import report_zip
 from archive_request import archive_gate
@@ -8,7 +9,7 @@ class ArchiveCancelled(Exception):
     """The parent claimed cancellation before the worker claimed publication."""
 
     def __init__(self) -> None:
-        super().__init__("Đã hủy tác vụ ZIP.")
+        super().__init__(tr("Đã hủy tác vụ ZIP."))
 
 class ArchiveTask:
     """Report completed data and rendezvous once before publishing the output."""

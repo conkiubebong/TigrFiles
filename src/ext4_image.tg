@@ -1,5 +1,6 @@
 """Run the packaged ext4 helper on a regular partition image."""
 
+from app_locale import tr
 import browser_host as host
 from browser_fs import lock_text_edit, unlock_text_edit
 from browser_process import ProcChild, proc_spawn
@@ -28,13 +29,13 @@ def image_component(name: str) -> bool:
 def image_child(parent: str, name: str) -> str:
     """Build an absolute path in the partition image."""
     if not image_component(name):
-        raise ValueError("Hãy nhập một tên ext4 hợp lệ.")
+        raise ValueError(tr("Hãy nhập một tên ext4 hợp lệ."))
     return "/" + name if parent == "/" else parent + "/" + name
 
 def host_regular(path: str) -> str:
     """Use a canonical local file and reject devices, links and reparse points."""
     if not is_abs(path, host.IS_WINDOWS) or (host.IS_WINDOWS and path.startswith(chr(92) + chr(92) + "." + chr(92))) or not host.lstat(path).is_file():
-        raise ValueError("Cần đường dẫn tuyệt đối đến một tệp thường.")
+        raise ValueError(tr("Cần đường dẫn tuyệt đối đến một tệp thường."))
     return host.real_path(path)
 
 class ImageRow:
@@ -51,10 +52,10 @@ class ImageRow:
 def parse_image_listing(reply: ProcResult) -> list[ImageRow]:
     """Reject incomplete or malformed listings instead of presenting partial data."""
     if reply.stdout_truncated or not utf8_valid(reply.stdout, 0, len(reply.stdout)):
-        raise ValueError("Thư mục vượt quá giới hạn đọc hoặc có dữ liệu không hợp lệ.")
+        raise ValueError(tr("Thư mục vượt quá giới hạn đọc hoặc có dữ liệu không hợp lệ."))
     array: JsonArray = parse_array(reply.out_text(), EXT4_OUTPUT, 8)
     if array.error_code != 0:
-        raise ValueError("Không đọc được danh sách mục ext4.")
+        raise ValueError(tr("Không đọc được danh sách mục ext4."))
     rows: list[ImageRow] = []
     for token in array.values:
         entry: JsonObject = parse_object(token, 4096, 4)
@@ -93,16 +94,16 @@ class Ext4Job:
         try:
             target: str = host_regular(image)
             if not image_name(target) or host.lstat(target).nlink != 1:
-                raise ValueError("Hãy chọn ảnh phân vùng .img hoặc .ext4 có một liên kết.")
+                raise ValueError(tr("Hãy chọn ảnh phân vùng .img hoặc .ext4 có một liên kết."))
             self.lock = lock_text_edit(target, writing)
             self.target = target
             self.baseline = identity(host.lstat(target))
             self.offset = partition.start
             self.extent = partition.length
             if not partition_available(target, partition):
-                raise ValueError("Phân vùng trong ảnh đã thay đổi. Hãy mở lại ảnh.")
+                raise ValueError(tr("Phân vùng trong ảnh đã thay đổi. Hãy mở lại ảnh."))
             self.launch(operation, args, limit)
-            self.notice = "Đang đọc ảnh ext4…" if not writing else "Đang ghi ảnh ext4…"
+            self.notice = tr("Đang đọc ảnh ext4…") if not writing else tr("Đang ghi ảnh ext4…")
             return True
         except Exception as error:
             self.release()
@@ -112,7 +113,7 @@ class Ext4Job:
     def launch(self, operation: str, args: list[str], limit: int, payload: list[int] = []) -> None:
         """Start or advance a locked image operation without opening a race between steps."""
         if self.lock < 0 or self.running:
-            raise ValueError("Ảnh ext4 đang được sử dụng.")
+            raise ValueError(tr("Ảnh ext4 đang được sử dụng."))
         self.check_identity()
         helper: str = host.path_join(host.path_dir(host.module_path()), "rust-fs-ext4.exe" if host.IS_WINDOWS else "rust-fs-ext4")
         command: ProcCommand = ProcCommand(helper)
@@ -128,7 +129,7 @@ class Ext4Job:
     def check_identity(self) -> None:
         """Reject observed changes from an external image writer."""
         if identity(host.lstat(self.target)) != self.baseline:
-            raise ValueError("Ảnh ext4 đã thay đổi trong lúc thao tác.")
+            raise ValueError(tr("Ảnh ext4 đã thay đổi trong lúc thao tác."))
 
     def release(self) -> None:
         """Release the lock after the helper can no longer access the image."""

@@ -6,12 +6,37 @@ const basename = (path) => path.split("/").filter(Boolean).at(-1);
 const encoder = new TextEncoder();
 const encode = (text) => Array.from(encoder.encode(text), (byte) => byte.toString(16).padStart(2, "0")).join("");
 const sessionKey = location.hash.slice(1);
-const nameOrder = new Intl.Collator("vi", {numeric: true, sensitivity: "base"});
-const dateFormat = new Intl.DateTimeFormat("vi", {dateStyle: "medium"});
+let strings = {};
+let language = "en";
+let nameOrder;
+let dateFormat;
+
+function tr(source) {
+  return language === "en" ? strings[source] ?? source : source;
+}
+
+function refreshLanguage(code) {
+  language = code === "vi" ? "vi" : "en";
+  document.documentElement.lang = language;
+  $("#language").value = language;
+  nameOrder = new Intl.Collator(language, {numeric: true, sensitivity: "base"});
+  dateFormat = new Intl.DateTimeFormat(language, {dateStyle: "medium"});
+  for (const scope of [document, $("#empty-preview").content]) {
+    for (const node of scope.querySelectorAll("[data-i18n]")) {
+      node.textContent = tr(node.dataset.i18n);
+    }
+    for (const attr of ["aria-label", "title", "placeholder"]) {
+      for (const node of scope.querySelectorAll(`[data-i18n-${attr}]`)) {
+        node.setAttribute(attr, tr(node.getAttribute(`data-i18n-${attr}`)));
+      }
+    }
+  }
+  if (current) { draw(); preview(current.selected); }
+}
 const tabs = [];
 let current = null;
 let root = "";
-let rootName = "Thư mục gốc";
+let rootName = "";
 let previewSequence = 0;
 let imageUrl = "";
 
@@ -32,7 +57,7 @@ async function request(endpoint, path = "", member = "") {
   });
   if (!response.ok) {
     const result = await response.json().catch(() => ({}));
-    throw new Error(result.error || "Không đọc được mục này.");
+    throw new Error(result.error || tr("Không đọc được mục này."));
   }
   return response;
 }
@@ -158,7 +183,7 @@ function drawTabs() {
       list.children[next].querySelector(".tab-name").focus();
     };
     const close = element("button", "tab-close", "×");
-    close.setAttribute("aria-label", "Đóng tab " + name);
+    close.setAttribute("aria-label", tr("Đóng tab ") + name);
     close.onclick = () => closeTab(tab);
     wrap.append(button, close);
     list.append(wrap);
@@ -238,7 +263,7 @@ function renderRow(row, depth, place) {
     const expanded = place.expanded.has(expandableKey(row));
     const arrow = element("button", "twist", expanded ? "⌄" : "›");
     arrow.setAttribute("aria-expanded", String(expanded));
-    arrow.setAttribute("aria-label", (expanded ? "Thu gọn " : "Bung ") + row.name);
+    arrow.setAttribute("aria-label", (expanded ? tr("Thu gọn ") : tr("Bung ")) + row.name);
     arrow.onclick = () => {
       toggle(row);
       [...$("#rows").children].find((node) => node.dataset.key === line.dataset.key)?.querySelector(".twist")?.focus();
@@ -299,7 +324,7 @@ function drawRows() {
 
   function append(parent, depth) {
     const list = place.listing.get(expandableKey(parent));
-    if (!list || list.loading) { note("Đang đọc…", depth); return; }
+    if (!list || list.loading) { note(tr("Đang đọc…"), depth); return; }
     if (list.error) { note(list.error, depth); return; }
     let matches = 0;
     for (const entry of list.entries) {
@@ -310,14 +335,14 @@ function drawRows() {
       matches++;
       if (directory(row) && place.expanded.has(expandableKey(row))) append(row, depth + 1);
     }
-    if (matches === 0) note(filter ? "Không có mục khớp bộ lọc." : "Thư mục trống.", depth);
-    if (list.truncated) note("Chỉ hiển thị tối đa 5.000 mục.", depth);
+    if (matches === 0) note(filter ? tr("Không có mục khớp bộ lọc.") : tr("Thư mục trống."), depth);
+    if (list.truncated) note(tr("Chỉ hiển thị tối đa 5.000 mục."), depth);
   }
 
   append(rootRow(current), 0);
   box.replaceChildren(fragment);
   box.scrollTop = scroll;
-  $("#status").textContent = count ? count + " mục hiển thị" : "";
+  $("#status").textContent = count ? count + tr(" mục hiển thị") : "";
   $("#collapse").disabled = place.expanded.size === 0;
 }
 
@@ -335,16 +360,16 @@ async function preview(row) {
   panel.append(element("p", "preview-description", location));
   if (directory(row)) {
     const message = row.kind === "zip" || row.kind === "zip-folder"
-      ? "Bấm mũi tên cạnh tên để xem các mục bên trong ZIP."
-      : "Bấm mũi tên để bung tại chỗ, hoặc bấm đúp để mở thư mục.";
+      ? tr("Bấm mũi tên cạnh tên để xem các mục bên trong ZIP.")
+      : tr("Bấm mũi tên để bung tại chỗ, hoặc bấm đúp để mở thư mục.");
     panel.append(element("p", "preview-notice", message));
     return;
   }
   if (row.kind === "special") {
-    panel.append(element("p", "preview-notice", "Đây là liên kết hoặc tệp đặc biệt."));
+    panel.append(element("p", "preview-notice", tr("Đây là liên kết hoặc tệp đặc biệt.")));
     return;
   }
-  const status = element("p", "preview-notice", "Đang đọc tệp…");
+  const status = element("p", "preview-notice", tr("Đang đọc tệp…"));
   panel.append(status);
   try {
     const response = await request("preview", row.path, row.member);
@@ -356,18 +381,18 @@ async function preview(row) {
       image.alt = row.name;
       imageUrl = URL.createObjectURL(data);
       image.src = imageUrl;
-      image.onerror = () => image.replaceWith(element("p", "preview-notice", "Không thể hiển thị ảnh này."));
+      image.onerror = () => image.replaceWith(element("p", "preview-notice", tr("Không thể hiển thị ảnh này.")));
       panel.append(image);
       return;
     }
     const text = await data.text();
     if (id !== previewSequence) return;
     if (/[\u0000-\u0008\u000e-\u001f]/.test(text) || text.includes("\uFFFD")) {
-      panel.append(element("p", "preview-notice", "Tệp nhị phân hoặc văn bản không dùng UTF-8."));
+      panel.append(element("p", "preview-notice", tr("Tệp nhị phân hoặc văn bản không dùng UTF-8.")));
       return;
     }
-    panel.append(element("pre", "preview-content", text || "(Tệp trống)"));
-    if (row.size > data.size) panel.append(element("p", "preview-notice", "Đang hiển thị phần đầu của tệp."));
+    panel.append(element("pre", "preview-content", text || tr("(Tệp trống)")));
+    if (row.size > data.size) panel.append(element("p", "preview-notice", tr("Đang hiển thị phần đầu của tệp.")));
   } catch (error) {
     if (id === previewSequence) status.textContent = error.message;
   }
@@ -390,18 +415,46 @@ document.addEventListener("keydown", (event) => {
   if (event.code === "KeyW") { event.preventDefault(); closeTab(current); }
 });
 
+$("#language").onchange = async (event) => {
+  const control = event.target;
+  const requested = control.value;
+  control.disabled = true;
+  try {
+    const response = await fetch("/api/language", {
+      method: "POST",
+      headers: {"X-Browser-Key": sessionKey, "X-Browser-Language": requested}
+    });
+    if (!response.ok) throw new Error("Could not save the interface language.");
+    const saved = await response.json();
+    refreshLanguage(saved.language);
+  } catch (error) {
+    control.value = language;
+    $("#status").textContent = error.message;
+  } finally {
+    control.disabled = false;
+  }
+};
+
 async function start() {
+  try {
+    const catalog = await fetch("/i18n-en.json");
+    if (catalog.ok) strings = await catalog.json();
+  } catch {}
+  refreshLanguage("en");
+  $("#language").disabled = true;
   for (const control of document.querySelectorAll(".toolbar button, .toolbar input, #add, #collapse")) control.disabled = true;
   preview(null);
   try {
     const config = await (await request("root")).json();
     root = config.root;
+    refreshLanguage(config.language);
+    $("#language").disabled = false;
     rootName = basename(root.replaceAll("\\", "/")) || root;
     for (const control of document.querySelectorAll(".toolbar button, .toolbar input, #add")) control.disabled = false;
     newTab();
   } catch (error) {
-    $("#location").textContent = "Không mở được phiên";
-    $("#rows").append(element("p", "table-note", "Mở đầy đủ địa chỉ mà chương trình in ra trong cửa sổ dòng lệnh."));
+    $("#location").textContent = tr("Không mở được phiên");
+    $("#rows").append(element("p", "table-note", tr("Mở đầy đủ địa chỉ mà chương trình in ra trong cửa sổ dòng lệnh.")));
     $("#status").textContent = error.message;
   }
 }

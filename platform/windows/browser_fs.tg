@@ -1,5 +1,6 @@
 """Atomic no-replace publish for Windows file operations."""
 
+from app_locale import tr
 from win32.file import MoveFileExW
 from win32.text import wide
 from checksums.crc32 import crc32
@@ -22,11 +23,11 @@ def begin_undo(expected: str) -> int:
     """Let only one Windows worker acquire handles to the same guarded result."""
     handle: int = CreateMutexW(0, i32(0), wide("Local\\TigrFilesUndo-" + expected))
     if handle == 0:
-        raise ValueError("Không thể khóa mục để hoàn tác.")
+        raise ValueError(tr("Không thể khóa mục để hoàn tác."))
     state: int = int(WaitForSingleObject(handle, u32(0)))
     if state != 0 and state != 128:
         CloseHandle(handle)
-        raise ValueError("Mục này đang được hoàn tác ở cửa sổ khác.")
+        raise ValueError(tr("Mục này đang được hoàn tác ở cửa sổ khác."))
     return handle
 
 def end_undo(handle: int) -> None:
@@ -40,7 +41,7 @@ def rename_unoccupied(source: str, target: str) -> None:
     new: list[u16] = wide(target)
     if MoveFileExW(old, new, u32(0)) == i32(0):
         code: int = last_error()
-        raise FsError("Di chuyển", source + " → " + target, code, kind_of_win32(code), "Lỗi hệ thống tệp Windows")
+        raise FsError(tr("Di chuyển"), source + " → " + target, code, kind_of_win32(code), tr("Lỗi hệ thống tệp Windows"))
 
 def mount_key(path: str) -> int:
     """Windows tree walks already reject volume junctions as reparse entries."""
@@ -63,4 +64,4 @@ def publish_text_edit(path: str, payload: str, backup: str, mode: int) -> None:
     """Keep the original streams and Windows access control during replacement."""
     if ReplaceFileW(wide(path), wide(payload), wide(backup), u32(0), 0, 0) == i32(0):
         code: int = last_error()
-        raise FsError("Lưu văn bản", path, code, kind_of_win32(code), "Lỗi hệ thống tệp Windows")
+        raise FsError(tr("Lưu văn bản"), path, code, kind_of_win32(code), tr("Lỗi hệ thống tệp Windows"))

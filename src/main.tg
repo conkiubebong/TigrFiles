@@ -1,6 +1,7 @@
 """Loopback-only HTTP entry point for the Tigr file browser."""
 
 import sys
+from app_locale import change_language, current_language, initialize_locale
 from build_info import BUILD_INFO
 import browser_host as host
 from hexcodec import bytes_to_hex
@@ -20,11 +21,22 @@ def handle(request: Request, root: str, web: str, authority: str, token: str) ->
     """Serve named assets and authenticated, read-only browser operations."""
     if request.headers.get("Host") != authority:
         return problem(403, "Open the printed localhost address")
-    if request.method != "GET":
-        return problem(405, "Only GET is supported")
     path: str = request.path()
+    if path == "/api/language" and request.method == "POST":
+        if request.headers.get("X-Browser-Key") != token:
+            return problem(403, "Open the full address printed by the application")
+        language: str = request.headers.get("X-Browser-Language")
+        if language not in ["en", "vi"]:
+            return problem(400, "Choose a supported language")
+        if not change_language(language):
+            return problem(500, "Could not save the interface language")
+        return json_response(200, '{"language":' + quote_json(current_language()) + '}')
+    if request.method != "GET":
+        return problem(405, "This method is not supported")
     if path == "/":
         return text_response(200, host.read_text(host.path_join(web, "index.html")), "text/html; charset=utf-8")
+    if path == "/i18n-en.json":
+        return text_response(200, host.read_text(host.path_join(web, "i18n-en.json")), "application/json; charset=utf-8")
     if path == "/app.js":
         return text_response(200, host.read_text(host.path_join(web, "app.js")), "text/javascript; charset=utf-8")
     if path == "/icon.png":
@@ -34,7 +46,7 @@ def handle(request: Request, root: str, web: str, authority: str, token: str) ->
     if request.headers.get("X-Browser-Key") != token:
         return problem(403, "Open the full address printed by the application")
     if path == "/api/root":
-        return json_response(200, '{"root":' + quote_json(root) + '}')
+        return json_response(200, '{"root":' + quote_json(root) + ',"language":' + quote_json(current_language()) + '}')
     relative: str = decode_path(request.headers.get("X-Browser-Path"))
     resolved: str = resolve(root, relative)
     if path == "/api/list":
@@ -59,6 +71,7 @@ def main() -> None:
     if not host.is_dir(args[0]):
         print("Choose an existing root folder")
         return
+    initialize_locale()
     root: str = host.real_path(args[0])
     web: str = host.path_join(host.path_dir(host.module_path()), "web")
     if not host.is_file(host.path_join(web, "index.html")):

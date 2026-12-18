@@ -1,5 +1,6 @@
 """Read freedesktop trash metadata and restore without overwriting files."""
 
+from app_locale import tr
 import browser_host as host
 import mem
 from browser_fs import rename_unoccupied
@@ -47,7 +48,7 @@ def decode_trash_path(value: str) -> str:
     """Decode percent escapes without interpreting plus signs or parent segments."""
     data: list[int] = percent_decode_path(value)
     if -1 in data or 0 in data or not utf8_valid(data, 0, len(data)):
-        raise ValueError("Đường dẫn Thùng rác không hợp lệ.")
+        raise ValueError(tr("Đường dẫn Thùng rác không hợp lệ."))
     return decode_all(data)
 
 def item_entry(base: str, metadata: str, payload: str) -> list[str]:
@@ -126,18 +127,18 @@ def restore_trash_entry(key: str, original: str) -> str:
     """Restore a verified current entry to its original name using no-replace rename."""
     row: list[str] = scan_trash(key) if key != "" else []
     if len(row) != 3 or row[0] != original:
-        raise ValueError("Mục Thùng rác đã thay đổi hoặc không còn tồn tại. Hãy làm mới danh sách.")
+        raise ValueError(tr("Mục Thùng rác đã thay đổi hoặc không còn tồn tại. Hãy làm mới danh sách."))
     parent: str = host.path_dir(original)
     if not host.is_dir(parent) or host.real_path(parent) != parent:
-        raise ValueError("Không truy cập được thư mục gốc hoặc đường dẫn đã đổi.")
+        raise ValueError(tr("Không truy cập được thư mục gốc hoặc đường dẫn đã đổi."))
     try:
         rename_unoccupied(row[2], original)
     except Exception:
         if host.exists(original):
-            raise ValueError("Tên gốc đã được dùng. Hãy chọn cách xử lý mục đang có trước khi khôi phục.")
-        raise ValueError("Không thể đưa mục về thư mục gốc.")
+            raise ValueError(tr("Tên gốc đã được dùng. Hãy chọn cách xử lý mục đang có trước khi khôi phục."))
+        raise ValueError(tr("Không thể đưa mục về thư mục gốc."))
     try:
         host.remove_file(row[1])
     except Exception:
-        return "Đã khôi phục mục. Còn thông tin cũ tại " + row[1]
+        return tr("Đã khôi phục mục. Còn thông tin cũ tại ") + row[1]
     return ""

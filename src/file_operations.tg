@@ -1,5 +1,6 @@
 """Filesystem changes, with no-replace publishing and a staged ZIP extractor."""
 
+from app_locale import tr
 import browser_host as host
 from browser_core import resolve
 from archive_task import ArchiveCancelled, ArchiveTask
@@ -53,7 +54,7 @@ def same_path(left: str, right: str) -> bool:
 def filesystem_error(error: FsError) -> str:
     """Explain write protection without relying on the system message language."""
     if error.code == (19 if host.IS_WINDOWS else 30):
-        return "Ổ đĩa chỉ đọc. Không thể thay đổi tệp hoặc thư mục. " + str(error)
+        return tr("Ổ đĩa chỉ đọc. Không thể thay đổi tệp hoặc thư mục. ") + str(error)
     return str(error)
 
 def nested_path(parent: str, child: str) -> bool:
@@ -83,7 +84,7 @@ def publish(source: str, parent: str, name: str, directory: bool, keep_both: boo
     for number in range(1, 1001):
         candidate: str = name if number == 1 else alternate_name(name, directory, number)
         if not valid_name(candidate):
-            raise ValueError("Tên đích quá dài hoặc chứa ký tự không hợp lệ.")
+            raise ValueError(tr("Tên đích quá dài hoặc chứa ký tự không hợp lệ."))
         target: str = host.path_join(parent, candidate)
         try:
             if source == "":
@@ -98,14 +99,14 @@ def publish(source: str, parent: str, name: str, directory: bool, keep_both: boo
                 raise err
             if not keep_both:
                 return FileResult("conflict", target)
-    raise ValueError("Đã hết tên thay thế. Hãy chọn tên khác.")
+    raise ValueError(tr("Đã hết tên thay thế. Hãy chọn tên khác."))
 
 def copy_tree(source: str, target: str, depth: int, mount: int, transfer: TransferProgress) -> None:
     """Copy regular filesystem entries into a freshly allocated private stage."""
     if depth > MAX_DEPTH:
-        raise ValueError("Thư mục lồng quá sâu.")
+        raise ValueError(tr("Thư mục lồng quá sâu."))
     if mount_key(source) != mount:
-        raise ValueError("Thư mục chứa điểm gắn ổ đĩa.")
+        raise ValueError(tr("Thư mục chứa điểm gắn ổ đĩa."))
     info: FileInfo = host.lstat(source)
     if info.is_file():
         if transfer.enabled:
@@ -114,7 +115,7 @@ def copy_tree(source: str, target: str, depth: int, mount: int, transfer: Transf
             host.copy_file(source, target)
         return
     if not info.is_dir():
-        raise ValueError("Thư mục chứa liên kết hoặc tệp đặc biệt.")
+        raise ValueError(tr("Thư mục chứa liên kết hoặc tệp đặc biệt."))
     host.create_dir(target)
     for item in host.read_dir(source):
         copy_tree(host.path_join(source, item.name), host.path_join(target, item.name), depth + 1, mount, transfer)
@@ -125,7 +126,7 @@ def clean_stage(stage: str) -> str:
         host.remove_all(stage)
         return ""
     except Exception:
-        return "Còn dữ liệu tạm tại " + stage
+        return tr("Còn dữ liệu tạm tại ") + stage
 
 def publish_result(stage: str, result: FileResult) -> FileResult:
     """Report leftover staging data alongside the outcome of publication."""
@@ -139,7 +140,7 @@ def publish_result(stage: str, result: FileResult) -> FileResult:
 def zip_preflight(zip: ZipFile, task: ArchiveTask) -> int:
     """Reject unsafe, colliding, oversized and unsupported ZIP entries."""
     if len(zip.entries) > ZIP_ENTRIES:
-        raise ValueError("ZIP có hơn 10.000 mục.")
+        raise ValueError(tr("ZIP có hơn 10.000 mục."))
     names: dict[str, str] = {}
     folders: dict[str, bool] = {}
     declared: dict[str, bool] = {}
@@ -151,30 +152,30 @@ def zip_preflight(zip: ZipFile, task: ArchiveTask) -> int:
         if entry.is_dir() and raw.endswith("/"):
             raw = raw[0:len(raw) - 1]
         if entry.is_symlink() or not (entry.is_regular() or entry.is_dir()):
-            raise ValueError("ZIP chứa liên kết hoặc mục đặc biệt.")
+            raise ValueError(tr("ZIP chứa liên kết hoặc mục đặc biệt."))
         if entry.flags & 1 != 0 or entry.method not in [0, 8]:
-            raise ValueError("ZIP mã hóa hoặc dùng phương thức nén chưa hỗ trợ.")
+            raise ValueError(tr("ZIP mã hóa hoặc dùng phương thức nén chưa hỗ trợ."))
         if entry.size < 0 or entry.size > ZIP_BYTES - total:
-            raise ValueError("ZIP vượt giới hạn 512 MiB sau giải nén.")
+            raise ValueError(tr("ZIP vượt giới hạn 512 MiB sau giải nén."))
         total += entry.size
         if entry.is_regular():
             output += entry.size
         parts: list[str] = raw.split("/")
         if len(parts) > MAX_DEPTH:
-            raise ValueError("Đường dẫn trong ZIP lồng quá sâu.")
+            raise ValueError(tr("Đường dẫn trong ZIP lồng quá sâu."))
         current: str = ""
         for i in range(len(parts)):
             part: str = parts[i]
             if not valid_name(part):
-                raise ValueError("ZIP chứa tên hoặc đường dẫn không hợp lệ.")
+                raise ValueError(tr("ZIP chứa tên hoặc đường dẫn không hợp lệ."))
             current = part if current == "" else current + "/" + part
             key: str = current.lower()
             folder: bool = i + 1 < len(parts) or entry.is_dir()
             if key in names and (names[key] != current or folders[key] != folder):
-                raise ValueError("ZIP có đường dẫn trùng hoặc khác hoa thường: " + current)
+                raise ValueError(tr("ZIP có đường dẫn trùng hoặc khác hoa thường: ") + current)
             if i + 1 == len(parts):
                 if key in declared:
-                    raise ValueError("ZIP có mục bị trùng: " + current)
+                    raise ValueError(tr("ZIP có mục bị trùng: ") + current)
                 declared[key] = True
             names[key] = current
             folders[key] = folder
@@ -185,21 +186,21 @@ def unpack_entry(zip: ZipFile, index: int, target: str, task: ArchiveTask) -> No
     entry: ZipFileEntry = zip.entries[index]
     if entry.is_dir():
         if not make_dirs(target):
-            raise ValueError("Không tạo được thư mục: " + entry.name)
+            raise ValueError(tr("Không tạo được thư mục: ") + entry.name)
         return
     if not make_dirs(host.path_dir(target)):
-        raise ValueError("Không tạo được thư mục cha: " + entry.name)
+        raise ValueError(tr("Không tạo được thư mục cha: ") + entry.name)
     reader: EntryReader = zip.open_entry(index)
     output: int = sys_create(target)
     if output == -1:
-        raise ValueError("Không tạo được tệp: " + entry.name)
+        raise ValueError(tr("Không tạo được tệp: ") + entry.name)
     try:
         while not reader.done:
             task.check()
             data: list[int] = reader.read()
             if len(data) > 0:
                 if not sys_write(output, data):
-                    raise ValueError("Không ghi được tệp: " + entry.name)
+                    raise ValueError(tr("Không ghi được tệp: ") + entry.name)
                 task.processed += len(data)
                 task.pulse()
     finally:
@@ -213,7 +214,7 @@ def unpack_zip(source: str, destination: str, task: ArchiveTask) -> None:
         task.check(True)
         task.pulse(True)
         if not make_dirs(destination):
-            raise ValueError("Không tạo được thư mục giải nén.")
+            raise ValueError(tr("Không tạo được thư mục giải nén."))
         for index in range(len(zip.entries)):
             task.check()
             entry: ZipFileEntry = zip.entries[index]
@@ -242,13 +243,13 @@ class ZipCreate:
     def write_file(self, source: str, member: str, info: FileInfo) -> None:
         """Write at most the measured size, in bounded slices."""
         if info.size < 0 or info.size > ZIP_BYTES - self.task.processed:
-            raise ValueError("Tổng dữ liệu vượt giới hạn 512 MiB.")
+            raise ValueError(tr("Tổng dữ liệu vượt giới hạn 512 MiB."))
         handle: int = sys_open_read(source)
         if handle < 0:
-            raise ValueError("Không mở được tệp để nén: " + member)
+            raise ValueError(tr("Không mở được tệp để nén: ") + member)
         try:
             if sys_size(handle) != info.size or not same_info(info, host.lstat(source)):
-                raise ValueError("Tệp đã thay đổi trong khi nén: " + member)
+                raise ValueError(tr("Tệp đã thay đổi trong khi nén: ") + member)
             self.writer.begin_file(member, METHOD_DEFLATE, info.mtime_sec, info.mode, False)
             offset: int = 0
             while offset < info.size:
@@ -256,14 +257,14 @@ class ZipCreate:
                 size: int = min(65536, info.size - offset)
                 chunk: list[int] = sys_read_at(handle, offset, size)
                 if len(chunk) != size:
-                    raise ValueError("Không đọc đủ dữ liệu để nén: " + member)
+                    raise ValueError(tr("Không đọc đủ dữ liệu để nén: ") + member)
                 self.writer.write(chunk)
                 offset += size
                 self.task.processed += size
                 self.task.pulse()
             self.writer.end_file()
             if sys_size(handle) != info.size:
-                raise ValueError("Tệp đã thay đổi trong khi nén: " + member)
+                raise ValueError(tr("Tệp đã thay đổi trong khi nén: ") + member)
         finally:
             sys_close(handle)
 
@@ -271,11 +272,11 @@ class ZipCreate:
         """Stream a regular entry after validating its proposed archive path."""
         self.task.check()
         if depth >= MAX_DEPTH or mount_key(source) != self.mount:
-            raise ValueError("Cây nguồn quá sâu hoặc chứa điểm gắn ổ đĩa.")
+            raise ValueError(tr("Cây nguồn quá sâu hoặc chứa điểm gắn ổ đĩa."))
         if len(self.names) >= ZIP_ENTRIES:
-            raise ValueError("ZIP vượt giới hạn 10.000 mục.")
+            raise ValueError(tr("ZIP vượt giới hạn 10.000 mục."))
         if not valid_name(name) or member.lower() in self.names:
-            raise ValueError("ZIP có tên mục không hợp lệ hoặc trùng: " + member)
+            raise ValueError(tr("ZIP có tên mục không hợp lệ hoặc trùng: ") + member)
         info: FileInfo = host.lstat(source)
         self.names[member.lower()] = True
         if info.is_dir():
@@ -289,9 +290,9 @@ class ZipCreate:
             self.task.count += 1
             self.task.pulse()
         else:
-            raise ValueError("Thư mục chứa liên kết hoặc tệp đặc biệt.")
+            raise ValueError(tr("Thư mục chứa liên kết hoặc tệp đặc biệt."))
         if not same_info(info, host.lstat(source)):
-            raise ValueError("Mục đã thay đổi trong khi nén: " + member)
+            raise ValueError(tr("Mục đã thay đổi trong khi nén: ") + member)
 
 def archive_sources(root: str, paths: list[str], destination: str, task: ArchiveTask) -> list[str]:
     """Resolve each requested path and remove duplicate or covered entries."""
@@ -300,7 +301,7 @@ def archive_sources(root: str, paths: list[str], destination: str, task: Archive
     for relative in paths:
         task.check()
         if relative == "":
-            raise ValueError("Hãy chọn mục bên trong thư mục gốc.")
+            raise ValueError(tr("Hãy chọn mục bên trong thư mục gốc."))
         source: str = resolve(root, relative)
         key: str = source.lower() if host.IS_WINDOWS else source
         if key not in selected:
@@ -320,7 +321,7 @@ def archive_sources(root: str, paths: list[str], destination: str, task: Archive
         if covered:
             continue
         if host.lstat(source).is_dir() and nested_path(source, destination):
-            raise ValueError("Hãy chọn đích nằm ngoài các thư mục đang nén.")
+            raise ValueError(tr("Hãy chọn đích nằm ngoài các thư mục đang nén."))
         sources.append(source)
     return sources
 
@@ -384,14 +385,14 @@ def stage_archive(sources: list[str], destination: str, name: str, keep_both: bo
 def create_archive(root: str, paths: list[str], to_folder: str, name: str, keep_both: bool, report: bool = False, control: str = "", capture_undo: bool = False) -> FileResult:
     """Validate the full selection before creating a single ZIP."""
     if len(paths) < 1 or len(paths) > ZIP_ENTRIES:
-        raise ValueError("Hãy chọn từ 1 đến 10.000 mục để nén.")
+        raise ValueError(tr("Hãy chọn từ 1 đến 10.000 mục để nén."))
     if not valid_name(name) or not name.lower().endswith(".zip"):
-        raise ValueError("Tên tệp ZIP không hợp lệ.")
+        raise ValueError(tr("Tên tệp ZIP không hợp lệ."))
     task: ArchiveTask = ArchiveTask(control, report)
     task.check(True)
     destination: str = destination_dir(root, to_folder)
     if not host.lstat(destination).is_dir():
-        raise ValueError("Đích phải là một thư mục.")
+        raise ValueError(tr("Đích phải là một thư mục."))
     sources: list[str] = archive_sources(root, paths, destination, task)
     return stage_archive(sources, destination, name, keep_both, task, False, capture_undo and nested_path(root, destination))
 
@@ -400,19 +401,19 @@ def extract_archive(root: str, relative: str, to_folder: str, keep_both: bool, r
     task: ArchiveTask = ArchiveTask(control, report)
     task.check(True)
     if relative == "" or not relative.lower().endswith(".zip"):
-        raise ValueError("Chọn một tệp ZIP để giải nén.")
+        raise ValueError(tr("Chọn một tệp ZIP để giải nén."))
     source: str = resolve(root, relative)
     if not host.lstat(source).is_file():
-        raise ValueError("Chọn một tệp ZIP để giải nén.")
+        raise ValueError(tr("Chọn một tệp ZIP để giải nén."))
     destination: str = destination_dir(root, to_folder)
     if not host.lstat(destination).is_dir():
-        raise ValueError("Đích phải là một thư mục.")
+        raise ValueError(tr("Đích phải là một thư mục."))
     basename: str = host.path_base(source)
     name: str = basename[0:len(basename) - 4]
     if name == "":
         name = "ZIP"
     if not valid_name(name):
-        raise ValueError("Tên giải nén không hợp lệ.")
+        raise ValueError(tr("Tên giải nén không hợp lệ."))
     return stage_archive([source], destination, name, keep_both, task, True, capture_undo and nested_path(root, destination))
 
 def same_info(before: FileInfo, after: FileInfo) -> bool:
@@ -422,10 +423,10 @@ def same_info(before: FileInfo, after: FileInfo) -> bool:
 def snapshot_walk(path: str, relative: str, mount: int, depth: int, rows: list[str], record: bool) -> int:
     """Measure the tree and optionally record metadata for cross-volume retirement."""
     if depth > MAX_DEPTH or mount_key(path) != mount:
-        raise ValueError("Cây nguồn quá sâu hoặc chứa điểm gắn ổ đĩa.")
+        raise ValueError(tr("Cây nguồn quá sâu hoặc chứa điểm gắn ổ đĩa."))
     info: FileInfo = host.lstat(path)
     if not (info.is_dir() or info.is_file()):
-        raise ValueError("Không thể chuyển cây nguồn chứa mục đặc biệt.")
+        raise ValueError(tr("Không thể chuyển cây nguồn chứa mục đặc biệt."))
     if record:
         rows.append(relative + chr(0) + str(info.kind) + ":" + str(info.inode) + ":" + str(info.size) + ":" + str(info.mtime_sec) + ":" + str(info.mtime_nsec))
     if info.is_file():
@@ -448,7 +449,7 @@ def finish_cross(source: str, target: FileResult, original: list[str], before: F
     moved_to_stage: bool = False
     try:
         if not same_info(before, host.lstat(source)) or original != snapshot(source):
-            return FileResult("partial", target.path, "Đã sao chép. Mục nguồn đã thay đổi và được giữ lại.")
+            return FileResult("partial", target.path, tr("Đã sao chép. Mục nguồn đã thay đổi và được giữ lại."))
         retire = host.make_temp_dir(host.path_dir(source), ".tigr-files-move-")
         held: str = host.path_join(retire, "source")
         rename_unoccupied(source, held)
@@ -457,15 +458,15 @@ def finish_cross(source: str, target: FileResult, original: list[str], before: F
             rename_unoccupied(held, source)
             moved_to_stage = False
             warning: str = clean_stage(retire)
-            return FileResult("partial", target.path, "Đã sao chép. Mục nguồn đã thay đổi và được giữ lại. " + warning)
+            return FileResult("partial", target.path, tr("Đã sao chép. Mục nguồn đã thay đổi và được giữ lại. ") + warning)
         warning: str = clean_stage(retire)
         if warning != "":
-            return FileResult("partial", target.path, "Đã chuyển mục. " + warning)
+            return FileResult("partial", target.path, tr("Đã chuyển mục. ") + warning)
         return target
     except Exception:
         if retire != "" and not moved_to_stage:
             clean_stage(retire)
-        return FileResult("partial", target.path, "Đã sao chép. Không thể dọn mục nguồn tại " + (retire if moved_to_stage else source))
+        return FileResult("partial", target.path, tr("Đã sao chép. Không thể dọn mục nguồn tại ") + (retire if moved_to_stage else source))
 
 def staged(source: str, destination: str, name: str, info: FileInfo, keep_both: bool, cross_move: bool, report_transfer: bool, capture_undo: bool = False, source_guard: str = "") -> FileResult:
     """Prepare data in the destination volume and publish it only when complete."""
@@ -488,7 +489,7 @@ def staged(source: str, destination: str, name: str, info: FileInfo, keep_both: 
         if cross_move and guard != "":
             content: str = undo_fingerprint(source, True)
             if content == "" or undo_fingerprint(payload, True) != content:
-                raise ValueError("Nội dung bản sao không còn khớp với mục nguồn.")
+                raise ValueError(tr("Nội dung bản sao không còn khớp với mục nguồn."))
         result = publish(payload, destination, name, info.is_dir(), keep_both)
         if result.state == "done":
             result.guard = guard
@@ -505,7 +506,7 @@ def destination_dir(root: str, location: str) -> str:
     if location.startswith("absolute:"):
         path: str = location[len("absolute:"):]
         if not is_abs(path, host.IS_WINDOWS) or chr(0) in path:
-            raise ValueError("Hãy nhập đường dẫn tuyệt đối đến một thư mục.")
+            raise ValueError(tr("Hãy nhập đường dẫn tuyệt đối đến một thư mục."))
         return host.real_path(path)
     return resolve(root, location)
 
@@ -514,11 +515,11 @@ def undo_current(root: str, path: str, discard: bool) -> str:
     if not is_abs(path, host.IS_WINDOWS):
         return resolve(root, path)
     if discard or chr(0) in path or not valid_name(host.path_base(path)):
-        raise ValueError("Đường dẫn hoàn tác không hợp lệ.")
+        raise ValueError(tr("Đường dẫn hoàn tác không hợp lệ."))
     parent: str = host.real_path(host.path_dir(path))
     current: str = resolve(parent, host.path_base(path))
     if not same_path(current, path):
-        raise ValueError("Vị trí hiện tại đã thay đổi. Hoàn tác đã dừng.")
+        raise ValueError(tr("Vị trí hiện tại đã thay đổi. Hoàn tác đã dừng."))
     return current
 
 def restore_across_volumes(held: str, target: str, expected: str) -> str:
@@ -528,10 +529,10 @@ def restore_across_volumes(held: str, target: str, expected: str) -> str:
         payload: str = host.path_join(stage, "payload")
         content: str = undo_fingerprint(held, True)
         if content == "":
-            raise ValueError("Không thể kiểm tra nội dung cần khôi phục.")
+            raise ValueError(tr("Không thể kiểm tra nội dung cần khôi phục."))
         copy_tree(held, payload, 0, mount_key(held), TransferProgress(False))
         if undo_fingerprint(held) != expected or undo_fingerprint(payload, True) != content:
-            raise ValueError("Nội dung đã thay đổi trong lúc hoàn tác.")
+            raise ValueError(tr("Nội dung đã thay đổi trong lúc hoàn tác."))
         rename_unoccupied(payload, target)
     except Exception as error:
         warning: str = clean_stage(stage)
@@ -541,7 +542,7 @@ def restore_across_volumes(held: str, target: str, expected: str) -> str:
 def perform_undo(root: str, relative: str, original: str, expected: str, discard: bool = False) -> FileResult:
     """Isolate and verify a result before moving it back or discarding it."""
     if relative == "" or (not discard and (original == "" or relative == original)) or not guard_digest(expected):
-        raise ValueError("Mục này không có thông tin hoàn tác hợp lệ.")
+        raise ValueError(tr("Mục này không có thông tin hoàn tác hợp lệ."))
     current: str = undo_current(root, relative, discard)
     name: str = host.path_base(current)
     target: str = ""
@@ -550,15 +551,15 @@ def perform_undo(root: str, relative: str, original: str, expected: str, discard
         original_parent: str = original[0:slash] if slash >= 0 else ""
         name = original[slash + 1:]
         if not valid_name(name):
-            raise ValueError("Tên gốc không thể khôi phục an toàn.")
+            raise ValueError(tr("Tên gốc không thể khôi phục an toàn."))
         parent: str = resolve(root, original_parent)
         target = host.path_join(parent, name)
         if not host.lstat(parent).is_dir() or nested_path(current, parent):
-            raise ValueError("Thư mục gốc không còn hợp lệ.")
+            raise ValueError(tr("Thư mục gốc không còn hợp lệ."))
         if held_name(target) and not same_path(current, target):
-            raise ValueError("Tên gốc đã được dùng. Hoàn tác đã dừng.")
+            raise ValueError(tr("Tên gốc đã được dùng. Hoàn tác đã dừng."))
     if undo_fingerprint(current) != expected:
-        raise ValueError("Mục đã thay đổi hoặc bị thay thế. Hoàn tác đã dừng.")
+        raise ValueError(tr("Mục đã thay đổi hoặc bị thay thế. Hoàn tác đã dừng."))
     stage: str = host.make_temp_dir(host.path_dir(current), ".tigr-files-undo-")
     held: str = host.path_join(stage, "item")
     moved: bool = False
@@ -570,7 +571,7 @@ def perform_undo(root: str, relative: str, original: str, expected: str, discard
         rename_unoccupied(current, held)
         moved = True
         if undo_fingerprint(held) != expected:
-            raise ValueError("Mục thay đổi trong lúc hoàn tác.")
+            raise ValueError(tr("Mục thay đổi trong lúc hoàn tác."))
         if discard:
             removing = True
             host.remove_all(held)
@@ -585,19 +586,19 @@ def perform_undo(root: str, relative: str, original: str, expected: str, discard
                 removing = True
                 host.remove_all(held)
         moved = False
-        result = FileResult("done", target, "Đã hoàn tác • " + name + (" • " + warning if warning != "" else ""))
+        result = FileResult("done", target, tr("Đã hoàn tác • ") + name + (" • " + warning if warning != "" else ""))
     except Exception as error:
         result = FileResult("error", "", str(error))
         if published:
-            result = FileResult("partial", target, "Đã khôi phục mục gốc. Còn dữ liệu tạm tại " + held + " • " + str(error))
+            result = FileResult("partial", target, tr("Đã khôi phục mục gốc. Còn dữ liệu tạm tại ") + held + " • " + str(error))
         elif removing:
-            result = FileResult("partial", held, "Chưa xóa hết kết quả. Phần còn lại được giữ tại " + held + " • " + str(error))
+            result = FileResult("partial", held, tr("Chưa xóa hết kết quả. Phần còn lại được giữ tại ") + held + " • " + str(error))
         elif moved:
             try:
                 rename_unoccupied(held, current)
                 moved = False
             except Exception:
-                result = FileResult("partial", held, "Không thể trả mục về vị trí trước khi hoàn tác. Mục được giữ tại " + held)
+                result = FileResult("partial", held, tr("Không thể trả mục về vị trí trước khi hoàn tác. Mục được giữ tại ") + held)
     if not moved:
         try:
             host.remove_dir(stage)
@@ -609,7 +610,7 @@ def perform(root: str, verb: str, relative: str, to_folder: str, new_name: str, 
     """Apply one desktop operation within the chosen root without overwriting."""
     if capture_undo and (verb == "undo" or (verb == "undo-output" and to_folder == "")):
         if not guard_digest(new_name):
-            raise ValueError("Mục này không có thông tin hoàn tác hợp lệ.")
+            raise ValueError(tr("Mục này không có thông tin hoàn tác hợp lệ."))
         lock: int = begin_undo(new_name)
         try:
             return perform_undo(root, relative, to_folder, new_name, verb == "undo-output")
@@ -618,11 +619,11 @@ def perform(root: str, verb: str, relative: str, to_folder: str, new_name: str, 
     if verb == "mkdir":
         parent: str = resolve(root, to_folder)
         if not host.lstat(parent).is_dir():
-            raise ValueError("Đích phải là một thư mục.")
+            raise ValueError(tr("Đích phải là một thư mục."))
         if not capture_undo:
             return publish("", parent, new_name, True, keep_both)
         if not valid_name(new_name):
-            raise ValueError("Tên thư mục không hợp lệ.")
+            raise ValueError(tr("Tên thư mục không hợp lệ."))
         stage: str = host.make_temp_dir(parent, ".tigr-files-write-")
         result: FileResult = FileResult("error")
         try:
@@ -638,7 +639,7 @@ def perform(root: str, verb: str, relative: str, to_folder: str, new_name: str, 
             result = publish_result(stage, result)
         return result
     if verb not in ["copy", "move", "rename", "extract", "compress"] or relative == "":
-        raise ValueError("Chọn một tệp hoặc thư mục.")
+        raise ValueError(tr("Chọn một tệp hoặc thư mục."))
     if verb == "compress":
         return create_archive(root, [relative], to_folder, host.path_base(resolve(root, relative)) + ".zip", keep_both, capture_undo=capture_undo)
     if verb == "extract":
@@ -647,14 +648,14 @@ def perform(root: str, verb: str, relative: str, to_folder: str, new_name: str, 
     info: FileInfo = host.lstat(source)
     destination: str = host.path_dir(source) if verb == "rename" else destination_dir(root, to_folder)
     if not host.lstat(destination).is_dir():
-        raise ValueError("Đích phải là một thư mục.")
+        raise ValueError(tr("Đích phải là một thư mục."))
     if info.is_dir() and nested_path(source, destination):
-        raise ValueError("Không thể đưa thư mục vào chính nó hoặc thư mục con.")
+        raise ValueError(tr("Không thể đưa thư mục vào chính nó hoặc thư mục con."))
     name: str = host.path_base(source)
     if verb == "rename":
         name = new_name
     if not valid_name(name):
-        raise ValueError("Tên không hợp lệ. Hãy nhập một tên tệp hoặc thư mục hợp lệ.")
+        raise ValueError(tr("Tên không hợp lệ. Hãy nhập một tên tệp hoặc thư mục hợp lệ."))
     target: str = host.path_join(destination, name)
     if verb in ["move", "rename"]:
         if source == target:
@@ -668,7 +669,7 @@ def perform(root: str, verb: str, relative: str, to_folder: str, new_name: str, 
                 result.guard = guard
             return result
         if verb == "rename":
-            raise ValueError("Không thể đổi tên qua hai ổ đĩa.")
+            raise ValueError(tr("Không thể đổi tên qua hai ổ đĩa."))
         return staged(source, destination, name, info, keep_both, True, report_transfer, guard != "", guard)
     if not keep_both and held_name(target):
         return FileResult("conflict", target)

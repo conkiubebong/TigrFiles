@@ -1,5 +1,6 @@
 """Stage a bounded image member for native media playback."""
 
+from app_locale import tr
 import browser_host as host
 from daomaiui.core.context import Ui
 from desktop_model import DesktopPane
@@ -39,7 +40,7 @@ class Ext4Media:
         if job.running or self.stage != "":
             return False
         if row.size < 0 or row.size > EXT4_MEDIA_LIMIT:
-            job.notice = "Xem trước ext4 hỗ trợ tệp tối đa 256 MiB."
+            job.notice = tr("Xem trước ext4 hỗ trợ tệp tối đa 256 MiB.")
             return False
         try:
             self.member = image_child(folder, row.name)
@@ -53,7 +54,7 @@ class Ext4Media:
             if not job.start(image, partition, "export", ["--verify", self.member, payload], False):
                 self.release()
                 return False
-            self.message = "Đang chuẩn bị bản xem trước ext4…"
+            self.message = tr("Đang chuẩn bị bản xem trước ext4…")
             ui.open_modal(EXT4_MEDIA)
             return True
         except Exception as error:
@@ -66,7 +67,7 @@ class Ext4Media:
         try:
             payload: str = host.path_join(self.stage, self.staged_name)
             if not host.lstat(payload).is_file() or host.lstat(payload).size != self.expected:
-                raise ValueError("Tệp ext4 đã thay đổi. Hãy tải lại thư mục.")
+                raise ValueError(tr("Tệp ext4 đã thay đổi. Hãy tải lại thư mục."))
             selected: DesktopPane = DesktopPane(self.stage, "")
             selected.tab_id = -1
             selected.selection = self.stage

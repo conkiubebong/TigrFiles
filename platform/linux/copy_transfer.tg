@@ -1,5 +1,6 @@
 """Copy one staged regular file using bounded native Linux I/O."""
 
+from app_locale import tr
 import mem
 from tigrfs_linux import _open, _errno, _err_code, __close, __read, __write, fchmod
 from transfer_progress import TransferProgress
@@ -11,7 +12,7 @@ def copy_with_progress(source: str, target: str, mode: int, progress: TransferPr
     """Preserve permission bits and count only data written to the stage."""
     block: int = mem.alloc(COPY_BUFFER)
     if block == 0:
-        raise ValueError("Không đủ bộ nhớ để sao chép tệp.")
+        raise ValueError(tr("Không đủ bộ nhớ để sao chép tệp."))
     source_fd: int = -1
     target_fd: int = -1
     try:
@@ -36,7 +37,7 @@ def copy_with_progress(source: str, target: str, mode: int, progress: TransferPr
                         continue
                     raise _err_code("write", target, code)
                 if written == 0:
-                    raise ValueError("Không thể ghi tiếp vào tệp đích.")
+                    raise ValueError(tr("Không thể ghi tiếp vào tệp đích."))
                 offset += written
                 progress.sample(progress.bytes + written)
         fchmod(i32(target_fd), u32(mode))

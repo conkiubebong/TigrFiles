@@ -1,5 +1,6 @@
 """Desktop state for tabs, inline directory branches and ZIP rows."""
 
+from app_locale import tr
 import browser_host as host
 from browser_core import BrowserEntry, BrowserListing, archive_entries, describe_entry, list_entries, resolve
 from daomaiui.views.columns import DvwColumns
@@ -194,9 +195,9 @@ class DesktopPane:
             listing: BrowserListing = list_entries(resolve(self.root, self.location))
             self.append_rows(listing, self.location, "", 0, False, self.rows)
             if listing.truncated:
-                self.error = "Chỉ hiển thị tối đa 5.000 mục."
+                self.error = tr("Chỉ hiển thị tối đa 5.000 mục.")
         except Exception:
-            self.error = "Không thể đọc thư mục."
+            self.error = tr("Không thể đọc thư mục.")
 
     def append_rows(self, listing: BrowserListing, path: str, member: str, depth: int, inside_zip: bool, output: list[DesktopRow]) -> None:
         """Append one sorted level without moving descendants to other parents."""
@@ -342,9 +343,9 @@ class DesktopPane:
             target.expanded = True
             self.rows = self.rows[0:index + 1] + children + self.rows[index + 1:]
             if len(children) == 0:
-                self.error = "Thư mục trống."
+                self.error = tr("Thư mục trống.")
         except Exception:
-            self.error = "Không thể bung mục này."
+            self.error = tr("Không thể bung mục này.")
 
     def clear_selection(self) -> None:
         """Discard selections and their previews after a view goes stale."""
@@ -380,9 +381,9 @@ class DesktopPane:
         self.preview_member = ""
         self.preview_text = ""
         if row.expandable():
-            self.preview_text = "Bấm mũi tên cạnh tên để bung mục ngay trong danh sách."
+            self.preview_text = tr("Bấm mũi tên cạnh tên để bung mục ngay trong danh sách.")
         elif row.entry.kind == "special":
-            self.preview_text = "Đây là liên kết hoặc tệp đặc biệt."
+            self.preview_text = tr("Đây là liên kết hoặc tệp đặc biệt.")
         else:
             self.preview_file = row.path
             self.preview_member = row.member
@@ -451,7 +452,7 @@ class DesktopPane:
     def reveal_item(self, path: str, today: int) -> None:
         """Select a direct child and scroll the details list to its row."""
         if parent_path(path) != self.location:
-            raise ValueError("Mục không nằm trong thư mục đang mở.")
+            raise ValueError(tr("Mục không nằm trong thư mục đang mở."))
         absolute: str = resolve(self.root, path)
         found: bool = False
         for row in self.rows:
@@ -474,7 +475,7 @@ class DesktopPane:
                 self.select(self.rows[index])
                 self.scroll = slot
                 return
-        raise ValueError("Không tìm thấy mục trong danh sách.")
+        raise ValueError(tr("Không tìm thấy mục trong danh sách."))
 
     def selected_item(self) -> str:
         """Return a single on-disk item for actions that require exactly one."""
@@ -515,8 +516,8 @@ class DesktopPane:
                         keep.append(row)
                 level.rows = keep
             if listing.truncated:
-                level.message = "Tối đa 5.000 mục"
+                level.message = tr("Tối đa 5.000 mục")
         except Exception:
-            level.message = "Không thể đọc thư mục"
+            level.message = tr("Không thể đọc thư mục")
         self.column_cache[key] = level
         return level

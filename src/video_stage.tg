@@ -1,5 +1,6 @@
 """Stage one checked ZIP member as a seekable local playback input."""
 
+from app_locale import tr
 import browser_host as host
 from archive_request import ZIP_BYTES
 from browser_core import resolve, safe_member
@@ -78,7 +79,7 @@ class VideoStage:
             self.running = True
         except Exception:
             self.clean()
-            raise ValueError("Không thể bắt đầu đọc video hoặc âm thanh trong ZIP.")
+            raise ValueError(tr("Không thể bắt đầu đọc video hoặc âm thanh trong ZIP."))
 
     def poll(self) -> str:
         """Return the verified file path once it is ready."""
@@ -89,12 +90,12 @@ class VideoStage:
         if result.success() and not result.stdout_truncated and utf8_valid(result.stdout, 0, len(result.stdout)):
             name: str = decode_all(result.stdout).strip()
             if name == "limit":
-                raise ValueError("Tệp trong ZIP vượt giới hạn phát 512 MiB.")
+                raise ValueError(tr("Tệp trong ZIP vượt giới hạn phát 512 MiB."))
             if name.startswith("media-") and "/" not in name and "\\" not in name and ":" not in name and chr(0) not in name:
                 path: str = host.path_join(self.directory, name)
                 if host.lstat(path).kind == host.FILE_REGULAR:
                     return path
-        raise ValueError("Không thể chuẩn bị video hoặc âm thanh trong ZIP.")
+        raise ValueError(tr("Không thể chuẩn bị video hoặc âm thanh trong ZIP."))
 
     def cancel(self) -> None:
         """Cancel a pending read or remove the staging file after playback."""

@@ -1,0 +1,73 @@
+"""Application language selection and the shared web/native message catalog."""
+
+import browser_host as host
+from tigr_json import JsonObject, parse_object
+from tigr_http._bytes import utf8
+from tigrfs.path import is_abs
+
+class AppLocale:
+    """Keep the decoded dictionary out of the draw loop."""
+    language: str
+    english: dict[str, str]
+    path: str
+
+    def __init__(self) -> None:
+        self.language = "en"
+        self.english = {}
+        self.path = ""
+
+ACTIVE_LOCALE: AppLocale = AppLocale()
+
+def initialize_locale() -> None:
+    """Load the package catalog and the per-user preference."""
+    root: str = host.path_dir(host.module_path())
+    try:
+        catalog: JsonObject = parse_object(host.read_text(host.path_join(host.path_join(root, "web"), "i18n-en.json")), 262144, 4)
+        if catalog.error_code == 0:
+            for source in catalog.values:
+                ACTIVE_LOCALE.english[source] = catalog.text(source, source)
+    except Exception:
+        pass
+    home: str = host.user_state_dir()
+    if is_abs(home, host.IS_WINDOWS):
+        ACTIVE_LOCALE.path = host.path_join(host.path_join(home, "tigr-files"), "language")
+        try:
+            if host.is_file(ACTIVE_LOCALE.path):
+                saved: str = host.read_text(ACTIVE_LOCALE.path).strip()
+                if saved in ["en", "vi"]:
+                    ACTIVE_LOCALE.language = saved
+        except Exception:
+            pass
+    configured: str = host.environment_value("TIGR_FILES_LANGUAGE")
+    if configured in ["en", "vi"]:
+        ACTIVE_LOCALE.language = configured
+
+def current_language() -> str:
+    """Return the BCP 47 language code for presentation."""
+    return ACTIVE_LOCALE.language
+
+def change_language(language: str) -> bool:
+    """Apply and persist the selected interface language."""
+    if language not in ["en", "vi"]:
+        return False
+    ACTIVE_LOCALE.language = language
+    if ACTIVE_LOCALE.path == "":
+        return False
+    try:
+        parent: str = host.path_dir(ACTIVE_LOCALE.path)
+        if not host.is_dir(parent):
+            host.create_dir_all(parent)
+        host.write_atomic(ACTIVE_LOCALE.path, utf8(language + "\n"), 384)
+        return True
+    except Exception:
+        return False
+
+def tr(message: str) -> str:
+    """Translate UI copy while leaving user data and identifiers unchanged."""
+    if ACTIVE_LOCALE.language == "en" and message in ACTIVE_LOCALE.english:
+        return ACTIVE_LOCALE.english[message]
+    return message
+
+def tr_options(messages: list[str]) -> list[str]:
+    """Translate the visible names of choices while retaining their indices."""
+    return [tr(message) for message in messages]

@@ -1,5 +1,6 @@
 """Edit small UTF-8 members in an offline ext4 partition image."""
 
+from app_locale import tr
 from daomaiui.core.context import Ui
 from desktop_text_editor import TextDraft
 from ext4_partitions import ImagePartition
@@ -47,7 +48,7 @@ class Ext4Edit:
             self.image = image
             self.partition = partition
             self.member = member
-            self.message = "Đang đọc văn bản ext4…"
+            self.message = tr("Đang đọc văn bản ext4…")
             if self.job.start(image, partition, "stat", [member], False, 8192):
                 self.phase = "open-stat"
             else:
@@ -60,10 +61,10 @@ class Ext4Edit:
             self.payload = encoding.encode(draft)
             partition: ImagePartition | None = self.partition
             if partition is None:
-                raise ValueError("Không xác định được phân vùng để lưu.")
+                raise ValueError(tr("Không xác định được phân vùng để lưu."))
             if self.job.start(self.image, partition, "stat", [self.member], True, 8192):
                 self.phase = "save-stat"
-                self.message = "Đang kiểm tra phiên bản của tệp…"
+                self.message = tr("Đang kiểm tra phiên bản của tệp…")
             else:
                 self.message = self.job.notice
         except Exception as error:
@@ -73,21 +74,21 @@ class Ext4Edit:
         """Keep the image lock across stat, bounded read and atomic publication."""
         if not reply.success():
             if self.phase in ["save-stat", "save-read"]:
-                raise ValueError("Tệp trong ảnh không còn đọc được. Bản sửa vẫn được giữ.")
+                raise ValueError(tr("Tệp trong ảnh không còn đọc được. Bản sửa vẫn được giữ."))
             report: JsonObject = parse_object(reply.err_text(), 8192, 6)
             raise ValueError(report.text("error", reply.error if reply.error != "" else reply.status_text()))
         if reply.stdout_truncated:
-            raise ValueError("Kết quả đọc vượt giới hạn. Bản sửa vẫn được giữ.")
+            raise ValueError(tr("Kết quả đọc vượt giới hạn. Bản sửa vẫn được giữ."))
         if self.phase in ["open-stat", "save-stat"]:
             stat: str = reply.out_text()
             if self.phase == "save-stat" and stat != self.stat_record:
-                raise ValueError("Tệp trong ảnh đã thay đổi. Bản sửa vẫn được giữ.")
+                raise ValueError(tr("Tệp trong ảnh đã thay đổi. Bản sửa vẫn được giữ."))
             entry: JsonObject = parse_object(stat, 8192, 8)
             size: int = entry.integer("size", -1)
             if entry.text("type", "") != "file" or entry.integer("nlink", -1) != 1 or size < 0:
-                raise ValueError("Cần một tệp thường có một tên liên kết trong ảnh.")
+                raise ValueError(tr("Cần một tệp thường có một tên liên kết trong ảnh."))
             if size > EDIT_LIMIT:
-                raise ValueError("Trình sửa ext4 hỗ trợ tệp tối đa 64 KiB.")
+                raise ValueError(tr("Trình sửa ext4 hỗ trợ tệp tối đa 64 KiB."))
             self.job.launch("read", [self.member], EDIT_LIMIT + 1)
             if self.phase == "open-stat":
                 self.stat_record = stat
@@ -105,10 +106,10 @@ class Ext4Edit:
                 self.message = ""
         elif self.phase == "save-read":
             if reply.stdout != self.baseline:
-                raise ValueError("Tệp trong ảnh đã thay đổi. Bản sửa vẫn được giữ.")
+                raise ValueError(tr("Tệp trong ảnh đã thay đổi. Bản sửa vẫn được giữ."))
             self.job.launch("write", ["--atomic", self.member], 8192, self.payload)
             self.phase = "write"
-            self.message = "Đang ghi văn bản vào ảnh ext4…"
+            self.message = tr("Đang ghi văn bản vào ảnh ext4…")
             return
         elif self.phase == "write":
             self.saved = True
@@ -160,24 +161,24 @@ class Ext4Edit:
         if self.message != "":
             ui.label_wrap(self.message[:470], 0)
         if self.discard:
-            ui.label("Bỏ bản sửa trong ảnh ext4?")
+            ui.label(tr("Bỏ bản sửa trong ảnh ext4?"))
         ui.begin_row()
         ui.begin_disabled(self.job.running)
         if self.discard:
-            if ui.button("Bỏ bản sửa ext4"):
+            if ui.button(tr("Bỏ bản sửa ext4")):
                 self.reset()
                 ui.close_modal()
-            if ui.button("Tiếp tục sửa"):
+            if ui.button(tr("Tiếp tục sửa")):
                 self.discard = False
         else:
-            if encoding is not None and writing and ui.button("Lưu văn bản ext4"):
+            if encoding is not None and writing and ui.button(tr("Lưu văn bản ext4")):
                 contents: str = self.draft.doc.text()
                 if contents == encoding.text:
                     self.reset()
                     ui.close_modal()
                 else:
                     self.begin_save(contents, encoding)
-            if ui.button("Đóng trình sửa ext4"):
+            if ui.button(tr("Đóng trình sửa ext4")):
                 if encoding is not None and self.draft.doc.text() != encoding.text:
                     self.discard = True
                 else:

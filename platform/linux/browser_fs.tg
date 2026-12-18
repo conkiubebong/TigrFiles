@@ -1,5 +1,6 @@
 """Atomic no-replace publish for Linux file operations."""
 
+from app_locale import tr
 import mem
 from tigrfs_linux import _cstr, _errno, _sync_dir, __close, calloc, chmod, free, open64, path_dir, rename_path, statx
 from tigrfs.types import FsError, kind_of_errno
@@ -18,10 +19,10 @@ def rename_unoccupied(source: str, target: str) -> None:
     free(old)
     free(new)
     if code != 0:
-        message: str = "Lỗi hệ thống tệp Linux"
+        message: str = tr("Lỗi hệ thống tệp Linux")
         if code == 22 or code == 95 or code == 38:
-            message = "Ổ đĩa không hỗ trợ đổi tên an toàn không ghi đè"
-        raise FsError("Di chuyển", source + " → " + target, code, kind_of_errno(code), message)
+            message = tr("Ổ đĩa không hỗ trợ đổi tên an toàn không ghi đè")
+        raise FsError(tr("Di chuyển"), source + " → " + target, code, kind_of_errno(code), message)
 
 def mount_key(path: str) -> int:
     """Return the Linux mount identity without following symlinks."""
@@ -38,7 +39,7 @@ def mount_key(path: str) -> int:
             key = mem.read_u32(data + 136) * 4294967296 + mem.read_u32(data + 140)
     free(data)
     if rc != i32(0):
-        raise FsError("Đọc phân vùng", path, code, kind_of_errno(code), "Lỗi hệ thống tệp Linux")
+        raise FsError(tr("Đọc phân vùng"), path, code, kind_of_errno(code), tr("Lỗi hệ thống tệp Linux"))
     return key
 
 def begin_undo(expected: str) -> int:
@@ -63,10 +64,10 @@ def lock_text_edit(path: str, writable: bool = True) -> int:
     fd: int = int(open64(name, i32((2 if writable else 0) | 2048 | 131072 | 524288), u32(0)))
     free(name)
     if fd < 0:
-        raise ValueError("Không thể mở tệp để ghi.")
+        raise ValueError(tr("Không thể mở tệp để ghi."))
     if flock(i32(fd), i32(6)) != i32(0):
         __close(i32(fd))
-        raise ValueError("Tệp đang được sửa ở một cửa sổ khác.")
+        raise ValueError(tr("Tệp đang được sửa ở một cửa sổ khác."))
     return fd
 
 def unlock_text_edit(fd: int) -> None:
@@ -79,11 +80,11 @@ def text_owner(path: str, mode: int = -1) -> str:
     data: int = calloc(256, 1)
     try:
         if llistxattr(name, 0, 0) != 0:
-            raise ValueError("Tệp có thuộc tính mở rộng. Hãy dùng trình sửa ngoài.")
+            raise ValueError(tr("Tệp có thuộc tính mở rộng. Hãy dùng trình sửa ngoài."))
         if mode >= 0 and chmod(name, u32(mode)) != i32(0):
-            raise ValueError("Không thể giữ quyền tệp khi lưu.")
+            raise ValueError(tr("Không thể giữ quyền tệp khi lưu."))
         if statx(i32(-100), name, i32(256), u32(26), data) != i32(0) or mem.read_u32(data) & 26 != 26:
-            raise ValueError("Không thể kiểm tra quyền sở hữu của tệp.")
+            raise ValueError(tr("Không thể kiểm tra quyền sở hữu của tệp."))
         return str(mem.read_u32(data + 20)) + ":" + str(mem.read_u32(data + 24))
     finally:
         free(data)
@@ -92,6 +93,6 @@ def text_owner(path: str, mode: int = -1) -> str:
 def publish_text_edit(path: str, payload: str, backup: str, mode: int) -> None:
     """Replace a file after confirming permissions and ownership survive."""
     if mode & 3584 != 0 or text_owner(path) != text_owner(payload, mode):
-        raise ValueError("Không thể giữ quyền sở hữu của tệp. Hãy dùng trình sửa ngoài.")
+        raise ValueError(tr("Không thể giữ quyền sở hữu của tệp. Hãy dùng trình sửa ngoài."))
     rename_path(payload, path)
     _sync_dir(path_dir(path))

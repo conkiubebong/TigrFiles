@@ -1,5 +1,6 @@
 """Defaults and shortcut choices stored in a workspace session."""
 
+from app_locale import tr
 from daomaiui.core.types import DUI_KEY_F1, DUI_KEY_SPACE, DUI_MOD_ALT, DUI_MOD_CTRL, DUI_MOD_SHIFT
 from folder_order import DENSITY_LABELS, GRID_SIZE_LABELS
 
@@ -104,4 +105,4 @@ class WorkspaceSettings:
 
     def launcher_label(self) -> str:
         """Keep the tab menu label synchronized with the local shortcut."""
-        return "Tìm nhanh" + ("    " + LAUNCHER_KEYS[self.launcher_key] if self.launcher_key < 2 else "")
+        return tr("Tìm nhanh") + ("    " + LAUNCHER_KEYS[self.launcher_key] if self.launcher_key < 2 else "")

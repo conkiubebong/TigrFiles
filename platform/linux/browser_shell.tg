@@ -1,5 +1,6 @@
 """Use installed Debian desktop associations from the native shell worker."""
 
+from app_locale import tr
 import mem
 from tigrfs_linux import _cstr, _from_c, free
 
@@ -15,11 +16,11 @@ def desktop_call(path: str, list: bool, app: str, buffer: int, capacity: int) ->
     free(native_path)
     free(app_id)
     if code == -1:
-        raise ValueError("Cần thư viện GIO của Debian để mở tệp.")
+        raise ValueError(tr("Cần thư viện GIO của Debian để mở tệp."))
     if code == -2:
-        raise ValueError("Không tìm thấy ứng dụng đã đăng ký cho mục này.")
+        raise ValueError(tr("Không tìm thấy ứng dụng đã đăng ký cho mục này."))
     if code < 0:
-        raise ValueError("Debian không mở được ứng dụng đã chọn.")
+        raise ValueError(tr("Debian không mở được ứng dụng đã chọn."))
     return code
 
 def shell_apps(path: str) -> list[str]:
@@ -27,7 +28,7 @@ def shell_apps(path: str) -> list[str]:
     capacity: int = 65536
     buffer: int = mem.alloc(capacity)
     if buffer == 0:
-        raise ValueError("Không thể tải danh sách ứng dụng.")
+        raise ValueError(tr("Không thể tải danh sách ứng dụng."))
     try:
         size: int = desktop_call(path, True, "", buffer, capacity)
         result: list[str] = []
@@ -65,12 +66,12 @@ def trash_path(path: str) -> None:
     code: i32 = tigr_gio_trash(native_path)
     free(native_path)
     if code != i32(1):
-        raise ValueError("Debian không chuyển được mục này vào Thùng rác.")
+        raise ValueError(tr("Debian không chuyển được mục này vào Thùng rác."))
 
 def open_trash() -> None:
     """Open the desktop's registered handler for the Trash URI."""
     if tigr_gio_trash(0) != i32(1):
-        raise ValueError("Debian chưa có trình quản lý tệp đã đăng ký để mở Thùng rác.")
+        raise ValueError(tr("Debian chưa có trình quản lý tệp đã đăng ký để mở Thùng rác."))
 
 @extern("C", dll="libtigr_shell.so", name="tigr_gio_apps")
 def tigr_registered_apps(id: list[u8], output: int, capacity: i32) -> i32:

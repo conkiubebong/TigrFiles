@@ -1,5 +1,6 @@
 """DaoMaiUI native workspace shared by Win32 and X11."""
 
+from app_locale import change_language, current_language, tr, tr_options
 from daomaiui.core.context import Ui, DUI_DIR_VERTICAL, DUI_SENSE_CLICK, DUI_SENSE_CLICK_DRAG, DUI_SENSE_DRAG, DUI_SENSE_FOCUS, DUI_SENSE_HOVER
 from daomaiui.inputs.line_edit import DinLineOpts, din_line_edit
 from daomaiui.text.labels import dui_font_handle, dui_text_width
@@ -86,7 +87,7 @@ def tab_close(ui: Ui, key: str, title: str, x: int, y: int) -> bool:
     """Give each tab a visible close mark even at the narrowest width."""
     id: int = ui.make_id(key)
     ui.interact(id, x, y, 26, 29, DUI_SENSE_CLICK | DUI_SENSE_HOVER | DUI_SENSE_FOCUS, "button")
-    ui.inspect_label(id, "Đóng tab " + title)
+    ui.inspect_label(id, tr("Đóng tab ") + title)
     if ui.last.hovered or ui.last.focused:
         rect(ui, x, y, 26, 29, 8, ACTIVE)
     ink: int = tone(ui, MUTED)
@@ -116,11 +117,12 @@ def file_icon(ui: Ui, x: int, y: int, kind: str, side: int = 21) -> None:
 def branch_button(ui: Ui, row: DesktopRow, id: str, x: int, y: int) -> bool:
     """Paint a compact chevron with a full accessible and keyboard hit area."""
     key: int = ui.make_id(id)
-    ui.interact(key, x, y, 24, 29, DUI_SENSE_CLICK | DUI_SENSE_HOVER | DUI_SENSE_FOCUS, "button")
-    ui.inspect_label(key, ("Thu gọn " if row.expanded else "Bung ") + row.entry.name)
+    ui.interact(key, x, y, 24, 24, DUI_SENSE_CLICK | DUI_SENSE_HOVER | DUI_SENSE_FOCUS, "button")
+    ui.inspect_label(key, (tr("Thu gọn ") if row.expanded else tr("Bung ")) + row.entry.name)
     ui.inspect_bool(key, "expanded", row.expanded)
     if ui.last.hovered or ui.last.focused:
-        rect(ui, x + 1, y + 3, 21, 23, 6, ACTIVE)
+        rect(ui, x + 1, y + 1, 21, 22, 6, ACTIVE)
+    y -= 2
     if row.expanded:
         ui.paint_line((x + 7) * 256, (y + 12) * 256, (x + 12) * 256, (y + 17) * 256, 336, 1, ACCENT)
         ui.paint_line((x + 12) * 256, (y + 17) * 256, (x + 17) * 256, (y + 12) * 256, 336, 1, ACCENT)
@@ -135,7 +137,7 @@ def label(ui: Ui, x: int, y: int, w: int, text: str, font: int, color: int) -> N
     if w > 0:
         ui.paint_text(x, y, dui_text_ellipsis(text, font, w), font, tone(ui, color))
 
-def action(ui: Ui, key: str, title: str, x: int, y: int, w: int, h: int, font: int, selected: bool = False, enabled: bool = True, access_name: str = "", draggable: bool = False) -> bool:
+def action(ui: Ui, key: str, title: str, x: int, y: int, w: int, h: int, font: int, selected: bool = False, enabled: bool = True, access_name: str = "", draggable: bool = False, text_width: int = 0) -> bool:
     """Paint and register one keyboard-focusable accessible action."""
     id: int = ui.make_id(key)
     if enabled:
@@ -143,7 +145,7 @@ def action(ui: Ui, key: str, title: str, x: int, y: int, w: int, h: int, font: i
         ui.inspect_label(id, title if access_name == "" else access_name)
         if ui.last.hovered or ui.last.focused or selected:
             outlined(ui, x, y, w, h, 8, ACTIVE, 0xFFE1DBF9)
-    label(ui, x + 8, y + (h - 16) // 2, w - 13, title, font, ACCENT if selected else INK if enabled else MUTED)
+    label(ui, x + 8, y + (h - 16) // 2, (text_width if text_width > 0 else w) - 13, title, font, ACCENT if selected else INK if enabled else MUTED)
     return enabled and ui.last.clicked
 
 def resize_delta(ui: Ui, key: str, title: str, x: int, height: int) -> int:
@@ -545,14 +547,14 @@ class DesktopView:
             return
         if self.clipboard_native:
             if len(paths) > CLIP_ITEMS:
-                self.files.notice = "Clipboard hỗ trợ tối đa " + str(CLIP_ITEMS) + " mục."
+                self.files.notice = tr("Clipboard hỗ trợ tối đa ") + str(CLIP_ITEMS) + tr(" mục.")
                 return
             absolute: list[str] = []
             try:
                 for path in paths:
                     absolute.append(resolve(self.root, path))
                 if not self.clipboard.publish(absolute, cut):
-                    raise ValueError("Không thể cập nhật clipboard hệ điều hành.")
+                    raise ValueError(tr("Không thể cập nhật clipboard hệ điều hành."))
             except Exception as error:
                 self.files.notice = str(error)
                 return
@@ -560,15 +562,15 @@ class DesktopView:
         self.clipboard_paths = paths
         self.clipboard_mode = "move" if cut else "copy"
         self.clipboard_running = False
-        description: str = paths[0] if len(paths) == 1 else str(len(paths)) + " mục"
-        self.files.notice = ("Đã cắt " if cut else "Đã sao chép ") + description
+        description: str = paths[0] if len(paths) == 1 else str(len(paths)) + tr(" mục")
+        self.files.notice = (tr("Đã cắt ") if cut else tr("Đã sao chép ")) + description
 
     def copy_path_text(self, root: str, paths: list[str]) -> None:
         """Publish absolute Unicode paths as text in one clipboard operation."""
         if not self.clipboard_native or len(paths) == 0:
             return
         if len(paths) > CLIP_ITEMS:
-            self.files.notice = "Clipboard hỗ trợ tối đa " + str(CLIP_ITEMS) + " mục."
+            self.files.notice = tr("Clipboard hỗ trợ tối đa ") + str(CLIP_ITEMS) + tr(" mục.")
             return
         try:
             absolute: list[str] = []
@@ -576,12 +578,12 @@ class DesktopView:
                 absolute.append(resolve(root, item))
             separator: str = "\r\n" if host.IS_WINDOWS else "\n"
             if not self.clipboard.publish_text(separator.join(absolute)):
-                raise ValueError("Không thể sao chép đường dẫn vào clipboard.")
+                raise ValueError(tr("Không thể sao chép đường dẫn vào clipboard."))
             self.clipboard_offer = []
             self.clipboard_paths = []
             self.clipboard_mode = ""
             self.clipboard_pasting = 0
-            self.files.notice = "Đã sao chép đường dẫn." if len(absolute) == 1 else "Đã sao chép " + str(len(absolute)) + " đường dẫn."
+            self.files.notice = tr("Đã sao chép đường dẫn.") if len(absolute) == 1 else tr("Đã sao chép ") + str(len(absolute)) + tr(" đường dẫn.")
         except Exception as error:
             self.files.notice = str(error)
 
@@ -594,9 +596,9 @@ class DesktopView:
                 self.paste_to = pane.location
                 self.paste_tab = self.tabs[self.active].tab_id
                 self.clipboard_pasting = host.monotonic_millis() + 3000
-                self.files.notice = "Đang đọc clipboard hệ điều hành…"
+                self.files.notice = tr("Đang đọc clipboard hệ điều hành…")
             else:
-                self.files.notice = "Không thể đọc clipboard hệ điều hành."
+                self.files.notice = tr("Không thể đọc clipboard hệ điều hành.")
             return
         if len(self.clipboard_paths) > 0:
             self.start_paste(ui, self.clipboard_paths, pane.location, self.clipboard_mode)
@@ -620,7 +622,7 @@ class DesktopView:
             return
         self.clipboard_pasting = 0
         if self.files.running or self.files.continuing or self.tabs[self.active].tab_id != self.paste_tab or self.requested_root != "" or ui.modal_is_open(MODAL_NAME):
-            self.files.notice = "Đã hủy lượt dán clipboard."
+            self.files.notice = tr("Đã hủy lượt dán clipboard.")
             return
         paths: list[str] = []
         if status > 0:
@@ -641,7 +643,7 @@ class DesktopView:
                 if item not in paths and not same_path(path, self.root):
                     paths.append(item)
         if len(paths) == 0:
-            self.files.notice = "Clipboard không có tệp để dán." if status >= 0 else "Không thể đọc danh sách tệp từ clipboard."
+            self.files.notice = tr("Clipboard không có tệp để dán.") if status >= 0 else tr("Không thể đọc danh sách tệp từ clipboard.")
             return
         self.start_paste(ui, paths, self.paste_to, "move" if self.clipboard.cut else "copy")
 
@@ -758,9 +760,9 @@ class DesktopView:
         if error == "" and len(drag.bounds) == 4:
             box: list[int] = drag.bounds
             ui.draw.rect_stroke(box[0], box[1], box[2], box[3], ACCENT, 7, 2)
-        title: str = "Sao chép" if copy else "Di chuyển"
-        target: str = drag.destination.split("/")[-1] if drag.destination != "" else "Thư mục gốc"
-        detail: str = error if error != "" else target + (" · Ctrl để sao chép" if not copy else "")
+        title: str = tr("Sao chép") if copy else tr("Di chuyển")
+        target: str = drag.destination.split("/")[-1] if drag.destination != "" else tr("Thư mục gốc")
+        detail: str = error if error != "" else target + (tr(" · Ctrl để sao chép") if not copy else "")
         badge_w: int = min(278, max(158, ui.screen_w - 18))
         badge_x: int = max(6, min(ui.screen_w - badge_w - 6, drag.x + 16))
         badge_y: int = max(6, min(ui.screen_h - 63, drag.y + 14))
@@ -829,7 +831,7 @@ class DesktopView:
         plus: int = first_x + (end - self.tab_first) * tab_w + 5
         if action(ui, "new-tab", "+", plus, 19, 32, 32, self.font):
             self.add_tab(self.tabs[self.active].location)
-        if width >= 440 and action(ui, "quick-launcher", "Tìm", width - 79, 17, 33, 33, self.small, access_name=LAUNCHER):
+        if width >= 440 and action(ui, "quick-launcher", tr("Tìm"), width - 79, 17, 33, 33, self.small, access_name=tr(LAUNCHER)):
             self.open_launcher(ui)
         if action(ui, "tab-overflow", "⌄", width - 44, 17, 33, 33, self.font, len(self.tabs) > slots):
             ui.open_popup("tabs")
@@ -839,27 +841,27 @@ class DesktopView:
                 if ui.menu_item(self.tabs[index].name()):
                     self.activate(index)
                 ui.pop_id()
-            if ui.menu_item_enabled("Mở lại tab vừa đóng", len(self.restore_tabs) > 0):
+            if ui.menu_item_enabled(tr("Mở lại tab vừa đóng"), len(self.restore_tabs) > 0):
                 self.reopen_tab()
             ui.menu_separator()
             if ui.menu_item(self.settings.launcher_label()):
                 self.open_launcher(ui)
             system_chord: int = self.global_shortcut if self.global_shortcut != 0 else self.settings.global_chord
-            if ui.menu_item(("Tắt " if self.global_shortcut != 0 else "Bật ") + global_chord_label(system_chord) + " toàn hệ thống"):
+            if ui.menu_item((tr("Tắt ") if self.global_shortcut != 0 else tr("Bật ")) + global_chord_label(system_chord) + tr(" toàn hệ thống")):
                 self.shortcut_request = 0 if self.global_shortcut != 0 else system_chord
-            if ui.menu_item("Lịch sử thao tác"):
+            if ui.menu_item(tr("Lịch sử thao tác")):
                 self.open_history(ui)
-            if ui.menu_item_enabled("Duyệt Thùng rác", not self.shell.running and not self.files.running and not self.files.continuing):
+            if ui.menu_item_enabled(tr("Duyệt Thùng rác"), not self.shell.running and not self.files.running and not self.files.continuing):
                 self.desktop_action(ui, "", "trash-list")
-            if ui.menu_item_enabled("Mở Thùng rác", not self.shell.running and not self.files.running):
+            if ui.menu_item_enabled(tr("Mở Thùng rác"), not self.shell.running and not self.files.running):
                 self.desktop_action(ui, "", "open-trash")
-            if ui.menu_item("Dùng nền sáng" if self.night else "Dùng nền tối"):
+            if ui.menu_item(tr("Dùng nền sáng") if self.night else tr("Dùng nền tối")):
                 self.night = not self.night
-            if self.text_editor.relative != "" and ui.menu_item("Tiếp tục sửa văn bản"):
+            if self.text_editor.relative != "" and ui.menu_item(tr("Tiếp tục sửa văn bản")):
                 ui.open_modal(EDIT_TEXT)
-            if ui.menu_item(EXT4):
+            if ui.menu_item(tr(EXT4)):
                 self.ext4.open(ui)
-            if ui.menu_item(SETTINGS):
+            if ui.menu_item(tr(SETTINGS)):
                 ui.open_modal(SETTINGS)
             ui.end_popup()
     def draw_toolbar(self, ui: Ui, pane: DesktopPane, width: int) -> None:
@@ -892,14 +894,14 @@ class DesktopView:
                     ui.request_focus(id)
                     self.address_focus = False
                 self.address = din_line_edit(ui, "##navigate-path", self.address, opts)
-                ui.inspect_label(ui.last.id, "Nhập đường dẫn")
+                ui.inspect_label(ui.last.id, tr("Nhập đường dẫn"))
                 ui.end_at()
                 if opts.submitted:
                     self.open_address(pane)
         else:
             outlined(ui, 161, 69, path_end - 161, 34, 9, FIELD, LINE)
-            root_w: int = min(dui_text_width("Gốc", self.font) + 19, path_end - 172)
-            if action(ui, "path-root", "Gốc", 167, 70, root_w, 32, self.font, pane.location == "" and pane.mode != 3):
+            root_w: int = min(dui_text_width(tr("Gốc"), self.font) + 19, path_end - 172)
+            if action(ui, "path-root", tr("Gốc"), 167, 70, root_w, 32, self.font, pane.location == "" and pane.mode != 3):
                 if pane.mode == 3:
                     pane.mode = 0
                 pane.enter("")
@@ -923,14 +925,14 @@ class DesktopView:
         if width >= 810:
             opts: DinLineOpts = DinLineOpts()
             opts.width_pt = 139
-            opts.placeholder = "Lọc theo tên"
+            opts.placeholder = tr("Lọc theo tên")
             opts.clear_button = True
             ui.push_id_int(self.active)
             ui.push_layout_at(DUI_DIR_VERTICAL, width - 346, 71, width - 201)
             ui.font = self.small
             pane.filter = din_line_edit(ui, "##file-filter", pane.filter, opts)
             self.filter_id = ui.last.id
-            ui.inspect_label(ui.last.id, "Lọc theo tên")
+            ui.inspect_label(ui.last.id, tr("Lọc theo tên"))
             if opts.changed:
                 pane.clear_selection()
                 pane.scroll = 0
@@ -939,12 +941,12 @@ class DesktopView:
             ui.pop_layout_measure()
             ui.pop_id()
         paired: bool = pane.tab_id in self.splits and self.splits[pane.tab_id].enabled
-        if width >= 620 and action(ui, "dual-pane", "Hai khung", width - 197, 70, 88, 32, self.small, paired):
+        if width >= 620 and action(ui, "dual-pane", tr("Hai khung"), width - 197, 70, 88, 32, self.small, paired):
             if pane.tab_id not in self.splits:
                 self.splits[pane.tab_id] = TabSplit(self.root, pane.location)
             self.splits[pane.tab_id].enabled = not paired
             self.preview_second = False
-        if width >= 620 and action(ui, "preview-pane", "Xem trước", width - 105, 70, 92, 32, self.small, self.show_preview):
+        if width >= 620 and action(ui, "preview-pane", tr("Xem trước"), width - 105, 70, 92, 32, self.small, self.show_preview):
             self.show_preview = not self.show_preview
 
     def open_address(self, pane: DesktopPane) -> None:
@@ -954,20 +956,20 @@ class DesktopView:
             if is_abs(self.address, host.IS_WINDOWS):
                 absolute: str = host.real_path(self.address)
                 if not nested_path(self.root, absolute):
-                    raise ValueError("Đường dẫn nằm ngoài thư mục gốc.")
+                    raise ValueError(tr("Đường dẫn nằm ngoài thư mục gốc."))
                 if same_path(absolute, self.root):
                     relative = ""
                 else:
                     prefix: str = self.root if self.root.endswith(host.SEP) else self.root + host.SEP
                     relative = absolute[len(prefix):].replace(host.SEP, "/")
             if not host.is_dir(resolve(self.root, relative)):
-                raise ValueError("Vị trí phải là một thư mục.")
+                raise ValueError(tr("Vị trí phải là một thư mục."))
             if pane.mode == 3:
                 pane.mode = 0
             pane.enter(relative)
             self.address_edit = False
         except Exception:
-            pane.error = "Không mở được đường dẫn. Hãy chọn thư mục trong phạm vi gốc."
+            pane.error = tr("Không mở được đường dẫn. Hãy chọn thư mục trong phạm vi gốc.")
     def remember_search_place(self, path: str) -> bool:
         """Add one absolute root, excluding duplicate or oversized paths."""
         if len(self.search_locations) >= SEARCH_PLACES or len(utf8(path)) > 4096 or same_path(self.root, path):
@@ -999,54 +1001,60 @@ class DesktopView:
             return
         if self.shortcut_capture and self.settings_page == 2:
             self.capture_global_chord(ui)
-        ui.label("Cài đặt không gian làm việc")
+        ui.label(tr("Cài đặt không gian làm việc"))
         ui.begin_row()
-        self.settings_page = ui.radio("Giao diện", self.settings_page, 0)
-        self.settings_page = ui.radio("Duyệt tệp", self.settings_page, 1)
-        self.settings_page = ui.radio("Phím tắt", self.settings_page, 2)
+        self.settings_page = ui.radio(tr("Giao diện"), self.settings_page, 0)
+        self.settings_page = ui.radio(tr("Duyệt tệp"), self.settings_page, 1)
+        self.settings_page = ui.radio(tr("Phím tắt"), self.settings_page, 2)
         ui.end_row()
         ui.separator()
         if self.settings_page == 0:
+            ui.set_next_width(185)
+            language: int = 1 if current_language() == "vi" else 0
+            choice: int = ui.combo(tr("Ngôn ngữ"), language, ["English", "Tiếng Việt"])
+            if choice != language:
+                persisted: bool = change_language("vi" if choice == 1 else "en")
+                self.files.notice = tr("Đã lưu ngôn ngữ giao diện.") if persisted else tr("Đã đổi ngôn ngữ cho phiên này.")
             ui.begin_row()
-            theme: int = ui.radio("Nền sáng", 1 if self.night else 0, 0)
-            theme = ui.radio("Nền tối", theme, 1)
+            theme: int = ui.radio(tr("Nền sáng"), 1 if self.night else 0, 0)
+            theme = ui.radio(tr("Nền tối"), theme, 1)
             self.night = theme == 1
             ui.end_row()
-            self.sidebar_open = ui.checkbox("Thanh bên đầy đủ", self.sidebar_open)
-            self.show_preview = ui.checkbox("Hiện khung xem trước", self.show_preview)
-            if ui.button("Đặt lại độ rộng các khung"):
+            self.sidebar_open = ui.checkbox(tr("Thanh bên đầy đủ"), self.sidebar_open)
+            self.show_preview = ui.checkbox(tr("Hiện khung xem trước"), self.show_preview)
+            if ui.button(tr("Đặt lại độ rộng các khung")):
                 self.side_width = 184
                 self.preview_width = 305
                 for tab_id in self.splits:
                     self.splits[tab_id].shift = 0
         elif self.settings_page == 1:
-            ui.label("Mặc định cho thư mục")
+            ui.label(tr("Mặc định cho thư mục"))
             ui.set_next_width(190)
-            self.settings.density = ui.combo("Mật độ hàng", self.settings.density, DENSITY_LABELS)
+            self.settings.density = ui.combo(tr("Mật độ hàng"), self.settings.density, tr_options(DENSITY_LABELS))
             ui.set_next_width(190)
-            self.settings.grid_size = ui.combo("Cỡ biểu tượng", self.settings.grid_size, GRID_SIZE_LABELS)
+            self.settings.grid_size = ui.combo(tr("Cỡ biểu tượng"), self.settings.grid_size, tr_options(GRID_SIZE_LABELS))
             ui.separator()
-            ui.label("Khi mở tab mới")
+            ui.label(tr("Khi mở tab mới"))
             ui.set_next_width(190)
-            self.settings.tab_view = ui.combo("Chế độ xem", self.settings.tab_view, VIEW_LABELS)
-            self.settings.split_tab = ui.checkbox("Mở hai khung", self.settings.split_tab)
+            self.settings.tab_view = ui.combo(tr("Chế độ xem"), self.settings.tab_view, tr_options(VIEW_LABELS))
+            self.settings.split_tab = ui.checkbox(tr("Mở hai khung"), self.settings.split_tab)
         else:
-            ui.label("Tìm nhanh trong cửa sổ")
+            ui.label(tr("Tìm nhanh trong cửa sổ"))
             ui.begin_row()
             for i in range(len(LAUNCHER_KEYS)):
-                self.settings.launcher_key = ui.radio(LAUNCHER_KEYS[i], self.settings.launcher_key, i)
+                self.settings.launcher_key = ui.radio(tr(LAUNCHER_KEYS[i]), self.settings.launcher_key, i)
             ui.end_row()
             ui.separator()
             enabled: bool = self.global_shortcut != 0
-            if ui.checkbox("Bật phím tắt toàn hệ thống", enabled) != enabled:
+            if ui.checkbox(tr("Bật phím tắt toàn hệ thống"), enabled) != enabled:
                 self.shortcut_request = 0 if enabled else self.settings.global_chord
             chord: str = global_chord_label(self.settings.global_chord)
-            ui.label("Tổ hợp đã chọn  " + chord)
+            ui.label(tr("Tổ hợp đã chọn  ") + chord)
             if enabled and self.global_shortcut != self.settings.global_chord:
-                ui.label("Tổ hợp đang hoạt động  " + global_chord_label(self.global_shortcut))
+                ui.label(tr("Tổ hợp đang hoạt động  ") + global_chord_label(self.global_shortcut))
             if self.shortcut_edit:
                 self.draw_shortcut_editor(ui)
-            elif ui.button("Đổi tổ hợp toàn hệ thống"):
+            elif ui.button(tr("Đổi tổ hợp toàn hệ thống")):
                 self.shortcut_edit = True
                 self.shortcut_key = global_key_name(self.settings.global_chord % 256)
                 self.shortcut_mod = self.settings.global_chord // 256 - 2
@@ -1057,7 +1065,7 @@ class DesktopView:
             self.shortcut_edit = False
             self.shortcut_capture = False
         ui.separator()
-        if ui.button("Đóng cài đặt"):
+        if ui.button(tr("Đóng cài đặt")):
             ui.close_modal()
         ui.end_modal()
 
@@ -1065,21 +1073,21 @@ class DesktopView:
         """Edit the chord by name or capture it from native key events."""
         ui.begin_row()
         ui.set_next_width(135)
-        self.shortcut_mod = ui.combo("Phím bổ trợ", self.shortcut_mod, GLOBAL_MODIFIERS)
+        self.shortcut_mod = ui.combo(tr("Phím bổ trợ"), self.shortcut_mod, GLOBAL_MODIFIERS)
         ui.set_next_width(84)
-        self.shortcut_key = ui.text_edit("Phím chính", self.shortcut_key)[:8]
+        self.shortcut_key = ui.text_edit(tr("Phím chính"), self.shortcut_key)[:8]
         ui.end_row()
-        if ui.button("Hủy nhận phím" if self.shortcut_capture else "Nhận phím bấm"):
+        if ui.button(tr("Hủy nhận phím") if self.shortcut_capture else tr("Nhận phím bấm")):
             self.shortcut_capture = not self.shortcut_capture
         if self.shortcut_capture:
-            ui.label_wrap("Nhấn tổ hợp mới. Dùng Esc để dừng nhận phím.", 0)
+            ui.label_wrap(tr("Nhấn tổ hợp mới. Dùng Esc để dừng nhận phím."), 0)
         else:
-            ui.label_wrap("Nhập một chữ, số, Space hoặc F1–F12.", 0)
+            ui.label_wrap(tr("Nhập một chữ, số, Space hoặc F1–F12."), 0)
         ui.begin_row()
-        if ui.button("Lưu tổ hợp"):
+        if ui.button(tr("Lưu tổ hợp")):
             chord: int = global_chord_from_text(self.shortcut_mod + 2, self.shortcut_key)
             if chord == 0:
-                self.shortcut_notice = "Phím chính không hợp lệ."
+                self.shortcut_notice = tr("Phím chính không hợp lệ.")
             else:
                 self.shortcut_edit = False
                 self.shortcut_capture = False
@@ -1087,8 +1095,8 @@ class DesktopView:
                     self.shortcut_request = chord
                 else:
                     self.settings.global_chord = chord
-                    self.shortcut_notice = "Đã lưu " + global_chord_label(chord) + "."
-        if ui.button("Hủy sửa"):
+                    self.shortcut_notice = tr("Đã lưu ") + global_chord_label(chord) + "."
+        if ui.button(tr("Hủy sửa")):
             self.shortcut_edit = False
             self.shortcut_capture = False
         ui.end_row()
@@ -1121,19 +1129,19 @@ class DesktopView:
         """Resolve a user-selected existing folder as a potential workspace."""
         try:
             if not is_abs(path, host.IS_WINDOWS) or chr(0) in path:
-                raise ValueError("Đường dẫn không tuyệt đối")
+                raise ValueError(tr("Đường dẫn không tuyệt đối"))
             canonical: str = host.real_path(path)
             if host.is_dir(canonical):
                 return canonical
         except Exception:
             pass
-        self.location_error = "Hãy chọn thư mục có thể truy cập bằng đường dẫn tuyệt đối."
+        self.location_error = tr("Hãy chọn thư mục có thể truy cập bằng đường dẫn tuyệt đối.")
         return ""
 
     def request_workspace(self, root: str, path: str = "", folder: bool = False) -> bool:
         """Request a workspace switch once the current file queue is idle."""
         if self.files.running or self.files.continuing or self.shell.running:
-            self.files.notice = "Hãy đợi thao tác hiện tại hoàn tất."
+            self.files.notice = tr("Hãy đợi thao tác hiện tại hoàn tất.")
             return False
         self.requested_root = root
         self.requested_item = path
@@ -1144,22 +1152,22 @@ class DesktopView:
         """Manage optional search roots and open folders as separate workspaces."""
         if not ui.begin_modal(LOCATIONS, 600):
             return
-        ui.label("Thư mục gốc hiện tại")
+        ui.label(tr("Thư mục gốc hiện tại"))
         ui.label_fit(self.root, 0)
         ui.separator()
-        ui.label("Mở một vị trí hoặc thêm vào phạm vi tìm kiếm")
+        ui.label(tr("Mở một vị trí hoặc thêm vào phạm vi tìm kiếm"))
         opts: DinLineOpts = DinLineOpts()
-        opts.placeholder = "Đường dẫn tuyệt đối đến thư mục"
+        opts.placeholder = tr("Đường dẫn tuyệt đối đến thư mục")
         opts.clear_button = True
         opts.width_pt = max(100, min(572, ui.screen_w * 1000 // max(1, ui.scale_permille) - 48))
         self.location_input = din_line_edit(ui, "##location-path", self.location_input, opts)
-        ui.inspect_label(ui.last.id, "Đường dẫn vị trí")
+        ui.inspect_label(ui.last.id, tr("Đường dẫn vị trí"))
         ui.begin_row()
         requested: str = ""
         ui.begin_disabled(self.location_input == "")
-        if ui.button("Mở vị trí") or opts.submitted:
+        if ui.button(tr("Mở vị trí")) or opts.submitted:
             requested = self.location_input
-        if ui.button("Thêm vào tìm kiếm"):
+        if ui.button(tr("Thêm vào tìm kiếm")):
             path: str = self.location_path(self.location_input)
             if path != "":
                 if self.remember_search_place(path):
@@ -1167,16 +1175,16 @@ class DesktopView:
                     self.search_all = True
                     self.update_search_scope()
                 else:
-                    self.location_error = "Vị trí đã có hoặc đã đạt giới hạn bốn vị trí."
+                    self.location_error = tr("Vị trí đã có hoặc đã đạt giới hạn bốn vị trí.")
         ui.end_disabled()
         ui.end_row()
         if self.location_error != "":
             ui.label_fit(self.location_error, 0)
         ui.separator()
-        ui.label("Vị trí tìm kiếm bổ sung")
+        ui.label(tr("Vị trí tìm kiếm bổ sung"))
         if len(self.search_locations) == 0:
-            ui.label("Chưa thêm vị trí.")
-        elif ui.button("Chỉ tìm trong thư mục gốc" if self.search_all else "Tìm cả các vị trí đã thêm"):
+            ui.label(tr("Chưa thêm vị trí."))
+        elif ui.button(tr("Chỉ tìm trong thư mục gốc") if self.search_all else tr("Tìm cả các vị trí đã thêm")):
             self.search_all = not self.search_all
             self.update_search_scope()
         remove: int = -1
@@ -1184,9 +1192,9 @@ class DesktopView:
             place: str = self.search_locations[index]
             ui.push_id_int(index)
             ui.begin_row()
-            if ui.button("Chọn"):
+            if ui.button(tr("Chọn")):
                 self.location_input = place
-            if ui.button("Bỏ"):
+            if ui.button(tr("Bỏ")):
                 remove = index
             ui.label_fit(place, 0)
             ui.end_row()
@@ -1197,29 +1205,29 @@ class DesktopView:
                 self.search_all = False
             self.update_search_scope()
         ui.separator()
-        ui.label("Lối tắt hệ thống")
-        if ui.button("Cập nhật ổ đĩa"):
+        ui.label(tr("Lối tắt hệ thống"))
+        if ui.button(tr("Cập nhật ổ đĩa")):
             self.refresh_locations()
         first: int = self.location_page * 3
         for i in range(first, min(first + 3, len(self.location_presets))):
             ui.push_id_int(SEARCH_PLACES + i)
             ui.begin_row()
-            if ui.button("Dùng"):
+            if ui.button(tr("Dùng")):
                 self.location_input = self.location_presets[i]
-            ui.inspect_label(ui.last.id, "Dùng " + self.location_presets[i])
+            ui.inspect_label(ui.last.id, tr("Dùng ") + self.location_presets[i])
             ui.label_fit(self.location_presets[i], 0)
             ui.end_row()
             ui.pop_id()
         ui.begin_row()
         ui.begin_disabled(self.location_page == 0)
-        if ui.button("Trước"):
+        if ui.button(tr("Trước")):
             self.location_page -= 1
         ui.end_disabled()
         ui.begin_disabled(first + 3 >= len(self.location_presets))
-        if ui.button("Sau"):
+        if ui.button(tr("Sau")):
             self.location_page += 1
         ui.end_disabled()
-        closed: bool = ui.button("Đóng vị trí")
+        closed: bool = ui.button(tr("Đóng vị trí"))
         ui.end_row()
         if requested != "":
             target: str = self.location_path(requested)
@@ -1231,7 +1239,7 @@ class DesktopView:
                 elif self.request_workspace(target):
                     closed = True
                 else:
-                    self.location_error = "Hãy đợi thao tác hiện tại hoàn tất."
+                    self.location_error = tr("Hãy đợi thao tác hiện tại hoàn tất.")
         if closed:
             ui.close_modal()
         ui.end_modal()
@@ -1246,21 +1254,21 @@ class DesktopView:
             if action(ui, "compact-home", "⌂", 7, 172, 31, 34, self.font, pane.mode == 3):
                 pane.mode = 3
             return
-        label(ui, 19, 135, width - 52, "KHÔNG GIAN", self.small, MUTED)
+        label(ui, 19, 135, width - 52, tr("KHÔNG GIAN"), self.small, MUTED)
         if action(ui, "collapse-places", "«", width - 36, 125, 27, 31, self.font):
             self.sidebar_open = False
-        if action(ui, "home-location", "Trang chủ", 12, 156, width - 24, 33, self.font, pane.mode == 3):
+        if action(ui, "home-location", tr("Trang chủ"), 12, 156, width - 24, 33, self.font, pane.mode == 3):
             pane.mode = 3
         self.files_drag.target("", 3, 12, 194, width - 24, 33)
-        if action(ui, "root-location", "Thư mục gốc", 12, 194, width - 24, 33, self.font, pane.location == "" and pane.mode != 3):
+        if action(ui, "root-location", tr("Thư mục gốc"), 12, 194, width - 24, 33, self.font, pane.location == "" and pane.mode != 3):
             if pane.mode == 3:
                 pane.mode = 0
             pane.enter("")
-        if action(ui, "show-locations", LOCATIONS, 12, 230, width - 24, 30, self.small):
+        if action(ui, "show-locations", tr(LOCATIONS), 12, 230, width - 24, 30, self.small):
             self.open_locations(ui)
         rect(ui, 16, 265, width - 32, 1, 0, LINE)
-        label(ui, 20, 279, width - 35, "ĐÃ GHIM", self.small, MUTED)
-        if action(ui, "pin", "Ghim / bỏ ghim", 12, 299, width - 24, 31, self.small, pane.location in self.pins, pane.location != ""):
+        label(ui, 20, 279, width - 35, tr("ĐÃ GHIM"), self.small, MUTED)
+        if action(ui, "pin", tr("Ghim / bỏ ghim"), 12, 299, width - 24, 31, self.small, pane.location in self.pins, pane.location != ""):
             if pane.location in self.pins:
                 keep: list[str] = []
                 for pin in self.pins:
@@ -1280,7 +1288,7 @@ class DesktopView:
                 pane.enter(pin)
             i += 1
             y += 31
-        label(ui, 20, y + 16, width - 32, "THƯ MỤC", self.small, MUTED)
+        label(ui, 20, y + 16, width - 32, tr("THƯ MỤC"), self.small, MUTED)
         y += 41
         for j in range(len(self.shortcuts)):
             if y + 30 > height:
@@ -1320,7 +1328,7 @@ class DesktopView:
         if self.files.verb in ["undo", "undo-output"] and self.files.result_state == "done":
             saved = self.history.undone(self.files.undo_id)
         else:
-            summary: str = str(len(self.files.archive_items)) + " mục đã chọn" if len(self.files.archive_items) > 1 else old
+            summary: str = str(len(self.files.archive_items)) + tr(" mục đã chọn") if len(self.files.archive_items) > 1 else old
             target: str = new
             if self.files.verb == "move" and target == "" and self.files.result_guard != "" and is_abs(self.files.result_path, host.IS_WINDOWS):
                 target = self.files.result_path
@@ -1329,7 +1337,7 @@ class DesktopView:
                 target = self.files.result_path[len(prefix):].replace(host.SEP, "/")
             saved = self.history.record(self.files.verb, summary, target, self.files.result_path, self.files.result_state, self.files.result_guard)
         if not saved:
-            self.files.notice += " · Không thể lưu lịch sử"
+            self.files.notice += tr(" · Không thể lưu lịch sử")
         updated_clipboard: list[str] = []
         removed: bool = self.files.result_state == "done" and (self.files.verb in ["trash", "undo-output"] or (self.files.verb == "move" and new == ""))
         for path in self.clipboard_paths:
@@ -1387,7 +1395,7 @@ class DesktopView:
         """Open the workspace's recent file changes."""
         self.history.refresh()
         self.history_page = 0
-        ui.open_modal("Lịch sử thao tác")
+        ui.open_modal(tr("Lịch sử thao tác"))
 
     def start_undo(self, ui: Ui, entry: HistoryEntry) -> None:
         """Start a guarded reversal without placing anything on the clipboard."""
@@ -1401,23 +1409,23 @@ class DesktopView:
             if entry.reversible():
                 self.start_undo(ui, entry)
                 return
-        self.files.notice = "Chưa có thao tác có thể hoàn tác."
+        self.files.notice = tr("Chưa có thao tác có thể hoàn tác.")
 
     def draw_history(self, ui: Ui) -> None:
         """Show recent outcomes and offer undo for individually verified items."""
-        if not ui.begin_modal("Lịch sử thao tác", 634):
+        if not ui.begin_modal(tr("Lịch sử thao tác"), 634):
             return
-        ui.label("Lịch sử thao tác")
+        ui.label(tr("Lịch sử thao tác"))
         ui.separator()
         count: int = len(self.history.entries)
         requested: int = -1
         if count == 0:
-            ui.label("Chưa có thao tác tệp nào.")
+            ui.label(tr("Chưa có thao tác tệp nào."))
         first: int = self.history_page * 5
         for index in range(first, min(first + 5, count)):
             ui.push_id_int(index)
             entry: HistoryEntry = self.history.entries[index]
-            state: str = "Đã hoàn tác" if entry.state == "undone" else "Chưa hoàn tất" if entry.state == "partial" else "Đã thực hiện"
+            state: str = tr("Đã hoàn tác") if entry.state == "undone" else tr("Chưa hoàn tất") if entry.state == "partial" else tr("Đã thực hiện")
             ui.label(verb_label(entry.verb) + " · " + state)
             destination: str = entry.target if entry.target != "" else entry.destination
             if entry.source != "":
@@ -1425,9 +1433,9 @@ class DesktopView:
             else:
                 ui.label_fit(destination, 0)
             if entry.reversible() and not self.files.running and not self.files.continuing:
-                if ui.button("Hoàn tác mục này"):
+                if ui.button(tr("Hoàn tác mục này")):
                     requested = index
-            if entry.verb == "trash" and ui.button("Khôi phục trong Thùng rác…"):
+            if entry.verb == "trash" and ui.button(tr("Khôi phục trong Thùng rác…")):
                 self.desktop_action(ui, "", "open-trash")
             ui.separator()
             ui.pop_id()
@@ -1435,14 +1443,14 @@ class DesktopView:
             ui.label_wrap(self.shell.notice, 0)
         ui.begin_row()
         ui.begin_disabled(self.history_page == 0)
-        if ui.button("Trang trước"):
+        if ui.button(tr("Trang trước")):
             self.history_page -= 1
         ui.end_disabled()
         ui.begin_disabled((self.history_page + 1) * 5 >= count)
-        if ui.button("Trang sau"):
+        if ui.button(tr("Trang sau")):
             self.history_page += 1
         ui.end_disabled()
-        if ui.button("Đóng lịch sử") or requested >= 0:
+        if ui.button(tr("Đóng lịch sử")) or requested >= 0:
             ui.close_modal()
         ui.end_row()
         ui.end_modal()
@@ -1481,41 +1489,41 @@ class DesktopView:
             clipboard_action: int = 0
             shell_action: str = ""
             host_ready: bool = item != "" and not self.shell.running and not self.files.running
-            if ui.menu_item_enabled("Mở", host_ready):
+            if ui.menu_item_enabled(tr("Mở"), host_ready):
                 shell_action = "open"
-            if ui.menu_item_enabled("Mở bằng…", host_ready):
+            if ui.menu_item_enabled(tr("Mở bằng…"), host_ready):
                 shell_action = "choose" if host.IS_WINDOWS else "apps"
-            if ui.menu_item_enabled("Thuộc tính…", host_ready):
+            if ui.menu_item_enabled(tr("Thuộc tính…"), host_ready):
                 shell_action = "properties"
             ui.menu_separator()
-            if ui.menu_item_enabled("Tạo thư mục…", pane.mode != 3 and not self.files.running):
+            if ui.menu_item_enabled(tr("Tạo thư mục…"), pane.mode != 3 and not self.files.running):
                 verb = "mkdir"
-            if ui.menu_item_enabled("Sao chép    Ctrl+C", any_item):
+            if ui.menu_item_enabled(tr("Sao chép    Ctrl+C"), any_item):
                 clipboard_action = 1
-            if ui.menu_item_enabled("Cắt    Ctrl+X", any_item):
+            if ui.menu_item_enabled(tr("Cắt    Ctrl+X"), any_item):
                 clipboard_action = 2
-            if ui.menu_item_enabled("Dán    Ctrl+V", (self.clipboard_native or len(self.clipboard_paths) > 0) and not self.files.running):
+            if ui.menu_item_enabled(tr("Dán    Ctrl+V"), (self.clipboard_native or len(self.clipboard_paths) > 0) and not self.files.running):
                 clipboard_action = 3
-            if ui.menu_item_enabled("Sao chép đường dẫn    Ctrl+Shift+C", any_item and self.clipboard_native):
+            if ui.menu_item_enabled(tr("Sao chép đường dẫn    Ctrl+Shift+C"), any_item and self.clipboard_native):
                 clipboard_action = 4
             ui.menu_separator()
-            if ui.menu_item_enabled("Sao chép đến…", any_item and not self.files.running):
+            if ui.menu_item_enabled(tr("Sao chép đến…"), any_item and not self.files.running):
                 verb = "copy"
-            if ui.menu_item_enabled("Di chuyển đến…", any_item and not self.files.running):
+            if ui.menu_item_enabled(tr("Di chuyển đến…"), any_item and not self.files.running):
                 verb = "move"
-            if ui.menu_item_enabled("Đổi tên…", item != "" and not self.files.running):
+            if ui.menu_item_enabled(tr("Đổi tên…"), item != "" and not self.files.running):
                 verb = "rename"
-            if ui.menu_item_enabled("Nén ZIP…", any_item and not self.files.running):
+            if ui.menu_item_enabled(tr("Nén ZIP…"), any_item and not self.files.running):
                 verb = "compress"
             archives: bool = any_item
             for path in pane.checked:
                 if not path.lower().endswith(".zip"):
                     archives = False
                     break
-            if ui.menu_item_enabled("Giải nén ZIP…", archives and not self.files.running):
+            if ui.menu_item_enabled(tr("Giải nén ZIP…"), archives and not self.files.running):
                 verb = "extract"
             ui.menu_separator()
-            if ui.menu_item_enabled("Chuyển vào Thùng rác…", any_item and not self.files.running and not self.shell.running):
+            if ui.menu_item_enabled(tr("Chuyển vào Thùng rác…"), any_item and not self.files.running and not self.shell.running):
                 verb = "trash"
             ui.end_popup()
             if shell_action != "":
@@ -1543,10 +1551,10 @@ class DesktopView:
         if secondary:
             if action(ui, "secondary-up", "↑", x + 13, 128, 34, 34, self.font, False, pane.location != ""):
                 pane.enter(parent_path(pane.location))
-        heading: str = "Trang chủ" if pane.mode == 3 else pane.name()
+        heading: str = tr("Trang chủ") if pane.mode == 3 else pane.name()
         label(ui, x + (54 if secondary else 20), 131, width - (355 if width >= 560 else 215), heading, self.title_font, INK)
         self.draw_modes(ui, pane, x + width - 102, width)
-        if action(ui, "file-actions-button", "Thao tác ›", x + width - 96, 129, 82, 34, self.small, False, (pane.mode != 3 or len(pane.checked) > 0) and not self.files.running):
+        if action(ui, "file-actions-button", tr("Thao tác ›"), x + width - 96, 129, 82, 34, self.small, False, (pane.mode != 3 or len(pane.checked) > 0) and not self.files.running):
             ui.open_popup("file-actions")
         path_label: str = self.root if pane.location == "" else pane.location
         order: FolderOrder = FolderOrder()
@@ -1570,11 +1578,11 @@ class DesktopView:
         else:
             count = self.draw_details(ui, pane, x, width, height, secondary, density)
         rect(ui, x, height - 34, width, 1, 0, LINE)
-        status: str = pane.error if pane.error != "" else str(count) + " mục"
+        status: str = pane.error if pane.error != "" else str(count) + tr(" mục")
         if len(pane.checked) > 1:
-            status += "    ·    Đã chọn " + str(len(pane.checked))
+            status += tr("    ·    Đã chọn ") + str(len(pane.checked))
         if self.files.running:
-            status += "    ·    Đang thực hiện…"
+            status += tr("    ·    Đang thực hiện…")
         elif self.files.notice != "":
             status += "    ·    " + self.files.notice
         elif self.shell.notice != "":
@@ -1588,40 +1596,40 @@ class DesktopView:
         """Choose saved ordering for the current folder."""
         if width < 220:
             return
-        name: str = "Hôm nay" if order.group == 1 and pane.mode == 0 else "Sắp xếp"
+        name: str = tr("Hôm nay") if order.group == 1 and pane.mode == 0 else tr("Sắp xếp")
         if action(ui, "file-order", name + " ▾", x + width - 130, 164, 115, 28, self.small):
             ui.open_popup("file-order-menu")
         changed: bool = False
         if ui.begin_popup("file-order-menu"):
             for field in range(len(SORT_LABELS)):
-                if ui.menu_item(SORT_LABELS[field] + (" ✓" if field == order.sort_field else "")):
+                if ui.menu_item(tr(SORT_LABELS[field]) + (" ✓" if field == order.sort_field else "")):
                     order.sort_field = field
                     order.reverse = field in [1, 2]
                     changed = True
-            if ui.menu_item("Tăng dần" if order.reverse else "Giảm dần"):
+            if ui.menu_item(tr("Tăng dần") if order.reverse else tr("Giảm dần")):
                 order.reverse = not order.reverse
                 changed = True
             ui.menu_separator()
             for group in range(len(GROUP_LABELS)):
-                if ui.menu_item(GROUP_LABELS[group] + (" ✓" if group == order.group else "")):
+                if ui.menu_item(tr(GROUP_LABELS[group]) + (" ✓" if group == order.group else "")):
                     order.group = group
                     pane.mode = 0
                     changed = True
             ui.menu_separator()
             if pane.mode == 1:
-                if ui.menu_item("Theo cài đặt chung" + (" ✓" if order.grid_size < 0 else "")):
+                if ui.menu_item(tr("Theo cài đặt chung") + (" ✓" if order.grid_size < 0 else "")):
                     order.grid_size = -1
                     changed = True
                 for size in range(len(GRID_SIZE_LABELS)):
-                    if ui.menu_item(GRID_SIZE_LABELS[size] + (" ✓" if size == order.grid_size else "")):
+                    if ui.menu_item(tr(GRID_SIZE_LABELS[size]) + (" ✓" if size == order.grid_size else "")):
                         order.grid_size = size
                         changed = True
             else:
-                if ui.menu_item("Theo cài đặt chung" + (" ✓" if order.density < 0 else "")):
+                if ui.menu_item(tr("Theo cài đặt chung") + (" ✓" if order.density < 0 else "")):
                     order.density = -1
                     changed = True
                 for density in range(len(DENSITY_LABELS)):
-                    if ui.menu_item(DENSITY_LABELS[density] + (" ✓" if density == order.density else "")):
+                    if ui.menu_item(tr(DENSITY_LABELS[density]) + (" ✓" if density == order.density else "")):
                         order.density = density
                         changed = True
             ui.end_popup()
@@ -1643,13 +1651,13 @@ class DesktopView:
     def draw_details(self, ui: Ui, pane: DesktopPane, x: int, width: int, height: int, secondary: bool, density: int) -> int:
         """Draw the existing expandable details list."""
         outlined(ui, x + 12, 195, width - 24, 34, 9, BG, SOFT_LINE)
-        label(ui, x + 46, 204, width - 100, "Tên", self.small, MUTED)
+        label(ui, x + 46, 204, width - 100, tr("Tên"), self.small, MUTED)
         if width > 275:
-            label(ui, x + width - 95, 204, 77, "Dung lượng", self.small, MUTED)
+            label(ui, x + width - 95, 204, 77, tr("Dung lượng"), self.small, MUTED)
         show_date: bool = width >= 630
         if show_date:
-            label(ui, x + width - 204, 204, 96, "Ngày sửa", self.small, MUTED)
-        row_h: int = [37, 31, 45][density]
+            label(ui, x + width - 204, 204, 96, tr("Ngày sửa"), self.small, MUTED)
+        row_h: int = [32, 28, 40][density]
         offset: int = (row_h - 37) // 2
         day: int = self.today() if pane.group == 1 else -1
         visible: list[int] = pane.details(day)
@@ -1667,7 +1675,7 @@ class DesktopView:
             number: int = visible[i]
             if number < 0:
                 captions: list[str] = DATE_GROUPS if pane.group == 1 else TYPE_GROUPS
-                title: str = captions[-number - 1]
+                title: str = tr(captions[-number - 1])
                 rect(ui, x + 12, y + 3, width - 24, row_h - 7, 7, BG)
                 label(ui, x + 24, y + 10 + offset, width - 48, title, self.small, MUTED)
                 y += row_h
@@ -1684,15 +1692,16 @@ class DesktopView:
                 rect(ui, x + 21 + level * 17, y, 1, row_h, 0, LINE)
             if row.depth > 0:
                 rect(ui, left - 8, y + 18 + offset, 9, 1, 0, LINE)
-            if row.expandable() and branch_button(ui, row, "branch-" + str(number), left, y + 3 + offset):
+            if row.expandable() and branch_button(ui, row, "branch-" + str(number), left, y + (row_h - 24) // 2):
                 pane.toggle(number)
                 break
-            file_icon(ui, left + 25, y + 7 + offset, row.entry.kind)
+            side: int = 18 if density == 1 else 20
+            file_icon(ui, left + 26, y + (row_h - side) // 2, row.entry.kind, side)
             text_x: int = left + 48
             name_w: int = x + width - text_x - (193 if show_date else 84 if width > 275 else 16)
             if name_w > 15:
                 key: str = "entry-" + row.path + chr(0) + row.member
-                clicked: bool = action(ui, key, row.entry.name, text_x, y + 2, name_w, row_h - 6, self.font, draggable=True)
+                clicked: bool = action(ui, key, row.entry.name, text_x, y + 2, x + width - text_x - 13, row_h - 5, self.font, draggable=True, text_width=name_w)
                 if ui.last.press_began:
                     self.capture_drag(ui, pane, row, ui.make_id(key))
                 if ui.last.double_clicked and row.entry.kind == "folder" and not ui.mod_ctrl() and not ui.mod_shift():
@@ -1724,13 +1733,13 @@ class DesktopView:
             y += row_h
             i += 1
         if len(visible) == 0:
-            label(ui, x + 21, body_top + 14, width - 43, "Không có mục để hiển thị.", self.font, MUTED)
+            label(ui, x + 21, body_top + 14, width - 43, tr("Không có mục để hiển thị."), self.font, MUTED)
         ui.pop_clip()
         return pane.detail_count
 
     def draw_modes(self, ui: Ui, pane: DesktopPane, right: int, width: int) -> None:
         """A segmented view switch that collapses to a menu in narrow panes."""
-        captions: list[str] = ["Danh sách", "Lưới", "Cột"]
+        captions: list[str] = [tr("Danh sách"), tr("Lưới"), tr("Cột")]
         if width >= 560:
             outlined(ui, right - 212, 128, 207, 36, 9, BG, LINE)
             pos: int = right - 208
@@ -1740,7 +1749,7 @@ class DesktopView:
                     pane.mode = i
                 pos += button_w
         else:
-            caption: str = "Kiểu xem"
+            caption: str = tr("Kiểu xem")
             if action(ui, "view-compact", caption, right - 82, 130, 77, 32, self.small):
                 ui.open_popup("view-modes")
             if ui.begin_popup("view-modes"):
@@ -1795,7 +1804,7 @@ class DesktopView:
                 rect(ui, bx + 12, by + 13, icon_side + 17, icon_side + 15, 9, BG)
                 file_icon(ui, bx + 20, by + 21, row.entry.kind, icon_side)
             label(ui, bx + 12, by + tile_h - 41, tile_w - 33, row.entry.name, self.small, INK)
-            caption: str = "Thư mục" if row.entry.kind == "folder" else size_text(row.entry.size)
+            caption: str = tr("Thư mục") if row.entry.kind == "folder" else size_text(row.entry.size)
             label(ui, bx + 12, by + tile_h - 22, tile_w - 33, caption, self.small, MUTED)
             if ui.last.double_clicked and row.entry.kind == "folder" and not ui.mod_ctrl() and not ui.mod_shift():
                 pane.enter(row.path)
@@ -1810,7 +1819,7 @@ class DesktopView:
                     ui.open_popup_at("file-actions", ui.pointer_x, ui.pointer_y)
             i += 1
         if len(entries) == 0:
-            label(ui, x + 22, top + 16, width - 44, "Không có mục để hiển thị.", self.font, MUTED)
+            label(ui, x + 22, top + 16, width - 44, tr("Không có mục để hiển thị."), self.font, MUTED)
         ui.pop_clip()
         return len(entries)
 
@@ -1848,7 +1857,7 @@ class DesktopView:
         cv.n_levels = self.visible_columns(pane, cv)
         cv.scroll_x = max(0, cv.n_levels * cv.col_w - cv.w)
         cv.pad = 33
-        ui.inspect_label(cv.vid, "Duyệt theo cột")
+        ui.inspect_label(cv.vid, tr("Duyệt theo cột"))
         right_click: bool = ui.last.secondary_clicked
         left_press: bool = ui.last.press_began
         levels: list[ColumnRows] = []
@@ -1920,11 +1929,11 @@ class DesktopView:
     def draw_home(self, ui: Ui, pane: DesktopPane, x: int, width: int, height: int, secondary: bool) -> int:
         """Present workspace search, the root and saved positions."""
         outlined(ui, x + 14, 194, max(1, width - 28), 74, 11, FIELD, LINE)
-        scope: str = "Tìm trong các vị trí đã thêm" if self.search_all else "Tìm tệp trong thư mục gốc"
+        scope: str = tr("Tìm trong các vị trí đã thêm") if self.search_all else tr("Tìm tệp trong thư mục gốc")
         label(ui, x + 26, 204, width - 192, scope, self.small, MUTED)
         opts: DinLineOpts = DinLineOpts()
         opts.width_pt = max(35, (width - 55) * 1000 // max(1, ui.scale_permille))
-        opts.placeholder = "Nhập tên tệp hoặc thư mục"
+        opts.placeholder = tr("Nhập tên tệp hoặc thư mục")
         opts.clear_button = True
         ui.begin_at(x + 25, 228, max(35, width - 55))
         pane.home_query = din_line_edit(ui, "##workspace-search", pane.home_query, opts)
@@ -1935,36 +1944,36 @@ class DesktopView:
         ui.inspect_label(ui.last.id, scope)
         ui.end_at()
         if not secondary:
-            if action(ui, "search-refresh", "Cập nhật chỉ mục", x + width - 165, 199, 143, 25, self.small):
+            if action(ui, "search-refresh", tr("Cập nhật chỉ mục"), x + width - 165, 199, 143, 25, self.small):
                 pane.clear_selection()
                 self.search.invalidate()
             if not ui.modal_is_open(LAUNCHER):
                 self.search.tick(self.root, pane.tab_id, pane.home_query)
         if width >= 415 and not secondary:
-            if action(ui, "scope-locations", "Gồm vị trí đã thêm", x + 14, 274, 157, 27, self.small, self.search_all, len(self.search_locations) > 0):
+            if action(ui, "scope-locations", tr("Gồm vị trí đã thêm"), x + 14, 274, 157, 27, self.small, self.search_all, len(self.search_locations) > 0):
                 self.search_all = not self.search_all
                 self.update_search_scope()
-            if action(ui, "home-location-manager", LOCATIONS, x + width - 148, 274, 134, 27, self.small):
+            if action(ui, "home-location-manager", tr(LOCATIONS), x + width - 148, 274, 134, 27, self.small):
                 self.open_locations(ui)
         elif not secondary:
-            if action(ui, "compact-location-manager", LOCATIONS, x + 14, 274, 134, 27, self.small):
+            if action(ui, "compact-location-manager", tr(LOCATIONS), x + 14, 274, 134, 27, self.small):
                 self.open_locations(ui)
         if pane.home_query.strip() != "" and not secondary and not ui.modal_is_open(LAUNCHER):
             return self.draw_search_results(ui, pane, x, width, height)
         outlined(ui, x + 14, 310, max(1, width - 28), 48, 10, FIELD, LINE)
         file_icon(ui, x + 25, 324, "folder")
         self.files_drag.target("", 3, x + 14, 310, width - 28, 48)
-        if action(ui, "home-open-root", "Duyệt thư mục gốc", x + 53, 315, max(55, width - 80), 39, self.font):
+        if action(ui, "home-open-root", tr("Duyệt thư mục gốc"), x + 53, 315, max(55, width - 80), 39, self.font):
             pane.enter("")
             pane.mode = 0
         if width >= 420:
             split: int = width // 2
-            self.draw_home_locations(ui, pane, "Vị trí đã ghim", "pin", self.pins, x + 15, 375, split - 23, height - 36)
-            self.draw_home_locations(ui, pane, "Đã mở gần đây", "recent", self.recent, x + split + 5, 375, width - split - 20, height - 36)
+            self.draw_home_locations(ui, pane, tr("Vị trí đã ghim"), "pin", self.pins, x + 15, 375, split - 23, height - 36)
+            self.draw_home_locations(ui, pane, tr("Đã mở gần đây"), "recent", self.recent, x + split + 5, 375, width - split - 20, height - 36)
         else:
             limit: int = min(height - 138, 400 + min(2, len(self.pins)) * 34 + 13)
-            self.draw_home_locations(ui, pane, "Vị trí đã ghim", "pin", self.pins, x + 15, 375, width - 30, limit)
-            self.draw_home_locations(ui, pane, "Đã mở gần đây", "recent", self.recent, x + 15, max(435, limit + 8), width - 30, height - 36)
+            self.draw_home_locations(ui, pane, tr("Vị trí đã ghim"), "pin", self.pins, x + 15, 375, width - 30, limit)
+            self.draw_home_locations(ui, pane, tr("Đã mở gần đây"), "recent", self.recent, x + 15, max(435, limit + 8), width - 30, height - 36)
         return len(self.pins) + len(self.recent)
 
     def draw_home_locations(self, ui: Ui, pane: DesktopPane, title: str, key: str, places: list[str], x: int, y: int, width: int, end: int) -> None:
@@ -1974,7 +1983,7 @@ class DesktopView:
         label(ui, x + 8, y, width - 16, title, self.small, MUTED)
         top: int = y + 23
         if len(places) == 0:
-            label(ui, x + 8, top, width - 16, "Chưa có thư mục.", self.small, MUTED)
+            label(ui, x + 8, top, width - 16, tr("Chưa có thư mục."), self.small, MUTED)
             return
         for i in range(len(places)):
             if top + 32 > end:
@@ -2004,11 +2013,11 @@ class DesktopView:
         try:
             path: str = resolve(root, relative)
             if not host.is_file(path) and not host.is_dir(path):
-                raise ValueError("Mục này không còn truy cập được.")
+                raise ValueError(tr("Mục này không còn truy cập được."))
             folder: bool = host.is_dir(path)
             if not reveal and not folder:
                 if self.shell.running:
-                    raise ValueError("Hãy đợi thao tác mở tệp hiện tại hoàn tất.")
+                    raise ValueError(tr("Hãy đợi thao tác mở tệp hiện tại hoàn tất."))
                 self.files.notice = ""
                 self.shell.start(root, relative, "open")
                 if self.shell.running:
@@ -2062,15 +2071,15 @@ class DesktopView:
         """Draw and operate the keyboard-first search dialog over the workspace."""
         if not ui.begin_modal(LAUNCHER, 610):
             return
-        ui.label(LAUNCHER)
-        ui.label_fit("↑ ↓ Chọn   ·   Enter Mở   ·   Ctrl+Enter Hiện vị trí", 0)
+        ui.label(tr(LAUNCHER))
+        ui.label_fit(tr("↑ ↓ Chọn   ·   Enter Mở   ·   Ctrl+Enter Hiện vị trí"), 0)
         opts: DinLineOpts = DinLineOpts()
-        opts.placeholder = "Lọc các mục đã ẩn" if self.launcher_hidden else "Nhập tên ứng dụng, tệp hoặc thư mục"
+        opts.placeholder = tr("Lọc các mục đã ẩn") if self.launcher_hidden else tr("Nhập tên ứng dụng, tệp hoặc thư mục")
         opts.clear_button = True
         opts.max_len = 300
         opts.skip_vert = True
         key: int = ui.make_id("##launcher-query")
-        access_label: str = "Tìm ứng dụng, tệp hoặc thư mục"
+        access_label: str = tr("Tìm ứng dụng, tệp hoặc thư mục")
         if ui.inspect:
             # Accessibility reads the first label recorded by make_id.
             ui.labels[len(ui.labels) - 1] = access_label
@@ -2092,15 +2101,15 @@ class DesktopView:
         count: int = len(self.launcher_rows)
         message: str = self.search.message()
         if self.launcher_hidden:
-            message = str(count) + " mục đã ẩn"
+            message = str(count) + tr(" mục đã ẩn")
         elif self.launcher_query.strip() == "":
-            message = "Mục đã ghim" if count > 0 else "Tìm ứng dụng hệ thống và các vị trí tệp đang bật."
+            message = tr("Mục đã ghim") if count > 0 else tr("Tìm ứng dụng hệ thống và các vị trí tệp đang bật.")
         elif self.launcher_apps.error != "":
-            message = self.launcher_apps.error + " · " + str(count) + " kết quả"
+            message = self.launcher_apps.error + " · " + str(count) + tr(" kết quả")
         elif not self.search.running and not self.search.starting and not self.launcher_apps.running:
-            message = str(count) + " kết quả"
+            message = str(count) + tr(" kết quả")
         elif message == "":
-            message = "Đang tìm…"
+            message = tr("Đang tìm…")
         ui.label_fit(self.launcher_error if self.launcher_error != "" else message, 0)
         selected: int = max(0, min(count - 1, self.launcher_result))
         selection_lost: bool = self.launcher_selected != "" and count == 0
@@ -2142,13 +2151,13 @@ class DesktopView:
         for i in range(first, min(count, first + shown)):
             item: LauncherEntry = self.launcher_rows[i]
             identity: str = item.key
-            detail: str = "Ứng dụng"
+            detail: str = tr("Ứng dụng")
             if not item.is_app():
                 location: str = self.root if item.workspace() == "" else item.workspace()
                 detail = host.path_join(location, item.path())
             pinned: bool = identity in self.launcher_prefs.entries and self.launcher_prefs.entries[identity].pinned
             if pinned:
-                detail = "Đã ghim · " + detail
+                detail = tr("Đã ghim · ") + detail
             y: int = top + (i - first) * row_h
             id: int = ui.make_id("launcher-" + identity)
             ui.interact(id, x, y, row_w, row_h - 2, DUI_SENSE_CLICK | DUI_SENSE_HOVER, "button")
@@ -2172,31 +2181,31 @@ class DesktopView:
         target: LauncherEntry = self.launcher_rows[self.launcher_result] if count > 0 else LauncherEntry()
         ui.begin_row()
         ui.begin_disabled(count == 0 or self.launcher_hidden)
-        if ui.button("Mở"):
+        if ui.button(tr("Mở")):
             request = 1
         ui.end_disabled()
         ui.begin_disabled(count == 0 or target.is_app() or self.launcher_hidden)
-        if ui.button("Hiện trong thư mục"):
+        if ui.button(tr("Hiện trong thư mục")):
             request = 2
         ui.end_disabled()
         may_copy: bool = count > 0 and not target.is_app() and not self.launcher_hidden and self.clipboard_native
         ui.begin_disabled(not may_copy)
-        if ui.button("Sao chép đường dẫn"):
+        if ui.button(tr("Sao chép đường dẫn")):
             request = 3
         ui.end_disabled()
-        cancelled: bool = ui.button("Đóng") or ui.raw_key_downs(DUI_KEY_ESCAPE) > 0
+        cancelled: bool = ui.button(tr("Đóng")) or ui.raw_key_downs(DUI_KEY_ESCAPE) > 0
         ui.end_row()
         ui.begin_row()
         ui.begin_disabled(count == 0)
         pinned: bool = target.key in self.launcher_prefs.entries and self.launcher_prefs.entries[target.key].pinned
-        pin_action: str = "Bỏ ghim" if pinned else "Ghim"
-        hide_action: str = "Hiện lại" if self.launcher_hidden else "Ẩn kết quả"
+        pin_action: str = tr("Bỏ ghim") if pinned else tr("Ghim")
+        hide_action: str = tr("Hiện lại") if self.launcher_hidden else tr("Ẩn kết quả")
         if not self.launcher_hidden and ui.button(pin_action):
             preference = "pin"
         if ui.button(hide_action):
             preference = "hide"
         ui.end_disabled()
-        if ui.button("Kết quả tìm" if self.launcher_hidden else "Mục đã ẩn"):
+        if ui.button(tr("Kết quả tìm") if self.launcher_hidden else tr("Mục đã ẩn")):
             self.launcher_hidden = not self.launcher_hidden
             self.launcher_query = ""
             self.launcher_result = 0
@@ -2209,12 +2218,12 @@ class DesktopView:
                 preference = "pin"
             if ui.menu_item(hide_action + "    Ctrl+H"):
                 preference = "hide"
-            if ui.menu_item_enabled("Sao chép đường dẫn    Ctrl+Shift+C", may_copy):
+            if ui.menu_item_enabled(tr("Sao chép đường dẫn    Ctrl+Shift+C"), may_copy):
                 request = 3
             ui.end_popup()
         if not cancelled and count > 0 and preference != "":
             if not self.launcher_prefs.change(target, preference):
-                self.launcher_error = "Không thể lưu thêm mục này."
+                self.launcher_error = tr("Không thể lưu thêm mục này.")
             request = 0
         activated: bool = False
         if not cancelled and count > 0 and request != 0 and not self.launcher_hidden:
@@ -2227,7 +2236,7 @@ class DesktopView:
                 activated = self.activate_launcher_item(pane, target, request == 2)
             elif request == 1:
                 if self.shell.running:
-                    self.launcher_error = "Hãy đợi thao tác mở hiện tại hoàn tất."
+                    self.launcher_error = tr("Hãy đợi thao tác mở hiện tại hoàn tất.")
                 else:
                     self.shell.start(self.root, "", "launch-registered-app", target.key[4:])
                     if self.shell.running:
@@ -2260,7 +2269,7 @@ class DesktopView:
             if ui.last.press_began:
                 self.capture_drag(ui, pane, item, id)
             self.file_row_target(item, x + 14, y + 1, width - 28, min(row_h - 2, end - y - 1))
-            ui.inspect_label(id, item.entry.name if local else "Mở vị trí của " + item.entry.name)
+            ui.inspect_label(id, item.entry.name if local else tr("Mở vị trí của ") + item.entry.name)
             if selected or ui.last.hovered or ui.last.focused:
                 rect(ui, x + 14, y + 1, width - 28, row_h - 2, 8, ACTIVE)
             thumb: int = self.media.thumbnail(item.path, item.entry.size, item.entry.modified) if local and item.entry.kind == "file" else 0
@@ -2322,7 +2331,7 @@ class DesktopView:
         """Expose playback time and seek with a click or the arrow keys."""
         id: int = ui.make_id("media-timeline")
         ui.interact(id, x, y, width, 22, DUI_SENSE_CLICK | DUI_SENSE_HOVER | DUI_SENSE_FOCUS, "slider")
-        ui.inspect_label(id, "Vị trí phát")
+        ui.inspect_label(id, tr("Vị trí phát"))
         ui.inspect_int(id, "position_seconds", video.position)
         ui.inspect_int(id, "duration_seconds", video.duration)
         ui.inspect_int(id, "paused", 1 if video.paused else 0)
@@ -2348,9 +2357,9 @@ class DesktopView:
         video.poll()
         active: bool = video.handle != 0
         staging: bool = video.stage.running and not video.stage.abandoned
-        caption: str = "Hủy" if staging else ("Phát lại" if video.state == 2 else ("Tạm dừng" if active and not video.paused else "Phát"))
+        caption: str = tr("Hủy") if staging else (tr("Phát lại") if video.state == 2 else (tr("Tạm dừng") if active and not video.paused else tr("Phát")))
         enabled: bool = staging or not video.stage.running or pane.preview_member == ""
-        if action(ui, "video-play", caption, x + 24, top, 82, 30, self.small, False, enabled, "Hủy chuẩn bị phát" if staging else caption):
+        if action(ui, "video-play", caption, x + 24, top, 82, 30, self.small, False, enabled, tr("Hủy chuẩn bị phát") if staging else caption):
             if staging:
                 video.stage.cancel()
             elif active:
@@ -2358,12 +2367,12 @@ class DesktopView:
             else:
                 video.play(pane.root, pane.preview_file, pane.preview_member, format)
         if active:
-            audio: str = "Bật tiếng" if video.muted else "Tắt tiếng"
+            audio: str = tr("Bật tiếng") if video.muted else tr("Tắt tiếng")
             if action(ui, "video-mute", audio, x + 112, top, width - 136, 30, self.small, False, True, audio):
                 video.control(1)
-            if action(ui, "video-back", "−10", x + 24, top + 36, 34, 27, self.small, False, video.duration > 0, "Lùi 10 giây"):
+            if action(ui, "video-back", "−10", x + 24, top + 36, 34, 27, self.small, False, video.duration > 0, tr("Lùi 10 giây")):
                 video.control(2)
-            if action(ui, "video-forward", "+10", x + 63, top + 36, 34, 27, self.small, False, video.duration > 0, "Tới 10 giây"):
+            if action(ui, "video-forward", "+10", x + 63, top + 36, 34, 27, self.small, False, video.duration > 0, tr("Tới 10 giây")):
                 video.control(3)
         if video.duration > 0:
             time: str = video_time(video.position) + " / " + video_time(video.duration)
@@ -2373,16 +2382,16 @@ class DesktopView:
             frame_height: int = max(1, height - top - 117)
             frame_id: int = ui.make_id("video-frame")
             ui.interact(frame_id, x + 23, top + 93, width - 46, frame_height, 0, "image")
-            ui.inspect_label(frame_id, "Khung hình video")
+            ui.inspect_label(frame_id, tr("Khung hình video"))
             ui.inspect_int(frame_id, "position", video.position)
             ui.inspect_int(frame_id, "duration", video.duration)
             self.paint_media(ui, video.image, x + 23, top + 93, width - 46, frame_height)
         elif video.error != "":
             label(ui, x + 24, top + 37, width - 48, video.error, self.small, MUTED)
         elif staging:
-            label(ui, x + 24, top + 37, width - 48, "Đang chuẩn bị phát từ ZIP…", self.small, MUTED)
+            label(ui, x + 24, top + 37, width - 48, tr("Đang chuẩn bị phát từ ZIP…"), self.small, MUTED)
         elif active and video.state == 0:
-            label(ui, x + 24, top + 74, width - 48, "Đang tải…", self.small, MUTED)
+            label(ui, x + 24, top + 74, width - 48, tr("Đang tải…"), self.small, MUTED)
 
     def set_page_zoom(self, pane: DesktopPane, zoom: int) -> None:
         """Zoom around the current viewport center, preserving the inspected area."""
@@ -2397,25 +2406,25 @@ class DesktopView:
         """Provide page navigation, bounded zoom levels and a fit-page reset."""
         previous: int = pane.preview_page
         pane.preview_page = min(pane.preview_page, pages - 1)
-        if action(ui, "page-back", "‹", x + 24, top, 34, 30, self.font, False, pane.preview_page > 0, "Trang trước"):
+        if action(ui, "page-back", "‹", x + 24, top, 34, 30, self.font, False, pane.preview_page > 0, tr("Trang trước")):
             pane.preview_page -= 1
-        if action(ui, "page-forward", "›", x + width - 58, top, 34, 30, self.font, False, pane.preview_page + 1 < pages, "Trang sau"):
+        if action(ui, "page-forward", "›", x + width - 58, top, 34, 30, self.font, False, pane.preview_page + 1 < pages, tr("Trang sau")):
             pane.preview_page += 1
         if pane.preview_page != previous:
             pane.preview_pan_x = 0
             pane.preview_pan_y = 0
-        page: str = "Trang " + str(pane.preview_page + 1) + " / " + str(pages)
+        page: str = tr("Trang ") + str(pane.preview_page + 1) + " / " + str(pages)
         tw: int = min(width - 120, dui_text_width(page, self.small))
         label(ui, x + (width - tw) // 2, top + 6, tw, page, self.small, MUTED)
         middle: int = x + width // 2
         second: int = top + 32
-        if action(ui, "page-zoom-out", "−", middle - 66, second, 30, 29, self.font, False, pane.preview_zoom > 0, "Thu nhỏ " + format):
+        if action(ui, "page-zoom-out", "−", middle - 66, second, 30, 29, self.font, False, pane.preview_zoom > 0, tr("Thu nhỏ ") + format):
             self.set_page_zoom(pane, pane.preview_zoom - 1)
-        if action(ui, "page-fit", "Vừa trang", middle - 34, second, 68, 29, self.small, pane.preview_zoom == 0, True, "Vừa trang " + format):
+        if action(ui, "page-fit", tr("Vừa trang"), middle - 34, second, 68, 29, self.small, pane.preview_zoom == 0, True, tr("Vừa trang ") + format):
             pane.preview_zoom = 0
             pane.preview_pan_x = 0
             pane.preview_pan_y = 0
-        if action(ui, "page-zoom-in", "+", middle + 36, second, 30, 29, self.font, False, pane.preview_zoom < len(PAGE_ZOOM) - 1, "Phóng to " + format):
+        if action(ui, "page-zoom-in", "+", middle + 36, second, 30, 29, self.font, False, pane.preview_zoom < len(PAGE_ZOOM) - 1, tr("Phóng to ") + format):
             self.set_page_zoom(pane, pane.preview_zoom + 1)
         rect(ui, x + 24, top + 64, width - 48, 1, 0, LINE)
 
@@ -2447,7 +2456,7 @@ class DesktopView:
         top: int = (height - page_h) // 2
         id: int = ui.make_id("page-viewport")
         ui.interact(id, x, y, width, height, DUI_SENSE_DRAG | DUI_SENSE_HOVER | DUI_SENSE_FOCUS, "image")
-        ui.inspect_label(id, "Vùng xem " + format)
+        ui.inspect_label(id, tr("Vùng xem ") + format)
         ui.inspect_int(id, "page", pane.preview_page + 1)
         ui.inspect_int(id, "pages", self.media.page_count)
         if left < 0 or top < 0:
@@ -2483,14 +2492,14 @@ class DesktopView:
         """Show the selected member without opening another window."""
         rect(ui, x, start, width, height - start, 0, BG)
         rect(ui, x, start, 1, height - start, 0, LINE)
-        label(ui, x + 19, start + 22, width - 37, "XEM TRƯỚC", self.small, MUTED)
+        label(ui, x + 19, start + 22, width - 37, tr("XEM TRƯỚC"), self.small, MUTED)
         rect(ui, x + 1, start + 49, width - 1, 1, 0, LINE)
         if pane.preview_name == "":
             outlined(ui, x + 17, start + 67, width - 34, 125, 12, SURFACE, LINE)
             rect(ui, x + 30, start + 80, 29, 28, 8, ACTIVE)
             file_icon(ui, x + 34, start + 83, "file")
-            label(ui, x + 31, start + 120, width - 61, "Chọn một tệp", self.font, INK)
-            label(ui, x + 31, start + 148, width - 61, "Văn bản, ảnh, âm thanh, video, PDF và ZIP", self.small, MUTED)
+            label(ui, x + 31, start + 120, width - 61, tr("Chọn một tệp"), self.font, INK)
+            label(ui, x + 31, start + 148, width - 61, tr("Văn bản, ảnh, âm thanh, video, PDF và ZIP"), self.small, MUTED)
             return
         label(ui, x + 18, start + 67, width - 38, pane.preview_name, self.font, INK)
         label(ui, x + 19, start + 89, width - 39, pane.preview_path, self.small, MUTED)
@@ -2506,11 +2515,11 @@ class DesktopView:
                 return
             ext: str = host.path_ext(selected).lower()
             if local_actions and pane.preview_member == "" and image_name(pane.preview_file):
-                if action(ui, "open-ext4-image", "Duyệt ảnh ext4", x + 23, top, min(173, width - 46), 30, self.small):
+                if action(ui, "open-ext4-image", tr("Duyệt ảnh ext4"), x + 23, top, min(173, width - 46), 30, self.small):
                     self.ext4.open(ui, host.path_join(self.root, pane.preview_file))
                 return
             if local_actions and pane.preview_member == "" and editable_name(pane.preview_file):
-                if action(ui, "edit-text", EDIT_TEXT, x + 23, top, min(158, width - 46), 30, self.small, False, not self.files.running and not self.files.continuing):
+                if action(ui, "edit-text", tr(EDIT_TEXT), x + 23, top, min(158, width - 46), 30, self.small, False, not self.files.running and not self.files.continuing):
                     self.text_editor.open(ui, self.root, pane.preview_file)
                 top += 38
             page_format: str = "PDF" if ext == ".pdf" else ("TIFF" if ext in [".tif", ".tiff"] else "")
@@ -2527,15 +2536,15 @@ class DesktopView:
             image: int = self.media.request_preview(pane.root, document, pane.preview_file, pane.preview_member, pane.preview_page if paged else -1, edge)
             if image > 0:
                 if self.media.animation.frames > 0 and self.media.preview_image_key == self.media.wanted_preview:
-                    caption: str = "Phát lại" if self.media.animation.finished else ("Tạm dừng" if self.media.animation.playing else "Phát")
-                    played: bool = action(ui, "animation-play", caption, x + 24, top, 85, 30, self.small, False, True, caption + " ảnh động")
+                    caption: str = tr("Phát lại") if self.media.animation.finished else (tr("Tạm dừng") if self.media.animation.playing else tr("Phát"))
+                    played: bool = action(ui, "animation-play", caption, x + 24, top, 85, 30, self.small, False, True, caption + tr(" ảnh động"))
                     self.media.animation_frame(played)
                     frame_text: str = str(self.media.animation.frame + 1) + " / " + str(self.media.animation.frames)
                     label(ui, x + 118, top + 8, width - 142, frame_text, self.small, MUTED)
                     top += 36
                     image_id: int = ui.make_id("animation-preview")
                     ui.interact(image_id, x + 23, top, width - 46, max(1, height - top - 24), DUI_SENSE_HOVER, "image")
-                    ui.inspect_label(image_id, "Ảnh động")
+                    ui.inspect_label(image_id, tr("Ảnh động"))
                     ui.inspect_int(image_id, "frame", self.media.animation.frame + 1)
                     ui.inspect_int(image_id, "frames", self.media.animation.frames)
                     ui.inspect_bool(image_id, "playing", self.media.animation.playing)
@@ -2546,12 +2555,12 @@ class DesktopView:
                     if self.media.animation.frames == 0:
                         image_id: int = ui.make_id("static-preview")
                         ui.interact(image_id, x + 23, top, width - 46, viewport_h, 0, "image")
-                        ui.inspect_label(image_id, "Ảnh xem trước")
+                        ui.inspect_label(image_id, tr("Ảnh xem trước"))
                         ui.inspect_int(image_id, "image_width", self.media.images.width(image))
                         ui.inspect_int(image_id, "image_height", self.media.images.height(image))
                     self.paint_media(ui, image, x + 23, top, width - 46, viewport_h)
                 return
-            text = self.media.preview_text if self.media.preview_key == self.media.wanted_preview else "Đang tải bản xem trước…"
+            text = self.media.preview_text if self.media.preview_key == self.media.wanted_preview else tr("Đang tải bản xem trước…")
         if ui.pointer_x >= x and ui.pointer_y >= top and ui.wheel_y != 0:
             self.preview_scroll = max(0, self.preview_scroll - ui.wheel_y // max(1, abs(ui.wheel_y)) * 3)
         ui.push_clip(x + 21, top, width - 43, max(1, height - top - 16))
@@ -2584,7 +2593,7 @@ class DesktopView:
             ui.push_clip(x, y, width, height)
             self.draw_preview(ui, pane, x, width, y + height, y, False)
             ui.pop_clip()
-        if ui.button("Đóng xem trước ext4"):
+        if ui.button(tr("Đóng xem trước ext4")):
             ui.close_modal()
         ui.end_modal()
 
@@ -2650,20 +2659,20 @@ class DesktopView:
             shown: DesktopPane = second if dual and self.preview_second else pane
             self.draw_preview(ui, shown, width - preview, preview, height)
         if sidebar > 100:
-            adjust: int = resize_delta(ui, "resize-sidebar", "Độ rộng thanh vị trí", sidebar, height)
+            adjust: int = resize_delta(ui, "resize-sidebar", tr("Độ rộng thanh vị trí"), sidebar, height)
             if adjust != 0:
                 self.side_width = min(285, max(138, sidebar + adjust))
         if dual:
-            adjust: int = resize_delta(ui, "resize-split", "Độ rộng hai khung", sidebar + main_width, height)
+            adjust: int = resize_delta(ui, "resize-split", tr("Độ rộng hai khung"), sidebar + main_width, height)
             if adjust != 0:
                 self.splits[pane.tab_id].shift = min(available // 2 - 220, max(220 - available // 2, main_width - available // 2 + adjust))
         if preview > 0:
-            adjust: int = resize_delta(ui, "resize-preview", "Độ rộng khung xem trước", width - preview, height)
+            adjust: int = resize_delta(ui, "resize-preview", tr("Độ rộng khung xem trước"), width - preview, height)
             if adjust != 0:
                 self.preview_width = min(410, max(190, preview - adjust))
         self.finish_drag(ui)
         if self.text_editor.draw(ui, self.files.running or self.files.continuing):
-            self.files.notice = "Đã lưu văn bản."
+            self.files.notice = tr("Đã lưu văn bản.")
             self.file_dirty = True
         self.ext4.draw(ui)
         self.draw_ext4_preview(ui)

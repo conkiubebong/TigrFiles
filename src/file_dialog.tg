@@ -1,5 +1,6 @@
 """DaoMaiUI file-operation dialog and nonblocking worker lifecycle."""
 
+from app_locale import tr
 import browser_host as host
 from browser_core import resolve
 from archive_request import ZIP_ENTRIES, ZIP_PATH_BYTES, ZIP_SELECTION_BYTES, archive_gate, archive_name
@@ -19,26 +20,26 @@ MODAL_NAME = "Tác vụ tệp"
 def verb_label(verb: str) -> str:
     """Return the user-facing name of a supported action."""
     if verb == "copy":
-        return "Sao chép"
+        return tr("Sao chép")
     if verb == "move":
-        return "Di chuyển"
+        return tr("Di chuyển")
     if verb in ["undo", "undo-output"]:
-        return "Hoàn tác"
+        return tr("Hoàn tác")
     if verb == "trash":
-        return "Chuyển vào Thùng rác"
+        return tr("Chuyển vào Thùng rác")
     if verb == "rename":
-        return "Đổi tên"
+        return tr("Đổi tên")
     if verb == "mkdir":
-        return "Tạo thư mục"
+        return tr("Tạo thư mục")
     if verb == "compress":
-        return "Nén ZIP"
-    return "Giải nén ZIP"
+        return tr("Nén ZIP")
+    return tr("Giải nén ZIP")
 
 def result_value(line: str) -> str:
     """Decode one private worker field without confusing path newlines with framing."""
     raw: list[int] = hex_to_bytes(line)
     if not utf8_valid(raw, 0, len(raw)):
-        raise ValueError("Kết quả tác vụ có mã hóa không hợp lệ.")
+        raise ValueError(tr("Kết quả tác vụ có mã hóa không hợp lệ."))
     return decode_all(raw)
 
 def primary(ui: Ui, text: str) -> bool:
@@ -197,7 +198,7 @@ class FileDialog:
         if verb == "compress":
             self.archive_items = items.copy()
             if len(items) > 1:
-                self.name = "Tệp nén.zip"
+                self.name = tr("Tệp nén.zip")
         else:
             self.sources = items.copy()
 
@@ -206,10 +207,10 @@ class FileDialog:
         self.progress += 1
         if len(self.sources) <= 1:
             return
-        self.notice = str(self.succeeded) + " xong · " + str(self.skipped) + " bỏ qua · " + str(self.failed) + " lỗi"
+        self.notice = str(self.succeeded) + " xong · " + str(self.skipped) + tr(" bỏ qua · ") + str(self.failed) + tr(" lỗi")
         if self.progress >= len(self.sources) or self.stopping:
             if self.progress < len(self.sources):
-                self.notice += " · Đã dừng"
+                self.notice += tr(" · Đã dừng")
             self.pending_close = True
         else:
             self.continuing = True
@@ -219,7 +220,7 @@ class FileDialog:
         self.stopping = True
         if self.continuing:
             self.continuing = False
-            self.notice += " · Đã dừng"
+            self.notice += tr(" · Đã dừng")
             self.pending_close = True
 
     def request_archive_cancel(self) -> None:
@@ -236,7 +237,7 @@ class FileDialog:
                 self.archive_cancel = 2
                 self.request_stop()
             else:
-                self.error = "Không gửi được yêu cầu hủy ZIP."
+                self.error = tr("Không gửi được yêu cầu hủy ZIP.")
 
     def close_archive_control(self) -> None:
         """Release the temporary control directory after the worker exits."""
@@ -271,21 +272,21 @@ class FileDialog:
             self.destination = folder
             self.error = ""
         except Exception:
-            self.error = "Không thể đọc thư mục đích."
+            self.error = tr("Không thể đọc thư mục đích.")
 
     def start(self, keep_both: bool) -> None:
         """Launch the native executable's worker entry without a shell."""
         if self.running:
             return
         if self.verb in ["rename", "mkdir"] and not valid_name(self.name):
-            self.error = "Tên mới không hợp lệ."
+            self.error = tr("Tên mới không hợp lệ.")
             return
         try:
             cmd: ProcCommand = ProcCommand(host.module_path())
             cmd.max_output = 65536
             to: str = "absolute:" + self.external_path if self.external and self.verb != "rename" else self.destination
             if self.external and not is_abs(self.external_path, host.IS_WINDOWS):
-                self.error = "Hãy nhập đường dẫn tuyệt đối đến thư mục đích."
+                self.error = tr("Hãy nhập đường dẫn tuyệt đối đến thư mục đích.")
                 return
             name: str = "clipboard-absolute" if self.clipboard_batch and is_abs(self.source, host.IS_WINDOWS) else self.name
             policy: str = "keep" if keep_both else "ask"
@@ -318,16 +319,16 @@ class FileDialog:
         """Send selections over the worker pipe without extending the command line."""
         name: str = archive_name(self.name.strip())
         if self.name.strip() == "" or not valid_name(name):
-            raise ValueError("Tên tệp ZIP không hợp lệ.")
+            raise ValueError(tr("Tên tệp ZIP không hợp lệ."))
         if len(self.archive_items) == 0 or len(self.archive_items) > ZIP_ENTRIES:
-            raise ValueError("Hãy chọn từ 1 đến 10.000 mục để nén.")
+            raise ValueError(tr("Hãy chọn từ 1 đến 10.000 mục để nén."))
         rows: list[str] = []
         size: int = 0
         for path in self.archive_items:
             encoded: str = bytes_to_hex(utf8(path))
             size += len(encoded) + 1
             if len(encoded) > ZIP_PATH_BYTES * 2 or size > ZIP_SELECTION_BYTES:
-                raise ValueError("Danh sách đường dẫn ZIP quá dài.")
+                raise ValueError(tr("Danh sách đường dẫn ZIP quá dài."))
             rows.append(encoded)
         cmd.args = ["--zip-create", self.root, destination, name, policy]
         cmd.input_text("\n".join(rows))
@@ -376,12 +377,12 @@ class FileDialog:
         result: ProcResult = self.child.result()
         self.close_archive_control()
         if not result.started or result.code != 0 or result.stdout_truncated:
-            self.operation_error("Tác vụ dừng trước khi trả kết quả.")
+            self.operation_error(tr("Tác vụ dừng trước khi trả kết quả."))
             return
         text: str = result.out_text().replace("\r\n", "\n")
         lines: list[str] = text.split("\n")
         if len(lines) < 3:
-            self.operation_error("Không đọc được kết quả tác vụ.")
+            self.operation_error(tr("Không đọc được kết quả tác vụ."))
             return
         self.error = ""
         status: str = lines[0]
@@ -391,14 +392,14 @@ class FileDialog:
             where = result_value(lines[1])
             message = result_value(lines[2])
         except Exception:
-            self.operation_error("Không đọc được kết quả tác vụ.")
+            self.operation_error(tr("Không đọc được kết quả tác vụ."))
             return
         if status == "cancelled":
             self.stopping = True
             self.continuing = False
             self.notice = message
             if self.succeeded > 0:
-                self.notice += " · " + str(self.succeeded) + " mục đã hoàn tất"
+                self.notice += " · " + str(self.succeeded) + tr(" mục đã hoàn tất")
             self.pending_close = True
         elif status == "conflict":
             if self.stopping:
@@ -407,9 +408,9 @@ class FileDialog:
             else:
                 self.conflict = host.path_base(where)
         elif status in ["done", "partial", "unchanged"]:
-            self.notice = message if message != "" else "Đã " + verb_label(self.verb).lower() + " • " + host.path_base(where)
+            self.notice = message if message != "" else tr("Đã ") + verb_label(self.verb).lower() + " • " + host.path_base(where)
             if status == "unchanged":
-                self.notice = "Vị trí và tên giữ nguyên."
+                self.notice = tr("Vị trí và tên giữ nguyên.")
             self.changed = status != "unchanged"
             self.result_state = status
             self.result_path = where
@@ -430,41 +431,41 @@ class FileDialog:
                     self.succeeded += 1
                 self.advance()
         else:
-            self.operation_error(message if message != "" else "Không thể hoàn tất tác vụ.")
+            self.operation_error(message if message != "" else tr("Không thể hoàn tất tác vụ."))
 
     def draw_destination(self, ui: Ui) -> None:
         """Show a paged folder picker inside the existing dialog."""
         ui.begin_row()
-        ui.label("Thư mục đích")
-        if ui.button("Duyệt thư mục" if self.external else "Nhập đường dẫn"):
+        ui.label(tr("Thư mục đích"))
+        if ui.button(tr("Duyệt thư mục") if self.external else tr("Nhập đường dẫn")):
             self.external = not self.external
             self.error = ""
         ui.end_row()
         if self.external:
             opts: DinLineOpts = DinLineOpts()
             opts.width_pt = 506
-            opts.placeholder = "Đường dẫn tuyệt đối đến thư mục đích"
+            opts.placeholder = tr("Đường dẫn tuyệt đối đến thư mục đích")
             self.external_path = din_line_edit(ui, "##absolute-destination", self.external_path, opts)
-            ui.inspect_label(ui.last.id, "Đường dẫn đích")
+            ui.inspect_label(ui.last.id, tr("Đường dẫn đích"))
             return
         shown: str = "/" if self.destination == "" else self.destination
         ui.label_fit(shown, 0)
         ui.begin_row()
         ui.begin_disabled(self.destination == "")
-        if ui.button("Lên một cấp"):
+        if ui.button(tr("Lên một cấp")):
             self.choose(parent_path(self.destination))
         ui.end_disabled()
         ui.begin_disabled(self.folder_page == 0)
-        if ui.button("Trang trước"):
+        if ui.button(tr("Trang trước")):
             self.folder_page -= 1
         ui.end_disabled()
         ui.begin_disabled((self.folder_page + 1) * 5 >= len(self.folders))
-        if ui.button("Trang sau"):
+        if ui.button(tr("Trang sau")):
             self.folder_page += 1
         ui.end_disabled()
         ui.end_row()
         if len(self.folders) == 0:
-            ui.label("Không có thư mục con.")
+            ui.label(tr("Không có thư mục con."))
         i: int = self.folder_page * 5
         while i < min(len(self.folders), (self.folder_page + 1) * 5):
             folder: str = self.folders[i]
@@ -495,68 +496,68 @@ class FileDialog:
         font: int = ui.font
         if ui.style.font_id > 0:
             ui.font = dui_font_handle(ui.style.font_id, ui.px(20))
-        title: str = "Tên đã tồn tại" if self.conflict != "" else verb_label(self.verb)
+        title: str = tr("Tên đã tồn tại") if self.conflict != "" else verb_label(self.verb)
         ui.label(title)
         ui.font = font
         if self.verb == "mkdir":
             ui.label_fit("/" if self.destination == "" else self.destination, 0)
         elif self.verb == "compress" and len(self.archive_items) > 1:
-            ui.label(str(len(self.archive_items)) + " mục đã chọn")
+            ui.label(str(len(self.archive_items)) + tr(" mục đã chọn"))
         else:
             ui.label_fit(self.source, 0)
         ui.separator()
         batch: bool = len(self.sources) > 1
         if batch:
-            ui.label("Mục " + str(min(self.progress + 1, len(self.sources))) + "/" + str(len(self.sources)))
+            ui.label(tr("Mục ") + str(min(self.progress + 1, len(self.sources))) + "/" + str(len(self.sources)))
         if self.running or self.continuing:
             if self.verb == "compress":
-                ui.label("Đã nén " + str(self.archive_count) + " mục · " + str(self.archive_bytes) + " byte dữ liệu nguồn")
+                ui.label(tr("Đã nén ") + str(self.archive_count) + tr(" mục · ") + str(self.archive_bytes) + tr(" byte dữ liệu nguồn"))
             elif self.verb == "extract" and self.archive_total >= 0:
-                ui.label("Đã giải nén " + str(self.archive_bytes) + " / " + str(self.archive_total) + " byte")
+                ui.label(tr("Đã giải nén ") + str(self.archive_bytes) + " / " + str(self.archive_total) + " byte")
                 if self.archive_total > 0:
                     ui.progress(self.archive_bytes, self.archive_total)
             elif self.verb == "extract":
-                ui.label("Đang kiểm tra nội dung ZIP…")
+                ui.label(tr("Đang kiểm tra nội dung ZIP…"))
             elif self.transfer_total >= 0 and self.verb in ["copy", "move"]:
                 if self.transfer_bytes <= self.transfer_total:
-                    ui.label("Đã sao chép " + str(self.transfer_bytes) + " / " + str(self.transfer_total) + " byte")
+                    ui.label(tr("Đã sao chép ") + str(self.transfer_bytes) + " / " + str(self.transfer_total) + " byte")
                     if self.transfer_total > 0:
                         factor: int = 1 + self.transfer_total // 9000000000000000
                         ui.set_next_width_fill()
                         ui.progress(self.transfer_bytes // factor, self.transfer_total // factor)
                 else:
-                    ui.label("Đã sao chép " + str(self.transfer_bytes) + " byte")
+                    ui.label(tr("Đã sao chép ") + str(self.transfer_bytes) + " byte")
             else:
-                ui.label("Đang thực hiện. Hãy chờ tác vụ hoàn tất…")
+                ui.label(tr("Đang thực hiện. Hãy chờ tác vụ hoàn tất…"))
             ui.begin_row()
-            if self.archive_control != "" and self.archive_cancel == 0 and ui.button("Hủy tác vụ ZIP"):
+            if self.archive_control != "" and self.archive_cancel == 0 and ui.button(tr("Hủy tác vụ ZIP")):
                 self.request_archive_cancel()
-            if batch and not self.stopping and ui.button("Dừng sau mục này"):
+            if batch and not self.stopping and ui.button(tr("Dừng sau mục này")):
                 self.request_stop()
             ui.end_row()
             if self.archive_cancel == 1:
-                ui.label("Đang hủy và dọn dữ liệu tạm…")
+                ui.label(tr("Đang hủy và dọn dữ liệu tạm…"))
             elif self.archive_cancel == 2:
-                ui.label("Đang hoàn tất mục hiện tại.")
+                ui.label(tr("Đang hoàn tất mục hiện tại."))
             elif self.stopping:
-                ui.label("Đang chờ mục hiện tại kết thúc.")
+                ui.label(tr("Đang chờ mục hiện tại kết thúc."))
             if self.error != "":
                 ui.label_wrap(self.error, 0)
         elif self.conflict != "":
-            ui.label_fit("Đích đã có mục: " + self.conflict, 0)
-            ui.label("Giữ cả hai sẽ thêm số vào tên mới.")
+            ui.label_fit(tr("Đích đã có mục: ") + self.conflict, 0)
+            ui.label(tr("Giữ cả hai sẽ thêm số vào tên mới."))
             ui.begin_row()
-            if primary(ui, "Giữ cả hai"):
+            if primary(ui, tr("Giữ cả hai")):
                 self.start(True)
-            if ui.button("Bỏ qua"):
+            if ui.button(tr("Bỏ qua")):
                 if batch:
                     self.skipped += 1
                     self.conflict = ""
                     self.advance()
                 else:
-                    self.notice = "Đã bỏ qua mục trùng tên."
+                    self.notice = tr("Đã bỏ qua mục trùng tên.")
                     ui.close_modal()
-            if batch and ui.button("Dừng lô"):
+            if batch and ui.button(tr("Dừng lô")):
                 self.stopping = True
                 self.skipped += 1
                 self.advance()
@@ -564,13 +565,13 @@ class FileDialog:
         elif batch and self.error != "" and self.batch_started:
             ui.label_wrap(self.error, 0)
             ui.begin_row()
-            if not self.partial and primary(ui, "Thử lại"):
+            if not self.partial and primary(ui, tr("Thử lại")):
                 self.start(False)
-            if ui.button("Tiếp tục"):
+            if ui.button(tr("Tiếp tục")):
                 self.partial = False
                 self.failed += 1
                 self.advance()
-            if ui.button("Dừng lô"):
+            if ui.button(tr("Dừng lô")):
                 self.stopping = True
                 self.partial = False
                 self.failed += 1
@@ -578,36 +579,36 @@ class FileDialog:
             ui.end_row()
         else:
             if self.verb == "undo":
-                ui.label_fit("Vị trí gốc • " + self.destination, 0)
+                ui.label_fit(tr("Vị trí gốc • ") + self.destination, 0)
             elif self.verb == "undo-output":
-                ui.label_wrap("Xóa vĩnh viễn kết quả này nếu nội dung vẫn khớp với lịch sử.", 0)
+                ui.label_wrap(tr("Xóa vĩnh viễn kết quả này nếu nội dung vẫn khớp với lịch sử."), 0)
             elif self.verb == "trash":
-                ui.label_wrap("Bạn có thể khôi phục mục từ Thùng rác hệ thống.", 0)
+                ui.label_wrap(tr("Bạn có thể khôi phục mục từ Thùng rác hệ thống."), 0)
             elif self.verb in ["rename", "mkdir"]:
                 opts: DinLineOpts = DinLineOpts()
                 opts.width_pt = 506
-                opts.placeholder = "Tên mới"
+                opts.placeholder = tr("Tên mới")
                 opts.select_all_on_focus = True
-                ui.label("Tên mới")
+                ui.label(tr("Tên mới"))
                 self.name = din_line_edit(ui, "##rename-target", self.name, opts)
-                ui.inspect_label(ui.last.id, "Tên mới")
+                ui.inspect_label(ui.last.id, tr("Tên mới"))
             elif self.browse_destination:
                 if self.verb == "compress":
                     zip_opts: DinLineOpts = DinLineOpts()
                     zip_opts.width_pt = 506
                     zip_opts.select_all_on_focus = True
-                    ui.label("Tên tệp ZIP")
+                    ui.label(tr("Tên tệp ZIP"))
                     self.name = din_line_edit(ui, "##zip-name", self.name, zip_opts)
-                    ui.inspect_label(ui.last.id, "Tên tệp ZIP")
+                    ui.inspect_label(ui.last.id, tr("Tên tệp ZIP"))
                 self.draw_destination(ui)
             else:
-                ui.label_fit("Đích • " + (self.root if self.destination == "" else self.destination), 0)
+                ui.label_fit(tr("Đích • ") + (self.root if self.destination == "" else self.destination), 0)
             if self.error != "":
                 ui.label_wrap(self.error, 0)
             ui.begin_row()
-            if primary(ui, "Xóa kết quả" if self.verb == "undo-output" else verb_label(self.verb)):
+            if primary(ui, tr("Xóa kết quả") if self.verb == "undo-output" else verb_label(self.verb)):
                 self.start(False)
-            if ui.button("Hủy"):
+            if ui.button(tr("Hủy")):
                 ui.close_modal()
             ui.end_row()
         ui.end_modal()

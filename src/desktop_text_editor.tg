@@ -1,5 +1,6 @@
 """DaoMaiUI editor for a single guarded text draft."""
 
+from app_locale import tr
 from daomaiui.core.context import Ui
 from daomaiui.inputs.text_area import DinAreaOpts, DinTextDoc, din_text_area
 from text_revision import TextRevision
@@ -26,7 +27,7 @@ class TextDraft:
         """Size the document area for the current window."""
         self.options.height_pt = max(115, min(360, ui.screen_h * 1000 // max(1, ui.scale_permille) - 177))
         self.options.read_only = read_only
-        din_text_area(ui, "Nội dung văn bản", self.doc, self.options)
+        din_text_area(ui, tr("Nội dung văn bản"), self.doc, self.options)
 
 class TextEditor:
     """Keep the current draft separate from the file and its read-only preview."""
@@ -78,22 +79,22 @@ class TextEditor:
         source: TextRevision | None = self.source
         if source is None:
             ui.label_wrap(self.message, 0)
-            if ui.button("Đóng trình sửa"):
+            if ui.button(tr("Đóng trình sửa")):
                 self.close(ui)
         else:
             self.draft.draw(ui)
             if self.message != "":
                 ui.label_wrap(self.message, 0)
             if self.discard:
-                ui.label("Bỏ bản sửa chưa lưu?")
+                ui.label(tr("Bỏ bản sửa chưa lưu?"))
             ui.begin_row()
             if self.discard:
-                if ui.button("Bỏ bản sửa"):
+                if ui.button(tr("Bỏ bản sửa")):
                     self.close(ui)
-                if ui.button("Tiếp tục sửa"):
+                if ui.button(tr("Tiếp tục sửa")):
                     self.discard = False
             else:
-                if ui.button("Lưu văn bản") and not busy:
+                if ui.button(tr("Lưu văn bản")) and not busy:
                     try:
                         draft: str = self.draft.doc.text()
                         if draft != source.text:
@@ -102,7 +103,7 @@ class TextEditor:
                         self.close(ui)
                     except Exception as error:
                         self.message = str(error)
-                if ui.button("Đóng trình sửa"):
+                if ui.button(tr("Đóng trình sửa")):
                     if self.draft.doc.text() != source.text:
                         self.discard = True
                     else:

@@ -1,5 +1,6 @@
 """Read and query a bounded OS application catalogue."""
 
+from app_locale import tr
 import browser_host as host
 from browser_core import decode_path
 from browser_process import ProcChild, proc_spawn
@@ -13,22 +14,22 @@ APP_BUFFER = 524288
 def installed_entries(wanted: str) -> list[str]:
     """Read the native catalogue or open one application by its registered identifier."""
     if chr(0) in wanted:
-        raise ValueError("Mã ứng dụng không hợp lệ.")
+        raise ValueError(tr("Mã ứng dụng không hợp lệ."))
     key: list[u8] = wanted.encode_utf8z()
     listing: bool = wanted == ""
     buffer: int = mem.alloc(APP_BUFFER) if listing else 0
     if listing and buffer == 0:
-        raise ValueError("Không thể tải danh sách ứng dụng.")
+        raise ValueError(tr("Không thể tải danh sách ứng dụng."))
     try:
         size: int = int(tigr_registered_apps(key, buffer, i32(APP_BUFFER if listing else 0)))
         if size == -2:
-            raise ValueError("Ứng dụng không còn trong danh mục hệ thống.")
+            raise ValueError(tr("Ứng dụng không còn trong danh mục hệ thống."))
         if size < 0:
-            raise ValueError("Không thể truy cập danh mục ứng dụng hệ thống.")
+            raise ValueError(tr("Không thể truy cập danh mục ứng dụng hệ thống."))
         if not listing:
             return []
         if size > APP_BUFFER:
-            raise ValueError("Danh mục ứng dụng không hợp lệ.")
+            raise ValueError(tr("Danh mục ứng dụng không hợp lệ."))
         fields: list[str] = []
         data: list[int] = []
         for i in range(size):
@@ -96,7 +97,7 @@ class LauncherApps:
             self.running = True
             self.error = ""
         except Exception:
-            self.error = "Không tải được danh mục ứng dụng."
+            self.error = tr("Không tải được danh mục ứng dụng.")
 
     def poll(self) -> None:
         """Read catalogue output without waiting on the UI thread."""
@@ -106,7 +107,7 @@ class LauncherApps:
         result: ProcResult = self.child.result()
         lines: list[str] = result.out_text().replace("\r\n", "\n").split("\n")
         if not result.success() or result.stdout_truncated or lines[0] != "registered-apps":
-            self.error = "Không tải được danh mục ứng dụng."
+            self.error = tr("Không tải được danh mục ứng dụng.")
             return
         apps: list[LauncherApp] = []
         seen: dict[str, bool] = {}

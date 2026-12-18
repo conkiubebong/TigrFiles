@@ -8,7 +8,7 @@
   --accent: #5444b6;
   --accent-soft: #eeebfe;
   --nav: #e9e8f4;
-  --row: 43px;
+  --row: 32px;
 }
 * { box-sizing: border-box; }
 body { margin: 0; min-width: 320px; height: 100dvh; display: flex; flex-direction: column; }
@@ -61,7 +61,7 @@ h1 { font-size: 27px; margin: 0; font-weight: 740; letter-spacing: -.04em; overf
 .name-cell { display: flex; align-items: center; gap: 5px; min-width: 0; }
 .twist, .no-twist { flex: 0 0 23px; height: 25px; border: none; padding: 0; background: transparent; border-radius: 5px; color: var(--accent); font-size: 17px; }
 .twist:hover { background: #e3ddfa; }
-.file-name { min-width: 0; display: flex; gap: 9px; align-items: center; background: transparent; padding: 5px 1px; border: 0; color: #292a3e; text-align: left; }
+.file-name { min-width: 0; display: flex; gap: 9px; align-items: center; background: transparent; padding: 2px 1px; border: 0; color: #292a3e; text-align: left; }
 .file-name span:last-child { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .file-glyph { flex: none; width: 19px; height: 20px; display: grid; place-items: center; border-radius: 5px; font-size: 12px; font-weight: 750; background: #edf0f6; color: #526483; }
 .folder .file-glyph, .zip-folder .file-glyph { background: #f9edce; color: #7e5414; }
@@ -98,3 +98,7 @@ h1 { font-size: 27px; margin: 0; font-weight: 740; letter-spacing: -.04em; overf
   .section-top { padding: 17px; }
   .empty-preview { min-height: 155px; }
 }
+
+.language-control { display: flex; align-items: center; gap: 6px; font-size: 12px; color: var(--muted); }
+.language-control select { min-height: 30px; border: 1px solid var(--line); border-radius: 7px; background: var(--paper, #fff); color: var(--ink); padding: 2px 6px; }
+@media (max-width: 600px) { .language-control span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); } }

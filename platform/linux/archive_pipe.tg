@@ -1,5 +1,6 @@
 """Input and live progress for the native ZIP worker pipe on Debian."""
 
+from app_locale import tr
 from posix import PosixBytes, posix_read_all, posix_write_all
 from tigr_http._bytes import ascii_bytes
 
@@ -9,9 +10,9 @@ def read_selection(limit: int) -> list[int]:
     """Read a bounded selection from the child's standard input."""
     reply: PosixBytes = posix_read_all(0, limit + 1)
     if reply.err != 0:
-        raise ValueError("Không đọc được vùng chọn ZIP.")
+        raise ValueError(tr("Không đọc được vùng chọn ZIP."))
     if reply.truncated or len(reply.data) > limit:
-        raise ValueError("Danh sách đường dẫn ZIP quá dài.")
+        raise ValueError(tr("Danh sách đường dẫn ZIP quá dài."))
     return reply.data
 
 def report_zip(count: int, processed: int, total: int) -> None:

@@ -1,5 +1,6 @@
 """Use Windows' registered handlers and native Open With dialog."""
 
+from app_locale import tr
 import mem
 from win32.errors import last_error
 from win32.text import wide
@@ -24,14 +25,14 @@ def shell_open(path: str, chooser: bool, application: str) -> str:
     """Launch the default association or ask Windows to choose an application."""
     initialized: i32 = CoInitializeEx(0, u32(6))
     if initialized < i32(0):
-        raise ValueError("Không thể khởi tạo trình mở tệp Windows.")
+        raise ValueError(tr("Không thể khởi tạo trình mở tệp Windows."))
     info: int = 0
     try:
         name: list[u16] = wide(path)
         size: int = 24 if chooser else 112
         info = mem.alloc(size + len(name) * 2)
         if info == 0:
-            raise ValueError("Không thể chuẩn bị dữ liệu mở tệp.")
+            raise ValueError(tr("Không thể chuẩn bị dữ liệu mở tệp."))
         for offset in range(0, size, 8):
             mem.write_i64(info + offset, 0)
         packed: int = info + size
@@ -45,7 +46,7 @@ def shell_open(path: str, chooser: bool, application: str) -> str:
             mem.write_i64(info + 24, packed)
             mem.write_u32(info + 48, 1)
             if ShellExecuteExW(info) == i32(0):
-                raise ValueError("Windows không mở được mục này (mã " + str(last_error()) + ").")
+                raise ValueError(tr("Windows không mở được mục này (mã ") + str(last_error()) + ").")
             return "opened"
         # OPENASINFO (x64) with OAIF_EXEC.
         mem.write_i64(info, packed)
@@ -54,7 +55,7 @@ def shell_open(path: str, chooser: bool, application: str) -> str:
         if result == i32(-2147023673):
             return "cancelled"
         if result < i32(0):
-            raise ValueError("Windows không mở được hộp thoại chọn ứng dụng.")
+            raise ValueError(tr("Windows không mở được hộp thoại chọn ứng dụng."))
         return "opened"
     finally:
         if info != 0:
@@ -80,12 +81,12 @@ def tigr_open_recycle_bin() -> i32:
 def trash_path(path: str) -> None:
     """Recycle a verified physical path using the Windows Shell."""
     if tigr_recycle(wide(path)) != i32(1):
-        raise ValueError("Windows không chuyển được mục này vào Thùng rác.")
+        raise ValueError(tr("Windows không chuyển được mục này vào Thùng rác."))
 
 def open_trash() -> None:
     """Open the Windows Recycle Bin for browsing and recovery."""
     if tigr_open_recycle_bin() != i32(1):
-        raise ValueError("Windows không mở được Thùng rác.")
+        raise ValueError(tr("Windows không mở được Thùng rác."))
 
 @extern("C", dll="tigr_shell.dll", name="tigr_registered_apps")
 def tigr_registered_apps(id: list[u8], output: int, capacity: i32) -> i32:

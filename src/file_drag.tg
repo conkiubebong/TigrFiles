@@ -1,5 +1,6 @@
 """State and hit testing for file transfers within one native window."""
 
+from app_locale import tr
 from daomaiui.core.context import Ui
 from daomaiui.core.types import DUI_EV_FOCUS, DUI_EV_POINTER_UP, DUI_EV_STRIDE, DUI_KEY_ESCAPE
 from desktop_model import DesktopPane, DesktopRow, parent_path
@@ -79,7 +80,7 @@ class FileDrag:
         self.owner = owner
         self.tab_id = tab_id
         self.sources = pane.chosen() if row.path in pane.checked else [row.path]
-        self.title = self.sources[0].split("/")[-1] if len(self.sources) == 1 else str(len(self.sources)) + " mục"
+        self.title = self.sources[0].split("/")[-1] if len(self.sources) == 1 else str(len(self.sources)) + tr(" mục")
 
     def target(self, path: str, rank: int, x: int, y: int, w: int, h: int) -> None:
         """Prefer a folder row or column over the underlying pane."""
@@ -94,13 +95,13 @@ class FileDrag:
     def reject(self, copy: bool) -> str:
         """Reject self-drops, descendant drops and moves back into the same folder."""
         if self.rank == 0 or self.destination == chr(0):
-            return "Không có thư mục đích"
+            return tr("Không có thư mục đích")
         folded: str = self.destination.lower() if host.IS_WINDOWS else self.destination
         relocates: bool = copy
         for source in self.sources:
             compare: str = source.lower() if host.IS_WINDOWS else source
             if folded == compare or folded.startswith(compare + "/"):
-                return "Đích nằm trong mục đang kéo"
+                return tr("Đích nằm trong mục đang kéo")
             if not same_path(parent_path(source), self.destination):
                 relocates = True
-        return "" if relocates else "Mục đã ở thư mục này"
+        return "" if relocates else tr("Mục đã ở thư mục này")

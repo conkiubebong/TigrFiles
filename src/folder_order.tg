@@ -1,5 +1,7 @@
 """Sort and grouping preferences shared by panes in a workspace."""
 
+from app_locale import tr
+
 from browser_calendar import calendar_parts
 
 SORT_LABELS: list[str] = ["Tên", "Dung lượng", "Ngày sửa", "Loại"]

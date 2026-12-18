@@ -1,5 +1,6 @@
 """Read the main TIFF directory chain and render only the selected page."""
 
+from app_locale import tr
 from image.tiff import TiffImage, decode_tiff
 from image.tiff._ifd import _Directory, _select_directory
 from image.tiff._raster import _decode_page
@@ -50,4 +51,4 @@ def tiff_packet(data: list[int], bound: int, max_pixels: int, page: int = -1) ->
     except Exception:
         reply: list[int] = page_packet(0, 0, count)
         reply[0] = PACKET_PAGE_ERROR
-        return reply + utf8("Không thể hiển thị trang TIFF này. Bạn có thể chuyển sang trang khác.")
+        return reply + utf8(tr("Không thể hiển thị trang TIFF này. Bạn có thể chuyển sang trang khác."))

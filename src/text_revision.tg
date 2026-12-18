@@ -1,5 +1,6 @@
 """Bounded UTF-8 document editing with a guarded, staged save."""
 
+from app_locale import tr
 import browser_host as host
 from browser_core import resolve
 from browser_fs import lock_text_edit, publish_text_edit, rename_unoccupied, unlock_text_edit
@@ -33,15 +34,15 @@ class TextEncoding:
 
     def __init__(self, raw: list[int]) -> None:
         if len(raw) > EDIT_LIMIT:
-            raise ValueError("Trình sửa văn bản hỗ trợ tệp tối đa 64 KiB.")
+            raise ValueError(tr("Trình sửa văn bản hỗ trợ tệp tối đa 64 KiB."))
         if not utf8_valid(raw, 0, len(raw)) or 0 in raw:
-            raise ValueError("Chỉ sửa văn bản UTF-8.")
+            raise ValueError(tr("Chỉ sửa văn bản UTF-8."))
         self.bom = len(raw) >= 3 and raw[0:3] == [239, 187, 191]
         text: str = decode_all(raw[3:] if self.bom else raw)
         self.crlf = "\r\n" in text
         remainder: str = text.replace("\r\n", "")
         if "\r" in remainder or (self.crlf and "\n" in remainder):
-            raise ValueError("Tệp dùng nhiều kiểu xuống dòng. Hãy dùng trình sửa ngoài.")
+            raise ValueError(tr("Tệp dùng nhiều kiểu xuống dòng. Hãy dùng trình sửa ngoài."))
         self.text = text.replace("\r\n", "\n") if self.crlf else text
 
     def encode(self, draft: str) -> list[int]:
@@ -49,7 +50,7 @@ class TextEncoding:
         body: str = draft.replace("\n", "\r\n") if self.crlf else draft
         data: list[int] = utf8(("\ufeff" if self.bom else "") + body)
         if len(data) > EDIT_LIMIT or 0 in data:
-            raise ValueError("Nội dung phải là UTF-8 và tối đa 64 KiB.")
+            raise ValueError(tr("Nội dung phải là UTF-8 và tối đa 64 KiB."))
         return data
 
 class TextRevision:
@@ -65,14 +66,14 @@ class TextRevision:
         self.path = resolve(root, relative)
         info: FileInfo = host.lstat(self.path)
         if not info.is_file() or info.nlink != 1 or info.is_readonly():
-            raise ValueError("Cần một tệp thường có quyền ghi và một tên liên kết.")
+            raise ValueError(tr("Cần một tệp thường có quyền ghi và một tên liên kết."))
         if info.size > EDIT_LIMIT:
-            raise ValueError("Trình sửa văn bản hỗ trợ tệp tối đa 64 KiB.")
+            raise ValueError(tr("Trình sửa văn bản hỗ trợ tệp tối đa 64 KiB."))
         self.mode = info.mode
         self.metadata = identity(info)
         self.raw = host.read_range(self.path, 0, EDIT_LIMIT + 1)
         if len(self.raw) != info.size or identity(host.lstat(self.path)) != self.metadata:
-            raise ValueError("Tệp thay đổi trong lúc đọc. Hãy mở lại.")
+            raise ValueError(tr("Tệp thay đổi trong lúc đọc. Hãy mở lại."))
         self.encoding = TextEncoding(self.raw)
         self.text = self.encoding.text
 
@@ -81,7 +82,7 @@ class TextRevision:
         data: list[int] = self.encoding.encode(draft)
         path: str = resolve(root, relative)
         if not same_path(path, self.path):
-            raise ValueError("Vị trí của tệp đã thay đổi. Bản sửa vẫn được giữ.")
+            raise ValueError(tr("Vị trí của tệp đã thay đổi. Bản sửa vẫn được giữ."))
         lock: int = lock_text_edit(path)
         stage: str = ""
         keep: bool = False
@@ -91,16 +92,16 @@ class TextRevision:
             backup: str = host.path_join(stage, "original")
             host.write_atomic(payload, data, self.mode)
             if not same_path(resolve(root, relative), path) or identity(host.lstat(path)) != self.metadata or host.read_range(path, 0, EDIT_LIMIT + 1) != self.raw:
-                raise ValueError("Tệp đã thay đổi trên đĩa. Bản sửa vẫn được giữ.")
+                raise ValueError(tr("Tệp đã thay đổi trên đĩa. Bản sửa vẫn được giữ."))
             try:
                 publish_text_edit(path, payload, backup, self.mode)
             except Exception:
                 keep = keep_text_backup(path, backup)
                 if keep:
-                    raise ValueError("Không thể thay tệp. Bản gốc còn tại " + backup)
+                    raise ValueError(tr("Không thể thay tệp. Bản gốc còn tại ") + backup)
                 raise
         finally:
             unlock_text_edit(lock)
             if stage != "" and not keep:
                 clean_stage(stage)
-        return "Đã lưu văn bản."
+        return tr("Đã lưu văn bản.")

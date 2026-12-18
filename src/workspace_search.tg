@@ -1,5 +1,6 @@
 """Reuse short-lived filename index snapshots across workspace queries."""
 
+from app_locale import tr
 import browser_host as host
 from browser_core import BrowserEntry, decode_path
 from browser_process import ProcChild, proc_spawn
@@ -98,7 +99,7 @@ class WorkspaceSearch:
 
     def accept(self, result: ProcResult) -> None:
         """Decode bounded results from the active query process."""
-        self.status = "Không đọc được kết quả tìm kiếm."
+        self.status = tr("Không đọc được kết quả tìm kiếm.")
         if not result.success() or result.stdout_truncated:
             return
         text: str = result.out_text().replace("\r\n", "\n")
@@ -126,11 +127,11 @@ class WorkspaceSearch:
         self.rows = fresh
         self.results_revision += 1
         self.local_rows = local
-        self.status = str(len(self.rows)) + " kết quả"
+        self.status = str(len(self.rows)) + tr(" kết quả")
         if lines[0] == "limited":
-            self.status += " · Đã đạt giới hạn tìm kiếm"
+            self.status += tr(" · Đã đạt giới hạn tìm kiếm")
         if lines[1] != "0":
-            self.status += " · " + lines[1] + " thư mục không đọc được"
+            self.status += " · " + lines[1] + tr(" thư mục không đọc được")
 
     def set_locations(self, locations: list[str]) -> None:
         """Replace the scope and abandon all results from the previous one."""
@@ -177,18 +178,18 @@ class WorkspaceSearch:
                 command.timeout_ms = 15000
                 self.child = proc_spawn(command)
                 self.running = True
-                self.status = "Đang tìm trong chỉ mục…"
+                self.status = tr("Đang tìm trong chỉ mục…")
             except Exception:
-                self.status = "Không thể bắt đầu tìm kiếm."
+                self.status = tr("Không thể bắt đầu tìm kiếm.")
 
     def message(self) -> str:
         """Report the state of the current filename query to either search view."""
         if not self.ready and self.indexing:
-            return "Đang lập chỉ mục tên tệp…"
+            return tr("Đang lập chỉ mục tên tệp…")
         if not self.ready and self.build_error:
-            return "Không thể lập chỉ mục tên tệp."
+            return tr("Không thể lập chỉ mục tên tệp.")
         if self.starting and len(self.rows) == 0:
-            return "Đang chuẩn bị tìm kiếm…"
+            return tr("Đang chuẩn bị tìm kiếm…")
         return self.status
 
     def leave(self) -> None:

@@ -1,5 +1,6 @@
 """DaoMaiUI properties and desktop application selection."""
 
+from app_locale import tr
 import browser_host as host
 from browser_core import decode_path
 from browser_process import ProcChild, proc_spawn
@@ -52,11 +53,11 @@ class ShellActions:
             self.page = 0
         if command == "trash-list":
             self.trash = []
-        self.notice = "Đang đọc thuộc tính…" if command == "properties" else "Đang mở qua hệ điều hành…"
+        self.notice = tr("Đang đọc thuộc tính…") if command == "properties" else tr("Đang mở qua hệ điều hành…")
         if command == "trash-list":
-            self.notice = "Đang đọc Thùng rác…"
+            self.notice = tr("Đang đọc Thùng rác…")
         elif command == "trash-restore":
-            self.notice = "Đang khôi phục mục…"
+            self.notice = tr("Đang khôi phục mục…")
         try:
             args: ProcCommand = ProcCommand(host.module_path())
             args.args = ["--shell-worker", root, relative, command, app]
@@ -67,7 +68,7 @@ class ShellActions:
             self.child = proc_spawn(args)
             self.running = True
         except Exception:
-            self.notice = "Không thể bắt đầu tác vụ desktop."
+            self.notice = tr("Không thể bắt đầu tác vụ desktop.")
 
     def poll(self) -> None:
         """Collect a bounded reply and show the actual result in the workspace."""
@@ -75,7 +76,7 @@ class ShellActions:
             return
         self.running = False
         reply: ProcResult = self.child.result()
-        self.notice = "Hệ điều hành không trả về kết quả."
+        self.notice = tr("Hệ điều hành không trả về kết quả.")
         if not reply.success() or reply.stdout_truncated:
             return
         lines: list[str] = reply.out_text().replace("\r\n", "\n").split("\n")
@@ -86,18 +87,18 @@ class ShellActions:
                 self.notice = decode_path(lines[1])
             elif lines[0] == "opened":
                 self.opened = True
-                self.notice = "Đã gửi mục đến ứng dụng hệ thống."
+                self.notice = tr("Đã gửi mục đến ứng dụng hệ thống.")
             elif lines[0] == "trash-opened":
-                self.notice = "Đã mở Thùng rác hệ thống."
+                self.notice = tr("Đã mở Thùng rác hệ thống.")
             elif lines[0] == "trash-list":
                 for i in range(1, len(lines)):
                     fields: list[str] = lines[i].split("|")
                     if len(fields) == 3:
                         self.trash.extend([decode_path(fields[0], 8192), decode_path(fields[1], 8192), decode_path(fields[2])])
-                self.notice = "" if len(self.trash) > 0 else "Thùng rác không có mục để hiển thị."
+                self.notice = "" if len(self.trash) > 0 else tr("Thùng rác không có mục để hiển thị.")
             elif lines[0] == "trash-restored" and len(lines) >= 2:
                 message: str = decode_path(lines[1])
-                self.notice = message if message != "" else "Đã khôi phục về vị trí gốc."
+                self.notice = message if message != "" else tr("Đã khôi phục về vị trí gốc.")
                 self.trash_restored = True
                 for i in range(0, len(self.trash), 3):
                     if self.trash[i] == self.relative:
@@ -115,9 +116,9 @@ class ShellActions:
                     if len(fields) == 2:
                         self.apps.append(decode_path(fields[0]))
                         self.apps.append(decode_path(fields[1]))
-                self.notice = "" if len(self.apps) > 0 else "Không có ứng dụng đã đăng ký cho loại mục này."
+                self.notice = "" if len(self.apps) > 0 else tr("Không có ứng dụng đã đăng ký cho loại mục này.")
         except Exception:
-            self.notice = "Không đọc được kết quả từ hệ điều hành."
+            self.notice = tr("Không đọc được kết quả từ hệ điều hành.")
 
     def stop(self) -> None:
         """Stop only the helper, leaving launched desktop applications running."""
@@ -129,7 +130,7 @@ class ShellActions:
         """Browse current trash entries and restore one to its original location."""
         if not ui.begin_modal(TRASH_VIEW, 624):
             return
-        ui.label("Thùng rác")
+        ui.label(tr("Thùng rác"))
         ui.separator()
         count: int = len(self.trash) // 3
         restore: int = -1
@@ -140,7 +141,7 @@ class ShellActions:
             if self.trash[i * 3 + 2] != "":
                 ui.label(self.trash[i * 3 + 2])
             ui.begin_disabled(self.running)
-            if ui.button("Khôi phục " + host.path_base(original)):
+            if ui.button(tr("Khôi phục ") + host.path_base(original)):
                 restore = i
             ui.end_disabled()
             ui.separator()
@@ -149,20 +150,20 @@ class ShellActions:
             ui.label_wrap(self.notice, 0)
         ui.begin_row()
         ui.begin_disabled(self.running or self.page == 0)
-        if ui.button("Trang trước"):
+        if ui.button(tr("Trang trước")):
             self.page -= 1
         ui.end_disabled()
         ui.begin_disabled(self.running or (self.page + 1) * 5 >= count)
-        if ui.button("Trang sau"):
+        if ui.button(tr("Trang sau")):
             self.page += 1
         ui.end_disabled()
         ui.begin_disabled(self.running)
-        if ui.button("Làm mới"):
+        if ui.button(tr("Làm mới")):
             self.start(root, "", "trash-list")
-        if ui.button("Mở Thùng rác hệ thống"):
+        if ui.button(tr("Mở Thùng rác hệ thống")):
             self.start(root, "", "open-trash")
         ui.end_disabled()
-        if ui.button("Đóng Thùng rác"):
+        if ui.button(tr("Đóng Thùng rác")):
             ui.close_modal()
         ui.end_row()
         ui.end_modal()
@@ -173,26 +174,26 @@ class ShellActions:
         """Render verified on-disk metadata with a platform-appropriate mode."""
         if not ui.begin_modal(PROPERTIES, 574):
             return
-        ui.label("Thuộc tính")
+        ui.label(tr("Thuộc tính"))
         ui.separator()
         if len(self.info) == 5:
-            ui.label_fit("Tên  ·  " + host.path_base(self.info[0]), 0)
-            ui.label_fit("Đường dẫn  ·  " + self.info[0], 0)
+            ui.label_fit(tr("Tên  ·  ") + host.path_base(self.info[0]), 0)
+            ui.label_fit(tr("Đường dẫn  ·  ") + self.info[0], 0)
             folder: bool = self.info[1] == "folder"
             extension: str = host.path_ext(self.info[0])
-            kind: str = "Thư mục" if folder else extension.upper()[1:] if extension != "" else "Tệp"
-            ui.label("Loại  ·  " + kind)
+            kind: str = tr("Thư mục") if folder else extension.upper()[1:] if extension != "" else tr("Tệp")
+            ui.label(tr("Loại  ·  ") + kind)
             if not folder:
-                ui.label("Dung lượng  ·  " + self.info[2] + " byte")
-            ui.label("Ngày sửa  ·  " + modified_text(int(self.info[3])))
+                ui.label(tr("Dung lượng  ·  ") + self.info[2] + " byte")
+            ui.label(tr("Ngày sửa  ·  ") + modified_text(int(self.info[3])))
             mode: int = int(self.info[4])
             if host.IS_WINDOWS:
-                ui.label("Chỉ đọc  ·  " + ("Có" if mode & 146 == 0 else "Tắt"))
+                ui.label(tr("Chỉ đọc  ·  ") + (tr("Có") if mode & 146 == 0 else tr("Tắt")))
             else:
-                ui.label("Quyền Unix  ·  " + str((mode >> 6) & 7) + str((mode >> 3) & 7) + str(mode & 7))
+                ui.label(tr("Quyền Unix  ·  ") + str((mode >> 6) & 7) + str((mode >> 3) & 7) + str(mode & 7))
         else:
             ui.label_wrap(self.notice, 0)
-        if ui.button("Đóng"):
+        if ui.button(tr("Đóng")):
             ui.close_modal()
         ui.end_modal()
 
@@ -200,7 +201,7 @@ class ShellActions:
         """Use the desktop's registered Linux apps without editing associations."""
         if not ui.begin_modal(CHOOSE_APP, 540):
             return
-        ui.label("Mở bằng")
+        ui.label(tr("Mở bằng"))
         ui.label_fit(self.relative, 0)
         ui.separator()
         picked: str = ""
@@ -214,14 +215,14 @@ class ShellActions:
             ui.pop_id()
         ui.begin_row()
         ui.begin_disabled(self.page == 0)
-        if ui.button("Trang trước"):
+        if ui.button(tr("Trang trước")):
             self.page -= 1
         ui.end_disabled()
         ui.begin_disabled((self.page + 1) * 6 >= count)
-        if ui.button("Trang sau"):
+        if ui.button(tr("Trang sau")):
             self.page += 1
         ui.end_disabled()
-        if ui.button("Đóng") or picked != "":
+        if ui.button(tr("Đóng")) or picked != "":
             ui.close_modal()
         ui.end_row()
         ui.end_modal()

@@ -1,5 +1,6 @@
 """Read and decode a selected file away from DaoMaiUI's frame loop."""
 
+from app_locale import tr
 import browser_host as host
 from browser_core import TEXT_LIMIT, preview_data, preview_type, resolve
 from image import PngImage, decode_png_bounded
@@ -143,7 +144,7 @@ def load_preview(root: str, path: str, member: str, thumb: bool, page: int = 0, 
                 raise ValueError("Invalid PDF render size")
             packet: list[int] = pdf_packet(data, bound if thumb else edge, page, thumb)
             if len(packet) == 0 and not thumb:
-                return text_packet("PDF được bảo vệ bằng mật khẩu.")
+                return text_packet(tr("PDF được bảo vệ bằng mật khẩu."))
             return packet
         if image_type == "image/png":
             return png_packet(data, bound)
@@ -161,18 +162,18 @@ def load_preview(root: str, path: str, member: str, thumb: bool, page: int = 0, 
             return tiff_packet(data, edge, MAX_SOURCE_PIXELS, page)
         return tiff_packet(data, bound, MAX_SOURCE_PIXELS)
     if preview_type(selected) != "application/octet-stream":
-        return text_packet("Mở bản Web để xem định dạng ảnh này.")
+        return text_packet(tr("Mở bản Web để xem định dạng ảnh này."))
     raw: list[int] = preview_data(actual, member, "application/octet-stream")
     usable: int = len(raw)
     if usable == TEXT_LIMIT:
         while usable > TEXT_LIMIT - 3 and not utf8_valid(raw, 0, usable):
             usable -= 1
     if not utf8_valid(raw, 0, usable) or 0 in raw:
-        return text_packet("Tệp nhị phân hoặc văn bản không dùng UTF-8.")
+        return text_packet(tr("Tệp nhị phân hoặc văn bản không dùng UTF-8."))
     text: str = decode_all(raw[0:usable])
     if len(text) > 12000 or usable < len(raw):
-        text = text[0:12000] + "\n\nChỉ hiển thị phần đầu của tệp."
-    return text_packet(text if text != "" else "(Tệp trống)")
+        text = text[0:12000] + tr("\n\nChỉ hiển thị phần đầu của tệp.")
+    return text_packet(text if text != "" else tr("(Tệp trống)"))
 
 def run_preview(root: str, path: str, member: str, thumb: bool, page: int = 0, edge: int = PREVIEW_EDGE, animate: bool = False, paged: bool = False) -> None:
     """Return either one valid packet or no bytes when a thumbnail is unavailable."""
@@ -181,6 +182,6 @@ def run_preview(root: str, path: str, member: str, thumb: bool, page: int = 0, e
         packet = load_preview(host.real_path(root), path, member, thumb, page, edge, animate, paged)
     except Exception:
         if not thumb:
-            packet = text_packet("Không thể đọc tệp hoặc tệp vượt giới hạn xem trước.")
+            packet = text_packet(tr("Không thể đọc tệp hoặc tệp vượt giới hạn xem trước."))
     if len(packet) != 0:
         write_preview_packet(packet)

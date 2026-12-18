@@ -1,5 +1,6 @@
 """Schedule read-only workers and cache pixels for the visible native workspace."""
 
+from app_locale import tr
 import browser_host as host
 from browser_process import ProcChild, proc_spawn
 from daomaiui.render.images import UiImages
@@ -180,7 +181,7 @@ class WorkspaceMedia:
             self.animation.clear()
             self.preview_key = key
             self.preview_has_image = False
-            self.preview_text = "Không thể tải bản xem trước."
+            self.preview_text = tr("Không thể tải bản xem trước.")
             if len(packet) >= PACKET_HEADER and packet[0] == PACKET_TEXT:
                 if utf8_valid(packet, PACKET_HEADER, len(packet)):
                     self.preview_text = decode_all(packet[PACKET_HEADER:])
@@ -231,7 +232,7 @@ class WorkspaceMedia:
         if not self.preview.running:
             if not self.preview.start(root, key, path, member, False, document, max(0, page), edge):
                 self.preview_key = key
-                self.preview_text = "Không thể mở tiến trình xem trước."
+                self.preview_text = tr("Không thể mở tiến trình xem trước.")
                 self.preview_has_image = False
         return shown
 

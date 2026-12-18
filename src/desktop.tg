@@ -1,5 +1,6 @@
 """Native launcher for Tigr Files."""
 
+from app_locale import initialize_locale, tr
 import sys
 from build_info import BUILD_INFO
 import browser_host as host
@@ -43,15 +44,16 @@ def update_global_shortcut(window: UiWindow, app: DesktopView, chord: int) -> No
         app.global_shortcut = chord
         if chord != 0:
             app.settings.global_chord = chord
-        app.shortcut_notice = "Đã bật " + name + " toàn hệ thống." if chord != 0 else "Đã tắt " + name + " toàn hệ thống."
+        app.shortcut_notice = tr("Đã bật ") + name + tr(" toàn hệ thống.") if chord != 0 else tr("Đã tắt ") + name + tr(" toàn hệ thống.")
     elif state < 0:
-        app.shortcut_notice = name + " toàn hệ thống cần phiên X11."
+        app.shortcut_notice = name + tr(" toàn hệ thống cần phiên X11.")
     else:
-        app.shortcut_notice = "Không đăng ký được " + name + " toàn hệ thống. Có thể phím đang được ứng dụng khác sử dụng."
+        app.shortcut_notice = tr("Không đăng ký được ") + name + tr(" toàn hệ thống. Có thể phím đang được ứng dụng khác sử dụng.")
     app.files.notice = app.shortcut_notice
 
 def main() -> None:
     """Open the platform window and render the shared DaoMaiUI workspace."""
+    initialize_locale()
     args: list[str] = sys.argv[1:] if host.IS_WINDOWS else sys.argv
     if len(args) == 1 and args[0] == "--clipboard-read":
         clipboard_worker()
@@ -269,14 +271,14 @@ def main() -> None:
             app.requested_root = ""
             try:
                 if not host.is_dir(target) or not same_path(host.real_path(target), target):
-                    raise ValueError("Vị trí không còn truy cập được.")
+                    raise ValueError(tr("Vị trí không còn truy cập được."))
                 location: str = item if folder else parent_path(item)
                 if not host.is_dir(resolve(target, location)):
-                    raise ValueError("Thư mục không còn truy cập được.")
+                    raise ValueError(tr("Thư mục không còn truy cập được."))
                 if item != "":
                     resolve(target, item)
                 if not session.save(app.session_state()):
-                    raise ValueError("Không thể lưu phiên làm việc.")
+                    raise ValueError(tr("Không thể lưu phiên làm việc."))
                 next_app: DesktopView = DesktopView(target, font_id)
                 next_session: SessionStore = SessionStore(target, directory)
                 next_app.restore_session(next_session.load())
@@ -352,7 +354,7 @@ def main() -> None:
         app.poll_files(50)
     saved: bool = not persistent or session.save(app.session_state())
     if not saved:
-        print("Không thể lưu phiên làm việc.")
+        print(tr("Không thể lưu phiên làm việc."))
     if smoke_session:
         assert saved and count > 0
         print("DaoMaiUI session " + args[1].split("-")[-1] + " passed")
