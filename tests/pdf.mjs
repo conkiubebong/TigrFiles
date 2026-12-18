@@ -9,7 +9,7 @@ const exec = promisify(execFile);
 const linux = process.platform === "linux";
 const binary = process.env.TIGR_NATIVE_BIN;
 assert(binary, "Set TIGR_NATIVE_BIN to the native desktop launcher");
-const local = await mkdtemp(resolve("out/pdf-fixture-"));
+const local = await mkdtemp(resolve(process.env.TIGR_TEST_VOLUME ?? "out", "pdf-fixture-"));
 
 function sampleDocument() {
   const pages = [

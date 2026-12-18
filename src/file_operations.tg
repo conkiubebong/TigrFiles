@@ -50,6 +50,12 @@ def same_path(left: str, right: str) -> bool:
     """Compare canonical paths using the current host's case convention."""
     return left.lower() == right.lower() if host.IS_WINDOWS else left == right
 
+def filesystem_error(error: FsError) -> str:
+    """Explain write protection without relying on the system message language."""
+    if error.code == (19 if host.IS_WINDOWS else 30):
+        return "Ổ đĩa chỉ đọc. Không thể thay đổi tệp hoặc thư mục. " + str(error)
+    return str(error)
+
 def nested_path(parent: str, child: str) -> bool:
     """Check whether the child is equal to or below the source directory."""
     prefix: str = parent if parent.endswith(host.SEP) else parent + host.SEP
@@ -366,6 +372,8 @@ def stage_archive(sources: list[str], destination: str, name: str, keep_both: bo
         result = publish(payload, destination, name, extracting, keep_both)
     except ArchiveCancelled as error:
         result = FileResult("cancelled", "", str(error))
+    except FsError as error:
+        result = FileResult("error", "", filesystem_error(error))
     except Exception as error:
         result = FileResult("error", "", str(error))
     return publish_result(stage, result)
@@ -476,6 +484,8 @@ def staged(source: str, destination: str, name: str, info: FileInfo, keep_both: 
         result = publish(payload, destination, name, info.is_dir(), keep_both)
         if result.state == "done" and cross_move:
             result = finish_cross(source, result, original, info)
+    except FsError as error:
+        result = FileResult("error", "", filesystem_error(error))
     except Exception as error:
         result = FileResult("error", "", str(error))
     return publish_result(stage, result)

@@ -7,7 +7,7 @@ import {singleEntryZip} from "./zip-fixture.mjs";
 
 const binary = process.env.TIGR_NATIVE_BIN;
 assert(binary, "Set TIGR_NATIVE_BIN to the native launcher with libmpv available");
-const root = await mkdtemp(resolve("out/video-fixture-"));
+const root = await mkdtemp(resolve(process.env.TIGR_TEST_VOLUME ?? "out", "video-fixture-"));
 await copyFile("tests/fixtures/media/motion.mp4", join(root, "Video thử.mp4"));
 await writeFile(join(root, "đọc.txt"), "Kiểm tra dừng video khi chọn tệp khác.");
 await writeFile(join(root, "Lỗi.wav"), "Invalid audio fixture");

@@ -1,13 +1,14 @@
 """Private subprocess entry and line protocol used by the desktop file dialog."""
 
 import browser_host as host
-from file_operations import FileResult, create_archive, extract_archive, perform
+from file_operations import FileResult, create_archive, extract_archive, filesystem_error, perform
 from archive_task import ArchiveCancelled
 from archive_pipe import read_selection
 from archive_request import ZIP_ENTRIES, ZIP_PATH_BYTES, ZIP_SELECTION_BYTES
 from browser_core import decode_path, resolve
 from browser_shell import finish_shell_worker, trash_path
 from tigrfs.path import is_abs
+from tigrfs.types import FsError
 from hexcodec import bytes_to_hex
 from tigr_http._bytes import decode_all, utf8, utf8_valid
 
@@ -61,6 +62,8 @@ def execute_file_operation(args: list[str]) -> None:
                 result = perform(root, args[2], args[3], args[4], args[5], args[6] == "keep", framed, transfer)
     except ArchiveCancelled as error:
         result = FileResult("cancelled", "", str(error))
+    except FsError as error:
+        result = FileResult("error", "", filesystem_error(error))
     except ValueError as error:
         result = FileResult("error", "", str(error))
     except Exception as error:

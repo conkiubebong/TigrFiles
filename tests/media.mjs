@@ -8,7 +8,7 @@ const exec = promisify(execFile);
 const linux = process.platform === "linux";
 const binary = process.env.TIGR_NATIVE_BIN;
 assert(binary, "Set TIGR_NATIVE_BIN to the native launcher");
-const local = await mkdtemp(resolve("out/media-fixture-"));
+const local = await mkdtemp(resolve(process.env.TIGR_TEST_VOLUME ?? "out", "media-fixture-"));
 const images = [
   ["ảnh thử.png", 144, 72, [40, 30, 240, 255], "iVBORw0KGgoAAAANSUhEUgAAAJAAAABICAIAAACWSeutAAAAxklEQVR4nO3RQQ3AIADAQJgQ3vhXhoRp4EWa3Clo0nnWHnR8rwO4Y1iMYTGGxRgWY1iMYTGGxRgWY1iMYTGGxRgWY1iMYTGGxRgWY1iMYTGGxRgWY1iMYTGGxRgWY1iMYTGGxRgWY1iMYTGGxRgWY1iMYTGGxRgWY1iMYTGGxRgWY1iMYTGGxRgWY1iMYTGGxRgWY1iMYTGGxRgWY1iMYTGGxRgWY1iMYTGGxRgWY1iMYTGGxRgWY1iMYTGGxRgWY1iMYaPlBzs+AcYlHKbPAAAAAElFTkSuQmCC"],
   ["ảnh thử.gif", 144, 72, [70, 170, 30, 255], "R0lGODdhkABIAIEAAB6qRgAAAAAAAAAAACwAAAAAkABIAEAIpQABCBxIsKDBgwgTKlzIsKHDhxAjSpxIsaLFixgzatzIsaPHjyBDihxJsqTJkyhTqlzJsqXLlzBjypxJs6bNmzhz6tzJs6fPn0CDCh1KtKjRo0iTKl3KtKnTp1CjSp1KtarVq1izat3KtavXr2DDih1LtqzZs2jTql3Ltq3bt3Djyp1Lt67du3jz6t3Lt6/fv4ADCx5MuLDhw4gTK17MuLHjx0gDAgA7"],
