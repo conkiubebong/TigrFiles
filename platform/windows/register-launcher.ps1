@@ -11,6 +11,7 @@ $owner = "org.daomai.TigrFiles"
 $verbs = @(
     @{ key = 'Software\Classes\*\shell\TigrFiles.Select'; label = 'Show in Tigr Files'; args = '--select -- "%1"' }
     @{ key = 'Software\Classes\Directory\shell\TigrFiles.Open'; label = 'Open in Tigr Files'; args = '-- "%1\."' }
+    @{ key = 'Software\Classes\SystemFileAssociations\.zip\shell\TigrFiles.BrowseZip'; label = 'Browse ZIP in Tigr Files'; args = '--browse-zip -- "%1"' }
 )
 $registry = [Microsoft.Win32.Registry]::CurrentUser
 foreach ($verb in $verbs) {

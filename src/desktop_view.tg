@@ -11,7 +11,7 @@ from workspace_video import WorkspaceVideo, video_format, video_time
 from shell_actions import CHOOSE_APP, PROPERTIES, TRASH_VIEW, ShellActions
 from desktop_model import ColumnRows, DesktopPane, DesktopRow, parent_path, rebase_path
 from daomaiui.core.types import DUI_EV_KEY_DOWN, DUI_EV_WHEEL, DUI_EV_STRIDE, DUI_KEY_DELETE, DUI_KEY_ENTER, DUI_KEY_ESCAPE, DUI_KEY_UP, DUI_KEY_DOWN, DUI_KEY_SPACE, DUI_KEY_LEFT, DUI_KEY_RIGHT, DUI_KEY_TAB, DUI_CURSOR_RESIZE_H, DUI_CURSOR_GRAB, DUI_CURSOR_GRABBING, DUI_CURSOR_COPY, DUI_CURSOR_MOVE, DUI_CURSOR_NOT_ALLOWED, DUI_MOD_ALT, DUI_MOD_CTRL, DUI_MOD_SHIFT
-from daomaiui.views.columns import DvwColumns, dvw_columns_begin, dvw_columns_level, dvw_columns_count, dvw_columns_next, dvw_columns_end
+from daomaiui.views.columns import DvwColumns, dvw_columns_begin, dvw_columns_level, dvw_columns_count, dvw_columns_next, dvw_columns_end, dvw_columns_select
 from file_dialog import FileDialog, MODAL_NAME, verb_label
 from workspace_history import HistoryEntry, WorkspaceHistory
 from workspace_search import WorkspaceSearch
@@ -523,7 +523,7 @@ class DesktopView:
         self.tabs.append(pane)
         self.activate(len(self.tabs) - 1)
 
-    def reveal_on_launch(self, item: str) -> None:
+    def reveal_on_launch(self, item: str, archive: bool = False) -> None:
         """Reveal a path in its parent without discarding restored tabs."""
         if self.tabs[self.active].location != "":
             for index in range(len(self.tabs)):
@@ -535,12 +535,24 @@ class DesktopView:
                     self.add_tab("")
                 else:
                     self.tabs[self.active].enter("")
-        self.reveal_in_pane(self.tabs[self.active], item)
+        if archive:
+            self.browse_zip(self.tabs[self.active], item, False)
+        else:
+            self.reveal_in_pane(self.tabs[self.active], item)
 
     def reveal_in_pane(self, pane: DesktopPane, item: str) -> None:
         """Queue the item until the visible listing and its saved order are ready."""
         pane.mode = 0
         pane.pending_reveal = item
+        pane.pending_zip = False
+
+    def browse_zip(self, pane: DesktopPane, item: str, secondary: bool) -> None:
+        """Open the archive in the next Miller column when its parent is ready."""
+        pane.enter(parent_path(item))
+        self.reveal_in_pane(pane, item)
+        pane.pending_zip = True
+        self.preview_second = secondary
+        self.preview_scroll = 0
 
     def close_tab(self, index: int) -> None:
         """Close a tab and remember it for the reopen shortcut."""
@@ -1441,9 +1453,23 @@ class DesktopView:
                 self.set_shortcuts(job.listing)
         if pane.mode != 3 and pane.rows_loaded and pane.pending_reveal != "":
             item: str = pane.pending_reveal
+            archive: bool = pane.pending_zip
             pane.pending_reveal = ""
+            pane.pending_zip = False
             try:
                 pane.reveal_item(item, self.today() if pane.group == 1 else -1)
+                if archive:
+                    pane.column_cache = {}
+                    level: ColumnRows = pane.column_rows(pane.location, "", "folder", pane.name())
+                    for index in range(len(level.rows)):
+                        row: DesktopRow = level.rows[index]
+                        if row.path == item and row.entry.kind == "zip":
+                            pane.columns = DvwColumns()
+                            dvw_columns_select(pane.columns, 0, index)
+                            pane.mode = 2
+                            break
+                    if pane.mode != 2:
+                        self.files.notice = tr("Hãy chọn tệp ZIP.")
             except Exception as error:
                 self.files.notice = str(error)
 
@@ -1567,11 +1593,14 @@ class DesktopView:
             verb: str = ""
             clipboard_action: int = 0
             shell_action: str = ""
+            open_zip: bool = False
             host_ready: bool = item != "" and not self.shell.running and not self.files.running
             if ui.menu_item_enabled(tr("Mở"), host_ready):
                 shell_action = "open"
             if ui.menu_item_enabled(tr("Mở bằng…"), host_ready):
                 shell_action = "choose" if host.IS_WINDOWS else "apps"
+            if ui.menu_item_enabled(tr("Duyệt ZIP"), host_ready and item.lower().endswith(".zip")):
+                open_zip = True
             if ui.menu_item_enabled(tr("Thuộc tính…"), host_ready):
                 shell_action = "properties"
             ui.menu_separator()
@@ -1605,7 +1634,9 @@ class DesktopView:
             if ui.menu_item_enabled(tr("Chuyển vào Thùng rác…"), any_item and not self.files.running and not self.shell.running):
                 verb = "trash"
             ui.end_popup()
-            if shell_action != "":
+            if open_zip:
+                self.browse_zip(pane, item, secondary)
+            elif shell_action != "":
                 self.desktop_action(ui, item, shell_action)
             elif clipboard_action == 1 or clipboard_action == 2:
                 self.copy_selection(pane, clipboard_action == 2)
@@ -1842,6 +1873,9 @@ class DesktopView:
                 if ui.last.double_clicked and row.entry.kind == "folder" and not ui.mod_ctrl() and not ui.mod_shift():
                     pane.enter(row.path)
                     break
+                if ui.last.double_clicked and row.entry.kind == "zip" and not ui.mod_ctrl() and not ui.mod_shift():
+                    self.browse_zip(pane, row.path, secondary)
+                    break
                 if ui.last.double_clicked and row.entry.kind == "file" and row.member == "" and not ui.mod_ctrl() and not ui.mod_shift():
                     self.desktop_action(ui, row.path, "open")
                 if ui.last.secondary_clicked and row.member == "" and row.entry.kind != "special" and not self.files.running:
@@ -1966,6 +2000,9 @@ class DesktopView:
             label(ui, bx + 12, by + tile_h - 22, tile_w - 33, caption, self.small, MUTED)
             if ui.last.double_clicked and row.entry.kind == "folder" and not ui.mod_ctrl() and not ui.mod_shift():
                 pane.enter(row.path)
+                break
+            if ui.last.double_clicked and row.entry.kind == "zip" and not ui.mod_ctrl() and not ui.mod_shift():
+                self.browse_zip(pane, row.path, secondary)
                 break
             if ui.last.double_clicked and row.entry.kind == "file" and not ui.mod_ctrl() and not ui.mod_shift():
                 self.desktop_action(ui, row.path, "open")

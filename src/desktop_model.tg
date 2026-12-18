@@ -126,6 +126,7 @@ class DesktopPane:
     rows_next: bool
     load_version: int
     pending_reveal: str
+    pending_zip: bool
     branch_sequence: int
     branch_queue: list[DesktopRow]
     grid_rows: list[DesktopRow]
@@ -214,6 +215,7 @@ class DesktopPane:
         self.rows_next = False
         self.load_version += 1
         self.pending_reveal = ""
+        self.pending_zip = False
         self.revealed_path = ""
         self.branch_queue = []
         self.grid_rows = []
@@ -699,6 +701,7 @@ class DesktopPane:
         keep: list[DesktopRow] = []
         query: str = self.filter.lower()
         for row in level.rows:
-            if (self.show_hidden or not row.entry.hidden) and (row.expandable() or query in row.entry.name.lower()):
+            explicit: bool = row.path == self.revealed_path and row.member == ""
+            if (self.show_hidden or not row.entry.hidden or explicit) and (row.expandable() or query in row.entry.name.lower()):
                 keep.append(row)
         level.rows = keep

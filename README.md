@@ -24,16 +24,16 @@ Bấm dấu mũi tên để bung hoặc thu thư mục ngay tại hàng. Bấm �
 
 ## Mở tệp từ hệ điều hành
 
-Truyền đường dẫn tệp cho chương trình native để mở thư mục chứa, chọn tệp và cuộn danh sách tới hàng tương ứng. Dùng cờ `--select` nếu muốn chọn một thư mục trong thư mục cha. Truyền riêng đường dẫn thư mục để dùng nó làm gốc. Dấu `--` đứng ngay trước đường dẫn cho phép dùng tên giống cờ dòng lệnh.
+Truyền đường dẫn tệp cho chương trình native để mở thư mục chứa và chọn tệp. Với ZIP, Tigr Files mở nội dung ở cột Miller kế bên. Có thể gọi rõ bằng `--browse-zip -- PATH`. Dùng `--select` để chọn tệp ZIP hoặc thư mục trong thư mục cha. Truyền riêng đường dẫn thư mục để dùng nó làm gốc. Dấu `--` đứng ngay trước đường dẫn cho phép dùng tên giống cờ dòng lệnh.
 
-**Windows** chạy hai lệnh sau để thêm hoặc gỡ mục **Show in Tigr Files** cho tệp và **Open in Tigr Files** cho thư mục. Trên Windows 11, tìm các mục này trong **Show more options**.
+**Windows** dùng lệnh đăng ký để thêm **Show in Tigr Files** cho tệp, **Open in Tigr Files** cho thư mục và **Browse ZIP in Tigr Files** cho ZIP. Trên Windows 11, tìm các mục này trong **Show more options**.
 
 ```powershell
 .\register-launcher.ps1 -Action Install
 .\register-launcher.ps1 -Action Remove
 ```
 
-**Debian** đăng ký mục **Tigr Files** trong menu ứng dụng. Khi mở từ menu, Tigr Files dùng thư mục nhà. Trình quản lý tệp có hỗ trợ XDG có thể gọi mục này với một đường dẫn.
+**Debian** đăng ký mục **Tigr Files** trong menu ứng dụng và cho ứng dụng xuất hiện trong **Mở bằng** của tệp ZIP ở trình quản lý tệp hỗ trợ XDG. Khi mở từ menu, Tigr Files dùng thư mục nhà.
 
 ```sh
 sh ./register-launcher.sh install
@@ -194,7 +194,7 @@ Bộ phát sử dụng libmpv nạp khi cần. Trên Debian 13, cài gói `libmp
 
 ```powershell
 pwsh -File ./build.ps1
-Get-Content out/dist/SHA256SUMS-0.54.0
+Get-Content out/dist/SHA256SUMS-0.55.0
 ```
 
 Nếu checkout module nằm ở vị trí khác, truyền `-ModuleRoot` và `-HttpRepo`. Script kiểm SHA-256 của nguồn libwebp trước khi biên dịch bộ giải mã CPU đi kèm. Hai gói portable chứa bộ giải mã, tài sản giao diện, font DejaVu và thông báo giấy phép. Mỗi gói ghi phiên bản compiler, commit, target và thời điểm build trong `build.json`.
