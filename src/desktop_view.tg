@@ -1427,11 +1427,17 @@ class DesktopView:
         if not places.opened:
             places.tree.job.poll("", "", "", "tree")
             return top + 34
-        if not places.ready or action(ui, "machine-refresh", "↻", width - 38, top, 25, 29, self.small, access_name=tr("Cập nhật ổ đĩa")):
-            places.refresh()
-            places.tree.refresh(True)
+        if action(ui, "machine-refresh", "↻", width - 38, top, 25, 29, self.small, access_name=tr("Cập nhật ổ đĩa")):
+            places.request(True)
+        if not places.ready:
+            status: str = tr("Không đọc được danh sách ổ đĩa.") if places.inventory.failed else tr("Đang đọc ổ đĩa…")
+            label(ui, 21, top + 40, width - 37, status, self.small, MUTED)
+            return top + 63
         places.tree.poll(places.locations, places.shares, self.settings.show_hidden)
         start: int = top + 34
+        if places.inventory.failed:
+            label(ui, 21, start + 4, width - 37, tr("Không đọc được danh sách ổ đĩa."), self.small, MUTED)
+            start += 22
         total: int = len(places.tree.rows) * 27
         visible: int = min(total, min(310, max(54, height - start - 112)))
         end: int = start + visible
@@ -3127,6 +3133,7 @@ class DesktopView:
         if pane.mode != 3 and not ui.modal_is_open(LAUNCHER):
             self.search.leave()
         sidebar: int = min(self.side_width, width * 27 // 100) if self.sidebar_open and width >= 620 else 45 if width >= 450 else 0
+        self.machine_places.tick(sidebar >= 100 and self.machine_places.opened)
         preview: int = min(self.preview_width, width * 35 // 100) if self.show_preview and width >= 720 else 0
         if sidebar > 0:
             self.draw_places(ui, pane, height, sidebar)

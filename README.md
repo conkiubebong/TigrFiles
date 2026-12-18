@@ -133,7 +133,7 @@ Khi kéo trong cùng cửa sổ, thả để **di chuyển**, giữ **Ctrl** đ�
 
 ### Máy tính này
 
-Bung **This PC** ở thanh bên để mở các thư mục chuẩn, ổ đĩa đã gắn và các điểm gắn thư mục mạng. Windows dùng đường dẫn thư mục do Shell cấu hình và hiển thị nhãn của ổ cố định khi có. Debian dùng cấu hình XDG và bảng điểm gắn ổ hiện hành. Nút **↻** đọc lại danh sách khi cắm ổ hoặc đổi điểm gắn. Mục **Linux · ext4 images** mở trình duyệt ảnh phân vùng trên cả hai hệ điều hành.
+Bung **This PC** ở thanh bên để mở các thư mục chuẩn, ổ đĩa đã gắn và các điểm gắn thư mục mạng. Windows dùng đường dẫn thư mục do Shell cấu hình và hiển thị nhãn của ổ cố định khi có. Debian dùng cấu hình XDG và bảng điểm gắn ổ hiện hành. Danh sách cập nhật khi cắm, tháo hoặc đổi điểm gắn ổ, đồng thời giữ các nhánh của ổ còn truy cập được. Nút **↻** làm mới danh sách thủ công. Mục **Linux · ext4 images** mở trình duyệt ảnh phân vùng trên cả hai hệ điều hành.
 
 Bấm mũi tên cạnh từng vị trí để bung thư mục con ngay trong thanh bên. Bấm tên để mở thư mục, hoặc **Ctrl+bấm** để mở tab mới nếu thư mục nằm trong không gian hiện tại. Cây chỉ đọc nhánh đã bung, dùng lại các trang đã tải nếu dấu phiên bản thư mục còn khớp, và áp dụng tùy chọn **Show hidden items**. Dùng **Load more** khi một nhánh có nhiều thư mục con.
 
@@ -206,7 +206,7 @@ Bộ phát sử dụng libmpv nạp khi cần. Trên Debian 13, cài gói `libmp
 
 ```powershell
 pwsh -File ./build.ps1
-Get-Content out/dist/SHA256SUMS-0.61.0
+Get-Content out/dist/SHA256SUMS-0.62.0
 ```
 
 Nếu checkout module nằm ở vị trí khác, truyền `-ModuleRoot` và `-HttpRepo`. Script kiểm SHA-256 của nguồn libwebp trước khi biên dịch bộ giải mã CPU đi kèm. Hai gói portable chứa bộ giải mã, tài sản giao diện, font DejaVu và thông báo giấy phép. Mỗi gói ghi phiên bản compiler, commit, target và thời điểm build trong `build.json`.

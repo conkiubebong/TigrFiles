@@ -3,8 +3,13 @@
 import browser_host as host
 import mem
 from clipboard_data import read_packet
-from browser_core import BrowserEntry
+from browser_core import BrowserEntry, decode_path
+from browser_process import ProcChild, proc_spawn
+from file_operations import nested_path
 from folder_worker import FolderJob
+from hexcodec import bytes_to_hex
+from proc_command import ProcCommand
+from tigr_http._bytes import utf8
 
 PERSONAL_PLACES = ["Màn hình nền", "Tài liệu", "Tải xuống", "Nhạc", "Ảnh", "Video", "Đối tượng 3D"]
 DEFAULT_XDG = ["Desktop", "Documents", "Downloads", "Music", "Pictures", "Videos"]
@@ -20,6 +25,128 @@ class MachinePlace:
         self.path = path
         self.name = name
         self.kind = kind
+
+INVENTORY_LIMIT = 524288
+
+def machine_inventory(known: bool) -> list[MachinePlace]:
+    """Gather paths and labels in the inventory worker, without touching the UI."""
+    places: list[MachinePlace] = []
+    home: str = host.environment_value("USERPROFILE" if host.IS_WINDOWS else "HOME")
+    if known and home != "":
+        places.append(MachinePlace(home, "Thư mục cá nhân", "folder"))
+    capacity: int = 32768
+    block: int = mem.alloc(capacity) if known else 0
+    try:
+        if block != 0:
+            for folder in range(len(PERSONAL_PLACES) if host.IS_WINDOWS else len(DEFAULT_XDG)):
+                size: int = host.machine_folder(folder, block, capacity)
+                path: str = read_packet(block, size) if 0 < size and size < capacity else ""
+                if not host.IS_WINDOWS:
+                    if path == "" and home != "":
+                        path = host.path_join(home, DEFAULT_XDG[folder])
+                    if path == home or (path != "" and not host.is_dir(path)):
+                        continue
+                if path != "":
+                    places.append(MachinePlace(path, PERSONAL_PLACES[folder], "folder"))
+    finally:
+        if block != 0:
+            mem.free(block)
+    for item in host.machine_drive_labels():
+        places.append(MachinePlace(item[0], item[1] if item[1] != "" else "Hệ thống tệp", item[2]))
+    return places
+
+def run_machine_inventory(known: bool) -> None:
+    """Emit only complete inventory replies with names encoded for transport."""
+    try:
+        lines: list[str] = []
+        size: int = 32
+        for place in machine_inventory(known):
+            line: str = place.kind + "|" + bytes_to_hex(utf8(place.path)) + "|" + bytes_to_hex(utf8(place.name))
+            size += len(line) + 2
+            if size > INVENTORY_LIMIT:
+                raise ValueError("Machine inventory exceeds reply size")
+            lines.append(line)
+        print("machine")
+        for line in lines:
+            print(line)
+    except Exception:
+        print("error")
+
+class MachineInventory:
+    """Read drive metadata without waiting on the native event loop."""
+
+    child: ProcChild
+    active: bool
+    timed_out: bool
+    deadline: int
+    known: bool
+    failed: bool
+    entries: list[MachinePlace]
+
+    def __init__(self) -> None:
+        self.child = ProcChild()
+        self.active = False
+        self.timed_out = False
+        self.deadline = 0
+        self.known = False
+        self.failed = False
+        self.entries = []
+
+    def start(self, known: bool, now: int) -> None:
+        self.known = known
+        self.failed = False
+        try:
+            command: ProcCommand = ProcCommand(host.module_path())
+            command.args = ["--machine-inventory", "all" if known else "volumes"]
+            command.max_output = INVENTORY_LIMIT
+            command.timeout_ms = -1
+            self.child = proc_spawn(command)
+            self.deadline = now + 12000
+            self.timed_out = False
+            self.active = True
+        except Exception:
+            self.failed = True
+
+    def poll(self, now: int) -> bool:
+        """Report successful snapshots and reclaim canceled workers without waiting."""
+        if not self.active:
+            return False
+        if self.child.pump(0):
+            if not self.timed_out and now >= self.deadline:
+                self.child.kill()
+                self.timed_out = True
+                self.failed = True
+            return False
+        self.active = False
+        result = self.child.result()
+        self.child = ProcChild()
+        if self.timed_out or not result.success() or result.stdout_truncated:
+            self.failed = True
+            return False
+        lines: list[str] = result.out_text().replace("\r\n", "\n").split("\n")
+        if len(lines) < 2 or lines[0] != "machine" or lines[-1] != "":
+            self.failed = True
+            return False
+        rows: list[MachinePlace] = []
+        try:
+            for line in lines[1:-1]:
+                fields: list[str] = line.split("|")
+                if len(fields) != 3 or fields[0] not in ["folder", "drive", "network"]:
+                    raise ValueError("Invalid machine inventory record")
+                path: str = decode_path(fields[1], 32768)
+                if path == "" or chr(0) in path:
+                    raise ValueError("Invalid machine location")
+                rows.append(MachinePlace(path, decode_path(fields[2], 32768), fields[0]))
+        except Exception:
+            self.failed = True
+            return False
+        self.entries = rows
+        return True
+
+    def close(self) -> None:
+        if self.active:
+            self.child.kill()
+            self.child.pump(0)
 
 class MachineTreeRow:
     """One outline row with its system root and relative route."""
@@ -105,6 +232,21 @@ class MachineTree:
                 self.schedule(branch)
         self.dirty = True
 
+    def forget(self, removed: list[str]) -> None:
+        """Discard cached descendants of mounts that have gone away."""
+        if len(removed) == 0:
+            return
+        kept: dict[str, MachineBranch] = {}
+        for path in self.branches:
+            discard: bool = False
+            for root in removed:
+                if nested_path(root, path):
+                    discard = True
+                    break
+            if not discard:
+                kept[path] = self.branches[path]
+        self.branches = kept
+
     def append_place(self, row: MachineTreeRow) -> None:
         """Flatten expanded branches while retaining their depth and stable IDs."""
         self.rows.append(row)
@@ -134,10 +276,11 @@ class MachineTree:
     def rebuild(self, locations: list[MachinePlace], shares: list[MachinePlace]) -> None:
         self.rows = []
         for place in locations:
-            self.append_place(MachineTreeRow(place, place.path, "", place.name + chr(0) + place.path, 0))
+            key: str = (place.name if place.kind == "folder" else place.kind) + chr(0) + place.path
+            self.append_place(MachineTreeRow(place, place.path, "", key, 0))
         self.rows.append(MachineTreeRow(MachinePlace("", "Mạng", "network-header"), "", "", "network", 0))
         for share in shares:
-            self.append_place(MachineTreeRow(share, share.path, "", share.name + chr(0) + share.path, 0))
+            self.append_place(MachineTreeRow(share, share.path, "", share.kind + chr(0) + share.path, 0))
         self.rows.append(MachineTreeRow(MachinePlace("", "Linux · Ảnh ext4", "ext4"), "", "", "ext4", 0))
         self.dirty = False
 
@@ -171,7 +314,7 @@ class MachineTree:
         self.job.poll("", "", "", "tree")
 
 class MachinePlaces:
-    """Load once on expansion and refresh on demand."""
+    """Keep the last good inventory while processing device notifications."""
 
     opened: bool
     ready: bool
@@ -179,6 +322,9 @@ class MachinePlaces:
     locations: list[MachinePlace]
     shares: list[MachinePlace]
     tree: MachineTree
+    inventory: MachineInventory
+    due: int
+    full_refresh: bool
 
     def __init__(self) -> None:
         self.opened = False
@@ -187,35 +333,50 @@ class MachinePlaces:
         self.locations = []
         self.shares = []
         self.tree = MachineTree()
+        self.inventory = MachineInventory()
+        self.due = 0
+        self.full_refresh = True
 
-    def refresh(self) -> None:
-        """Read the known folders and current drives or mount table once."""
-        home: str = host.environment_value("USERPROFILE" if host.IS_WINDOWS else "HOME")
-        locations: list[MachinePlace] = [MachinePlace(home, "Thư mục cá nhân", "folder")] if home != "" else []
+    def request(self, known: bool, delay: int = 0) -> None:
+        """Coalesce device bursts while keeping a pending manual refresh."""
+        if self.due < 0 or not self.full_refresh:
+            self.due = host.monotonic_millis() + delay
+        elif known:
+            self.due = host.monotonic_millis()
+        self.full_refresh = self.full_refresh or known
+
+    def tick(self, visible: bool) -> None:
+        now: int = host.monotonic_millis()
+        if self.inventory.poll(now):
+            self.accept()
+        if visible and not self.inventory.active and self.due >= 0 and now >= self.due:
+            self.inventory.start(self.full_refresh, now)
+            self.due = -1
+            self.full_refresh = False
+
+    def accept(self) -> None:
+        """Replace the mount snapshot and retain unchanged tree expansion state."""
+        locations: list[MachinePlace] = []
         shares: list[MachinePlace] = []
-        capacity: int = 32768
-        block: int = mem.alloc(capacity)
-        try:
-            if block != 0:
-                for folder in range(len(PERSONAL_PLACES) if host.IS_WINDOWS else len(DEFAULT_XDG)):
-                    size: int = host.machine_folder(folder, block, capacity)
-                    path: str = read_packet(block, size) if 0 < size and size < capacity else ""
-                    if not host.IS_WINDOWS:
-                        if path == "" and home != "":
-                            path = host.path_join(home, DEFAULT_XDG[folder])
-                        if path == home or (path != "" and not host.is_dir(path)):
-                            continue
-                    if path != "":
-                        locations.append(MachinePlace(path, PERSONAL_PLACES[folder], "folder"))
-        finally:
-            if block != 0:
-                mem.free(block)
-        for item in host.machine_drive_labels():
-            place: MachinePlace = MachinePlace(item[0], item[1] if item[1] != "" else "Hệ thống tệp", item[2])
+        if not self.inventory.known:
+            for place in self.locations:
+                if place.kind == "folder":
+                    locations.append(place)
+        current_drives: dict[str, bool] = {}
+        for place in self.inventory.entries:
             if place.kind == "network":
                 shares.append(place)
             else:
                 locations.append(place)
+            if place.kind != "folder":
+                current_drives[place.path.lower() if host.IS_WINDOWS else place.path] = True
+        removed: list[str] = []
+        for place in self.locations + self.shares:
+            key: str = place.path.lower() if host.IS_WINDOWS else place.path
+            if place.kind != "folder" and key not in current_drives:
+                removed.append(place.path)
+        self.tree.forget(removed)
+        self.tree.refresh(self.inventory.known)
         self.locations = locations
         self.shares = shares
         self.ready = True

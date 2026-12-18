@@ -44,10 +44,11 @@ class FolderTotal:
                 total += info.size
         return total
 
-def folder_stamp(path: str) -> str:
+def folder_stamp(path: str, mount: bool = False) -> str:
     """Tie a continuation to the observed directory or archive metadata."""
     info = host.lstat(path)
-    return str(info.kind) + ":" + str(info.inode) + ":" + str(info.size) + ":" + str(info.mtime_sec) + ":" + str(info.mtime_nsec)
+    stamp: str = str(info.kind) + ":" + str(info.inode) + ":" + str(info.size) + ":" + str(info.mtime_sec) + ":" + str(info.mtime_nsec)
+    return stamp + ":" + str(mount_key(path)) if mount and not host.IS_WINDOWS else stamp
 
 def run_folder_worker(root: str, path: str, mode: str, member: str, cursor: str) -> None:
     """Emit one ordered listing; hex names keep tabs and newlines unambiguous."""
@@ -75,7 +76,7 @@ def run_folder_worker(root: str, path: str, mode: str, member: str, cursor: str)
             listing.entries.append(BrowserEntry("size", "folder", counter.walk(directory, 0), 0))
         else:
             absolute: str = resolve(host.real_path(root) if mode == "tree" else root, path)
-            stamp = folder_stamp(absolute)
+            stamp = folder_stamp(absolute, mode == "tree")
             if mode == "tree" and cursor == "" and member == stamp:
                 print("unchanged")
                 return
@@ -94,7 +95,7 @@ def run_folder_worker(root: str, path: str, mode: str, member: str, cursor: str)
                 listing = list_entries(absolute, TREE_PAGE, start, True)
             else:
                 listing = list_entries(absolute, DESKTOP_ROW_LIMIT, start)
-            if folder_stamp(absolute) != stamp:
+            if folder_stamp(absolute, mode == "tree") != stamp:
                 print("changed")
                 return
     except Exception:

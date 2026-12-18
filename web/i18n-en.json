@@ -654,5 +654,7 @@
   "Đăng nhập SMB": "Sign in to SMB",
   "Tên đăng nhập": "Username",
   "Miền (tùy chọn)": "Domain (optional)",
-  "Mật khẩu": "Password"
+  "Mật khẩu": "Password",
+  "Đang đọc ổ đĩa…": "Reading drives…",
+  "Không đọc được danh sách ổ đĩa.": "Could not read drives."
 }

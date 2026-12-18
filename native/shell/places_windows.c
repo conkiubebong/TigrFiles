@@ -1,6 +1,62 @@
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
 #include <shlobj.h>
+#include <commctrl.h>
+#include <dbt.h>
+#include <stdint.h>
+
+static HWND watched_window;
+static DWORD drive_mask;
+static ULONGLONG next_drive_check;
+static int volume_notice;
+
+static LRESULT CALLBACK watch_volumes(HWND window, UINT message, WPARAM event,
+                                      LPARAM detail, UINT_PTR id, DWORD_PTR data) {
+    (void)data;
+    if (message == WM_DEVICECHANGE &&
+        (event == DBT_DEVNODES_CHANGED || event == DBT_DEVICEARRIVAL || event == DBT_DEVICEREMOVECOMPLETE))
+        volume_notice = 1;
+    if (message == WM_NCDESTROY) {
+        RemoveWindowSubclass(window, watch_volumes, id);
+        watched_window = NULL;
+    }
+    return DefSubclassProc(window, message, event, detail);
+}
+
+__declspec(dllexport) int tigr_volume_watch_start(uint64_t handle) {
+    HWND window = (HWND)(uintptr_t)handle;
+    if (watched_window || !IsWindow(window)) return 0;
+    if (!SetWindowSubclass(window, watch_volumes, 12350, 0)) return 0;
+    watched_window = window;
+    volume_notice = 0;
+    drive_mask = GetLogicalDrives();
+    next_drive_check = GetTickCount64() + 1000;
+    return 1;
+}
+
+__declspec(dllexport) void tigr_volume_watch_stop(uint64_t handle) {
+    HWND window = (HWND)(uintptr_t)handle;
+    if (!watched_window || watched_window != window) return;
+    RemoveWindowSubclass(window, watch_volumes, 12350);
+    watched_window = NULL;
+}
+
+__declspec(dllexport) int tigr_volume_watch_poll(uint64_t handle) {
+    if (!watched_window || watched_window != (HWND)(uintptr_t)handle) return 0;
+    ULONGLONG now = GetTickCount64();
+    int changed = volume_notice;
+    volume_notice = 0;
+    /* SUBST and network mappings can change the drive mask without a media event. */
+    if (changed || now >= next_drive_check) {
+        DWORD drives = GetLogicalDrives();
+        next_drive_check = now + 1000;
+        if (drives && drives != drive_mask) {
+            drive_mask = drives;
+            changed = 1;
+        }
+    }
+    return changed;
+}
 
 /* Use the current Shell path so OneDrive and other folder redirections work. */
 __declspec(dllexport) int tigr_user_place(int folder, char *output, int capacity) {
