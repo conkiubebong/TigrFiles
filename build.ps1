@@ -19,7 +19,7 @@ try {
     $toolchain = (& $compiler --version | Select-Object -First 1).Trim()
     if ($toolchain -ne $requested.toolchain) { throw "Cần $($requested.toolchain). Đang dùng $toolchain" }
 
-    $version = "0.29.0"
+    $version = "0.30.0"
     $output = (New-Item -ItemType Directory -Path out/dist -Force).FullName
     $stageRoot = (New-Item -ItemType Directory -Path "out/stage/$version" -Force).FullName
     $cache = (New-Item -ItemType Directory -Path out/sources -Force).FullName
@@ -88,14 +88,25 @@ try {
         & $compiler build src/main.tg --target $target --path $compilerRoot --path $selector --path $stamp @include -o (Join-Path $stage $webName)
         $desktopInclude = $include
         if (-not $windows) {
-            # The pinned X11 adapter maps the compose key where XK_space belongs.
+            # Correct the pinned X11 adapter's Space key and carry wheel modifiers.
             $linuxOverlay = Join-Path $cache "daomaiui-x11-overlay"
             $modulePath = "daomaiui/platform/linux_x11.tg"
             $adapter = Get-Content -Raw -LiteralPath (Join-Path $sources["tigr_daomaiui"] $modulePath)
-            if (-not $adapter.Contains("0xFF20, DUI_KEY_SPACE")) { throw "Review the DaoMaiUI X11 Space key fix for the new pin." }
+            $oldWheel = 'inp.wheel(int(events[base + 1]), int(events[base + 2]))'
+            if (-not $adapter.Contains("0xFF20, DUI_KEY_SPACE") -or -not $adapter.Contains($oldWheel)) {
+                throw "Review the DaoMaiUI X11 input corrections for the new pin."
+            }
+            $adapter = $adapter.Replace("0xFF20, DUI_KEY_SPACE", "0x0020, DUI_KEY_SPACE")
+            $adapter = $adapter.Replace("UiInput, DUI_EV_FOCUS", "UiInput, DUI_EV_FOCUS, DUI_EV_WHEEL")
+            $wheelLines = @(
+                'inp.modifiers = _x11_modifiers(int(events[base + 3]))'
+                '                dy = int(events[base + 2])'
+                '                inp.push_event(DUI_EV_WHEEL, int(events[base + 1]), dy, (dy << 4) | inp.modifiers)'
+            )
+            $adapter = $adapter.Replace($oldWheel, ($wheelLines -join [Environment]::NewLine))
             $overlayFile = Join-Path $linuxOverlay $modulePath
             New-Item -ItemType Directory -Path (Split-Path -Parent $overlayFile) -Force | Out-Null
-            $adapter.Replace("0xFF20, DUI_KEY_SPACE", "0x0020, DUI_KEY_SPACE") |
+            $adapter |
                 Set-Content -LiteralPath $overlayFile -Encoding utf8 -NoNewline
             $desktopInclude = @("--path", $linuxOverlay) + $include
         }
@@ -143,7 +154,13 @@ try {
             cc -std=c11 -O2 -fPIC -shared -I "$pdfSource/include" native/pdf/pdf_bridge.c -L "$pdfSource/lib" -lpdfium -o "$stage/libtigr_pdf.so"
             $shimDirectory = Join-Path $sources["tigr_daomaiui"] "native/linux-x11"
             cc -std=c11 -O2 -fPIC -shared native/shell/gio_bridge.c native/shell/clipboard_x11.c -ldl -lX11 -o "$stage/libtigr_shell.so"
-            cc -std=c11 -O2 -fPIC -shared -I $shimDirectory native/shell/hotkey_x11.c -lX11 -o "$stage/libdaomaiui_x11.so"
+            $shim = Get-Content -Raw -LiteralPath (Join-Path $shimDirectory "daomaiui_x11.c")
+            $wheelEvent = "count = record_event(events, capacity, count, DM_X11_WHEEL, 0, dy, 0, 0);"
+            if (-not $shim.Contains($wheelEvent)) { throw "Review the DaoMaiUI X11 wheel event correction for the new pin." }
+            $fixedEvent = "if (event.type == ButtonPress) count = record_event(events, capacity, count, DM_X11_WHEEL, 0, dy, event.xbutton.state, 0);"
+            $shim.Replace($wheelEvent, $fixedEvent) |
+                Set-Content -LiteralPath (Join-Path $linuxOverlay "daomaiui_x11.c") -Encoding utf8 -NoNewline
+            cc -std=c11 -O2 -fPIC -shared -I $linuxOverlay -I $shimDirectory native/shell/hotkey_x11.c -lX11 -o "$stage/libdaomaiui_x11.so"
             cc -std=c11 -O2 -fPIC -shared -I $mpvInclude native/video/mpv_bridge.c -ldl -o "$stage/libtigr_video.so"
             Copy-Item -LiteralPath platform/linux/tigr-files, platform/linux/register-launcher.sh -Destination $stage
             chmod +x "$stage/tigr-files" "$stage/tigr-files-bin" "$stage/tigr-files-web"

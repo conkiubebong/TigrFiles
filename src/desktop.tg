@@ -14,6 +14,7 @@ from native_inspector import poll_inspector
 from file_worker import execute_file_operation
 from search_worker import build_search_index, query_search_index
 from preview_worker import run_preview
+from preview_packet import PREVIEW_EDGE
 from shell_worker import run_shell
 from tigr_http.loopback import Loopback
 from hexcodec import bytes_to_hex
@@ -58,8 +59,10 @@ def main() -> None:
     if len(args) >= 5 and args[0] == "--search-index-query":
         query_search_index([host.real_path(args[1])] + args[5:], host.real_path(args[2]), args[3], args[4])
         return
-    if len(args) in [5, 6] and args[0] == "--preview-worker":
-        run_preview(args[1], args[2], args[3], args[4] == "thumb", int(args[5]) if len(args) == 6 else 0)
+    if len(args) in [5, 6, 7] and args[0] == "--preview-worker":
+        page: int = int(args[5]) if len(args) >= 6 else 0
+        edge: int = int(args[6]) if len(args) == 7 else PREVIEW_EDGE
+        run_preview(args[1], args[2], args[3], args[4] == "thumb", page, edge)
         return
     if len(args) == 5 and args[0] == "--shell-worker":
         run_shell(args[1], args[2], args[3], args[4])

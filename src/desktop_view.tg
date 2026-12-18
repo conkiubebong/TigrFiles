@@ -5,10 +5,11 @@ from daomaiui.inputs.line_edit import DinLineOpts, din_line_edit
 from daomaiui.text.labels import dui_font_handle, dui_text_width
 from daomaiui.text.layout import dui_text_ellipsis, dui_text_wrap
 from workspace_media import WorkspaceMedia
+from preview_packet import PDF_EDGES, PDF_ZOOM, PREVIEW_EDGE
 from workspace_video import WorkspaceVideo, video_format, video_time
 from shell_actions import CHOOSE_APP, PROPERTIES, ShellActions
 from desktop_model import ColumnRows, DesktopPane, DesktopRow, parent_path, rebase_path
-from daomaiui.core.types import DUI_EV_KEY_DOWN, DUI_EV_STRIDE, DUI_KEY_DELETE, DUI_KEY_ENTER, DUI_KEY_ESCAPE, DUI_KEY_UP, DUI_KEY_DOWN, DUI_KEY_SPACE, DUI_KEY_LEFT, DUI_KEY_RIGHT, DUI_KEY_TAB, DUI_CURSOR_RESIZE_H, DUI_CURSOR_COPY, DUI_CURSOR_MOVE, DUI_CURSOR_NOT_ALLOWED, DUI_MOD_ALT, DUI_MOD_CTRL, DUI_MOD_SHIFT
+from daomaiui.core.types import DUI_EV_KEY_DOWN, DUI_EV_WHEEL, DUI_EV_STRIDE, DUI_KEY_DELETE, DUI_KEY_ENTER, DUI_KEY_ESCAPE, DUI_KEY_UP, DUI_KEY_DOWN, DUI_KEY_SPACE, DUI_KEY_LEFT, DUI_KEY_RIGHT, DUI_KEY_TAB, DUI_CURSOR_RESIZE_H, DUI_CURSOR_GRAB, DUI_CURSOR_GRABBING, DUI_CURSOR_COPY, DUI_CURSOR_MOVE, DUI_CURSOR_NOT_ALLOWED, DUI_MOD_ALT, DUI_MOD_CTRL, DUI_MOD_SHIFT
 from daomaiui.views.columns import DvwColumns, dvw_columns_begin, dvw_columns_level, dvw_columns_count, dvw_columns_next, dvw_columns_item, dvw_columns_end
 from file_dialog import FileDialog, MODAL_NAME, verb_label
 from workspace_history import HistoryEntry, WorkspaceHistory
@@ -2168,6 +2169,99 @@ class DesktopView:
         elif active:
             label(ui, x + 24, 309, width - 48, "Đang tải video…", self.small, MUTED)
 
+    def set_pdf_zoom(self, pane: DesktopPane, zoom: int) -> None:
+        """Zoom around the current viewport center, preserving the inspected area."""
+        selected: int = max(0, min(len(PDF_ZOOM) - 1, zoom))
+        before: int = PDF_ZOOM[pane.preview_zoom]
+        after: int = PDF_ZOOM[selected]
+        pane.preview_pan_x = pane.preview_pan_x * after // before
+        pane.preview_pan_y = pane.preview_pan_y * after // before
+        pane.preview_zoom = selected
+
+    def draw_pdf_toolbar(self, ui: Ui, pane: DesktopPane, x: int, top: int, width: int, pages: int) -> None:
+        """Provide page navigation, bounded zoom levels and a fit-page reset."""
+        previous: int = pane.preview_page
+        pane.preview_page = min(pane.preview_page, pages - 1)
+        if action(ui, "pdf-back", "‹", x + 24, top, 34, 30, self.font, False, pane.preview_page > 0, "Trang trước"):
+            pane.preview_page -= 1
+        if action(ui, "pdf-forward", "›", x + width - 58, top, 34, 30, self.font, False, pane.preview_page + 1 < pages, "Trang sau"):
+            pane.preview_page += 1
+        if pane.preview_page != previous:
+            pane.preview_pan_x = 0
+            pane.preview_pan_y = 0
+        page: str = "Trang " + str(pane.preview_page + 1) + " / " + str(pages)
+        tw: int = min(width - 120, dui_text_width(page, self.small))
+        label(ui, x + (width - tw) // 2, top + 6, tw, page, self.small, MUTED)
+        middle: int = x + width // 2
+        second: int = top + 32
+        if action(ui, "pdf-zoom-out", "−", middle - 66, second, 30, 29, self.font, False, pane.preview_zoom > 0, "Thu nhỏ PDF"):
+            self.set_pdf_zoom(pane, pane.preview_zoom - 1)
+        if action(ui, "pdf-fit", "Vừa trang", middle - 34, second, 68, 29, self.small, pane.preview_zoom == 0, True, "Vừa trang PDF"):
+            pane.preview_zoom = 0
+            pane.preview_pan_x = 0
+            pane.preview_pan_y = 0
+        if action(ui, "pdf-zoom-in", "+", middle + 36, second, 30, 29, self.font, False, pane.preview_zoom < len(PDF_ZOOM) - 1, "Phóng to PDF"):
+            self.set_pdf_zoom(pane, pane.preview_zoom + 1)
+        rect(ui, x + 24, top + 64, width - 48, 1, 0, LINE)
+
+    def pdf_wheel(self, ui: Ui, control: bool) -> int:
+        """Normalize the raw upward wheel direction before applying zoom or pan."""
+        ticks: int = 0
+        for i in range(0, len(ui.events), DUI_EV_STRIDE):
+            if ui.events[i] != DUI_EV_WHEEL:
+                continue
+            info: int = ui.events[i + 3]
+            ctrl: bool = (info & DUI_MOD_CTRL != 0) if info != 0 else ui.mod_ctrl()
+            if ctrl == control:
+                if info != 0:
+                    ticks += info >> 4
+                else:
+                    delta: int = ui.events[i + 2]
+                    ticks += -delta if host.IS_WINDOWS else delta
+        return ticks
+
+    def draw_pdf_image(self, ui: Ui, pane: DesktopPane, image: int, x: int, y: int, width: int, height: int) -> None:
+        """Clip the enlarged page and allow pointer, wheel and arrow-key panning."""
+        iw: int = self.media.images.width(image)
+        ih: int = self.media.images.height(image)
+        percent: int = PDF_ZOOM[pane.preview_zoom]
+        scale: int = min(width * 1024 // iw, height * 1024 // ih)
+        page_w: int = max(1, iw * scale * percent // 102400)
+        page_h: int = max(1, ih * scale * percent // 102400)
+        left: int = (width - page_w) // 2
+        top: int = (height - page_h) // 2
+        id: int = ui.make_id("pdf-viewport")
+        ui.interact(id, x, y, width, height, DUI_SENSE_DRAG | DUI_SENSE_HOVER | DUI_SENSE_FOCUS, "image")
+        ui.inspect_label(id, "Vùng xem PDF")
+        if left < 0 or top < 0:
+            if ui.last.dragged:
+                pane.preview_pan_x += ui.last.drag_dx
+                pane.preview_pan_y += ui.last.drag_dy
+                ui.set_cursor(DUI_CURSOR_GRABBING)
+            elif ui.last.hovered:
+                ui.set_cursor(DUI_CURSOR_GRAB)
+            if ui.last.hovered and ui.wheel_y != 0:
+                ticks: int = self.pdf_wheel(ui, False)
+                ui.take_wheel_y()
+                amount: int = ticks * 56 // 120 if host.IS_WINDOWS else ticks * 56
+                if ui.mod_shift():
+                    pane.preview_pan_x += amount
+                else:
+                    pane.preview_pan_y += amount
+            if ui.last.focused:
+                pane.preview_pan_x += (ui.key_count(DUI_KEY_LEFT) - ui.key_count(DUI_KEY_RIGHT)) * 28
+                pane.preview_pan_y += (ui.key_count(DUI_KEY_UP) - ui.key_count(DUI_KEY_DOWN)) * 28
+        pane.preview_pan_x = min(max(0, -left), max(min(0, width - page_w - left), pane.preview_pan_x))
+        pane.preview_pan_y = min(max(0, -top), max(min(0, height - page_h - top), pane.preview_pan_y))
+        ui.inspect_int(id, "zoom_percent", percent)
+        ui.inspect_int(id, "raster_edge", max(iw, ih))
+        ui.inspect_int(id, "pan_x", pane.preview_pan_x)
+        ui.inspect_int(id, "pan_y", pane.preview_pan_y)
+        ui.push_clip(x, y, width, height)
+        ui.paint_image(image, (x + left + pane.preview_pan_x) * 256, (y + top + pane.preview_pan_y) * 256,
+                       page_w * 256, page_h * 256, 2 * 256, 0xFFFFFFFF, 1)
+        ui.pop_clip()
+
     def draw_preview(self, ui: Ui, pane: DesktopPane, x: int, width: int, height: int) -> None:
         """Show the selected member without opening another window."""
         rect(ui, x, 114, width, height - 114, 0, BG)
@@ -2195,20 +2289,21 @@ class DesktopView:
                 return
             pdf: bool = selected.lower().endswith(".pdf")
             if pdf and self.media.pdf_document == document and self.media.pdf_pages > 0:
-                pages: int = self.media.pdf_pages
-                pane.preview_page = min(pane.preview_page, pages - 1)
-                if action(ui, "pdf-back", "‹", x + 24, top, 34, 30, self.font, False, pane.preview_page > 0, "Trang trước"):
-                    pane.preview_page -= 1
-                if action(ui, "pdf-forward", "›", x + width - 58, top, 34, 30, self.font, False, pane.preview_page + 1 < pages, "Trang sau"):
-                    pane.preview_page += 1
-                page_label: str = "Trang " + str(pane.preview_page + 1) + " / " + str(pages)
-                tw: int = min(width - 120, dui_text_width(page_label, self.small))
-                label(ui, x + (width - tw) // 2, top + 6, tw, page_label, self.small, MUTED)
-                top += 36
-                rect(ui, x + 24, top - 2, width - 48, 1, 0, LINE)
-            image: int = self.media.request_preview(self.root, document, pane.preview_file, pane.preview_member, pane.preview_page if pdf else -1)
+                self.draw_pdf_toolbar(ui, pane, x, top, width, self.media.pdf_pages)
+                top += 69
+                if ui.wheel_y != 0 and ui.pointer_x >= x + 23 and ui.pointer_x < x + width - 23 and ui.pointer_y >= top and ui.pointer_y < height - 24:
+                    zoom_wheel: int = self.pdf_wheel(ui, True)
+                    if zoom_wheel != 0:
+                        ui.take_wheel_y()
+                        self.set_pdf_zoom(pane, pane.preview_zoom + (1 if zoom_wheel > 0 else -1))
+            edge: int = PDF_EDGES[pane.preview_zoom] if pdf else PREVIEW_EDGE
+            image: int = self.media.request_preview(self.root, document, pane.preview_file, pane.preview_member, pane.preview_page if pdf else -1, edge)
             if image > 0:
-                self.paint_media(ui, image, x + 23, top, width - 46, max(1, height - top - 24))
+                viewport_h: int = max(1, height - top - 24)
+                if pdf:
+                    self.draw_pdf_image(ui, pane, image, x + 23, top, width - 46, viewport_h)
+                else:
+                    self.paint_media(ui, image, x + 23, top, width - 46, viewport_h)
                 return
             text = self.media.preview_text if self.media.preview_key == self.media.wanted_preview else "Đang tải bản xem trước…"
         if ui.pointer_x >= x and ui.pointer_y >= top and ui.wheel_y != 0:

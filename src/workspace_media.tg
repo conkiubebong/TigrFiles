@@ -3,7 +3,7 @@
 import browser_host as host
 from browser_process import ProcChild, proc_spawn
 from daomaiui.render.images import UiImages
-from preview_packet import MAX_PREVIEW_PACKET, PACKET_HEADER, PACKET_PDF, PACKET_PIXELS, PACKET_TEXT, PDF_HEADER, PREVIEW_EDGE, THUMB_EDGE
+from preview_packet import PACKET_HEADER, PACKET_PDF, PACKET_PIXELS, PACKET_TEXT, PDF_HEADER, PREVIEW_EDGE, THUMB_EDGE
 from preview_worker import native_preview_type
 from proc_command import ProcCommand, ProcResult
 from tigr_http._bytes import decode_all, utf8_valid
@@ -18,6 +18,7 @@ class MediaJob:
     child: ProcChild
     key: str
     document: str
+    edge: int
     running: bool
     abandoned: bool
 
@@ -25,19 +26,21 @@ class MediaJob:
         self.child = ProcChild()
         self.key = ""
         self.document = ""
+        self.edge = PREVIEW_EDGE
         self.running = False
         self.abandoned = False
 
-    def start(self, root: str, key: str, path: str, member: str, thumb: bool, document: str = "", page: int = 0) -> bool:
+    def start(self, root: str, key: str, path: str, member: str, thumb: bool, document: str = "", page: int = 0, edge: int = PREVIEW_EDGE) -> bool:
         """Run another copy of the desktop executable with a private pipe."""
         self.key = key
         self.document = document
+        self.edge = THUMB_EDGE if thumb else edge
         self.abandoned = False
         try:
             command: ProcCommand = ProcCommand(host.module_path())
-            command.args = ["--preview-worker", root, path, member, "thumb" if thumb else "preview", str(page)]
+            command.args = ["--preview-worker", root, path, member, "thumb" if thumb else "preview", str(page), str(self.edge)]
             command.timeout_ms = WORKER_TIMEOUT_MS
-            command.max_output = PACKET_HEADER + THUMB_EDGE * THUMB_EDGE * 4 if thumb else MAX_PREVIEW_PACKET
+            command.max_output = PDF_HEADER + self.edge * self.edge * 4
             self.child = proc_spawn(command)
             self.running = True
             return True
@@ -115,6 +118,7 @@ class WorkspaceMedia:
     wanted_preview: str
     preview_text: str
     preview_slot: int
+    preview_image_key: str
     preview_has_image: bool
     pdf_document: str
     pdf_pages: int
@@ -133,6 +137,7 @@ class WorkspaceMedia:
         self.wanted_preview = ""
         self.preview_text = ""
         self.preview_slot = 0
+        self.preview_image_key = ""
         self.preview_has_image = False
         self.pdf_document = ""
         self.pdf_pages = 0
@@ -154,13 +159,14 @@ class WorkspaceMedia:
                 if utf8_valid(packet, PACKET_HEADER, len(packet)):
                     self.preview_text = decode_all(packet[PACKET_HEADER:])
             else:
-                image: MediaPixels = MediaPixels(packet, PREVIEW_EDGE)
+                image: MediaPixels = MediaPixels(packet, self.preview.edge)
                 if image.width > 0:
                     if self.preview_slot == 0:
                         self.preview_slot = self.images.register(image.width, image.height, image.pixels)
                     else:
                         self.images.update(self.preview_slot, image.width, image.height, image.pixels)
                     self.preview_has_image = True
+                    self.preview_image_key = key
                     if image.pages > 0:
                         self.pdf_document = self.preview.document
                         self.pdf_pages = image.pages
@@ -180,20 +186,24 @@ class WorkspaceMedia:
         self.next_thumb = ""
         self.next_path = ""
 
-    def request_preview(self, root: str, document: str, path: str, member: str, page: int = -1) -> int:
-        """Return the matching image id or begin an asynchronous load."""
-        key: str = document + "/page/" + str(page) if page >= 0 else document
+    def request_preview(self, root: str, document: str, path: str, member: str, page: int = -1, edge: int = PREVIEW_EDGE) -> int:
+        """Keep an existing raster of the same page visible during a quality upgrade."""
+        base: str = document + "/page/" + str(page) if page >= 0 else document
+        key: str = base + "/edge/" + str(edge) if page >= 0 and edge != PREVIEW_EDGE else base
+        shown: int = 0
+        if self.preview_image_key == key or (page >= 0 and (self.preview_image_key == base or self.preview_image_key.startswith(base + "/edge/"))):
+            shown = self.preview_slot
         self.wanted_preview = key
         if self.preview_key == key:
-            return self.preview_slot if self.preview_has_image else 0
+            return shown
         if self.preview.running and self.preview.key != key:
             self.preview.cancel()
         if not self.preview.running:
-            if not self.preview.start(root, key, path, member, False, document, max(0, page)):
+            if not self.preview.start(root, key, path, member, False, document, max(0, page), edge):
                 self.preview_key = key
                 self.preview_text = "Không thể mở tiến trình xem trước."
                 self.preview_has_image = False
-        return 0
+        return shown
 
     def thumbnail(self, path: str, size: int, modified: int) -> int:
         """Request an image only when its tile is being drawn."""
@@ -226,6 +236,7 @@ class WorkspaceMedia:
         self.thumb.cancel()
         self.preview_has_image = False
         self.preview_key = ""
+        self.preview_image_key = ""
         self.pdf_document = ""
         self.pdf_pages = 0
         for key in self.thumb_order:

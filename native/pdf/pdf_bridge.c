@@ -12,7 +12,7 @@
 TIGR_EXPORT int tigr_pdf_bgra(const void *source, int length, int index, int edge,
                             void *pixels, int capacity, int *dimensions) {
     if (!source || !pixels || !dimensions || length < 1 || length > 8388608 ||
-        index < 0 || edge < 1 || edge > 512) return 0;
+        index < 0 || edge < 1 || edge > 1280) return 0;
     int result = 0;
     FPDF_InitLibrary();
     FPDF_SetSandBoxPolicy(FPDF_POLICY_MACHINETIME_ACCESS, 0);

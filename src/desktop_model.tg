@@ -116,6 +116,9 @@ class DesktopPane:
     preview_member: str
     preview_revision: int
     preview_page: int
+    preview_zoom: int
+    preview_pan_x: int
+    preview_pan_y: int
     error: str
     filter: str
     sort_field: int
@@ -156,6 +159,9 @@ class DesktopPane:
         self.error = ""
         self.preview_revision = 0
         self.preview_page = 0
+        self.preview_zoom = 0
+        self.preview_pan_x = 0
+        self.preview_pan_y = 0
         self.filter = ""
         self.sort_field = 0
         self.sort_reverse = False
@@ -367,6 +373,9 @@ class DesktopPane:
         self.preview_path = row.path if row.member == "" else row.path + "  ›  " + row.member
         self.preview_revision += 1
         self.preview_page = 0
+        self.preview_zoom = 0
+        self.preview_pan_x = 0
+        self.preview_pan_y = 0
         self.preview_file = ""
         self.preview_member = ""
         self.preview_text = ""

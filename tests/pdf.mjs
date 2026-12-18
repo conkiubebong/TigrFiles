@@ -79,14 +79,16 @@ await writeFile(join(local, "Báo cáo.pdf.zip"), storedZip("Báo cáo.pdf", sam
 await writeFile(join(local, "PDF lỗi.pdf"), "%PDF- broken");
 await copyFile("tests/fixtures/media/locked.pdf", join(local, "PDF khóa.pdf"));
 await writeFile(join(local, "oversized.pdf"), Buffer.alloc(8 * 1024 * 1024 + 1));
-const options = {windowsHide: true, encoding: "buffer", timeout: 45000, maxBuffer: 2 * 1024 * 1024};
+const options = {windowsHide: true, encoding: "buffer", timeout: 45000, maxBuffer: 8 * 1024 * 1024};
 const root = local;
 const native = (args, gui = false) => linux && gui
   ? exec("xvfb-run", ["-a", binary, ...args], options)
   : exec(binary, args, options);
 
-const preview = async (name, page, mode = "preview", member = "") => {
-  const {stdout, stderr} = await native(["--preview-worker", root, name, member, mode, String(page)]);
+const preview = async (name, page, mode = "preview", member = "", edge) => {
+  const args = ["--preview-worker", root, name, member, mode, String(page)];
+  if (edge !== undefined) args.push(String(edge));
+  const {stdout, stderr} = await native(args);
   assert.equal(stderr.length, 0, stderr.toString());
   return stdout;
 };
@@ -104,6 +106,10 @@ checkImage(await preview("Báo cáo.pdf", 0), 384, 512, [255, 255, 0, 255]);
 checkImage(await preview("Báo cáo.pdf", 1), 512, 384, [255, 0, 255, 255]);
 checkImage(await preview("Báo cáo.pdf", 2), 512, 512, [0, 255, 255, 255]);
 checkImage(await preview("Báo cáo.pdf", 0, "thumb"), 72, 96, [255, 255, 0, 255], 0);
+checkImage(await preview("Báo cáo.pdf", 0, "preview", "", 768), 576, 768, [255, 255, 0, 255]);
+checkImage(await preview("Báo cáo.pdf.zip", 2, "preview", "Báo cáo.pdf", 1280), 1280, 1280, [0, 255, 255, 255]);
+checkImage(await preview("Báo cáo.pdf", 0, "thumb", "", 1280), 72, 96, [255, 255, 0, 255], 0);
+assert.match((await preview("Báo cáo.pdf", 0, "preview", "", 1281)).subarray(5).toString(), /Không thể đọc/);
 for (const name of ["PDF lỗi.pdf", "oversized.pdf"]) {
   assert.equal((await preview(name, 0, "thumb")).length, 0);
   assert.match((await preview(name, 0)).subarray(5).toString(), /Không thể đọc/);
@@ -113,6 +119,6 @@ assert.match((await preview("Báo cáo.pdf", 3)).subarray(5).toString(), /Không
 checkImage(await preview("Báo cáo.pdf.zip", 2, "preview", "Báo cáo.pdf"), 512, 512, [0, 255, 255, 255]);
 
 const replay = await native([root, "--smoke-pdf", root + "/pdf"], true);
-assert.match(replay.stdout.toString(), /PDF page navigation, invalid document and selection reset passed/, replay.stderr.toString());
-console.log((linux ? "Debian" : "Windows") + ": PDF page pixels, square bound, thumbnails, ZIP, locked and malformed inputs, and GUI replay passed.");
+assert.match(replay.stdout.toString(), /PDF pages, zoom, pan, fit and selection reset passed/, replay.stderr.toString());
+console.log((linux ? "Debian" : "Windows") + ": PDF page pixels, bounded zoom, thumbnails, ZIP, locked and malformed inputs, and GUI replay passed.");
 console.log("Framebuffer captures: " + local);

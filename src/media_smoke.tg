@@ -17,6 +17,7 @@ class MediaSmoke:
     frames: int
     pdf: bool
     moving: bool
+    pan_step: int
 
     def __init__(self, prefix: str) -> None:
         self.prefix = prefix
@@ -29,13 +30,15 @@ class MediaSmoke:
         self.frames = 0
         self.pdf = False
         self.moving = False
+        self.pan_step = 0
 
     def document(self) -> None:
         """Select contrasting pages and then reselect the document after an error."""
         self.pdf = True
         self.steps = [
-            "Báo cáo.pdf", "@pdf-first", "Trang sau", "@pdf-second",
-            "Trang sau", "@pdf-third", "Trang trước", "@pdf-second",
+            "Báo cáo.pdf", "@pdf-first", "Phóng to PDF", "@pdf-zoomed",
+            "Phóng to PDF", "@pdf-pan", "Trang sau", "@pdf-second-zoomed",
+            "Vừa trang PDF", "@pdf-second", "Trang sau", "@pdf-third", "Trang trước", "@pdf-second",
             "PDF lỗi.pdf", "@pdf-error", "Báo cáo.pdf", "@pdf-reset"
         ]
 
@@ -52,6 +55,19 @@ class MediaSmoke:
         if action == "@query":
             frame.text("ảnh thử")
             self.stage += 1
+        elif action == "@pdf-pan":
+            point: list[int] = locate(ui, "Vùng xem PDF")
+            if len(point) == 2:
+                if self.pan_step == 0:
+                    frame.pointer_move(point[0], point[1])
+                    frame.pointer_button(0, True)
+                    self.pan_step = 1
+                elif self.pan_step == 1:
+                    frame.pointer_move(point[0] + 45, point[1] + 55)
+                    self.pan_step = 2
+                elif self.pan_step == 2:
+                    frame.pointer_button(0, False)
+                    self.pan_step = 3
         elif not action.startswith("@"):
             point: list[int] = locate(ui, action)
             if len(point) == 2:
@@ -112,11 +128,19 @@ class MediaSmoke:
             if action == "@pdf-error":
                 ready = app.media.preview_key == pane.preview_key() + "/page/0" and pane.preview_name == "PDF lỗi.pdf" and "Không thể đọc" in app.media.preview_text
             elif app.media.pdf_document == pane.preview_key() and app.media.pdf_pages == 3:
-                page: int = 1 if action == "@pdf-second" else 2 if action == "@pdf-third" else 0
+                page: int = 1 if action in ["@pdf-second", "@pdf-second-zoomed"] else 2 if action == "@pdf-third" else 0
+                zoom: int = 1 if action == "@pdf-zoomed" else 2 if action in ["@pdf-pan", "@pdf-second-zoomed"] else 0
+                edge: int = 768 if zoom == 1 else 1024 if zoom == 2 else 512
+                key: str = pane.preview_key() + "/page/" + str(page) + ("/edge/" + str(edge) if zoom > 0 else "")
                 color: int = 0xFF00FFFF if page == 0 else 0xFFFF00FF if page == 1 else 0xFFFFFF00
-                ready = app.media.preview_key == pane.preview_key() + "/page/" + str(page) and pane.preview_page == page and app.media.preview_has_image and painted > 0
+                ready = app.media.preview_key == key and pane.preview_page == page and pane.preview_zoom == zoom and app.media.preview_has_image and painted > 0
+                if action == "@pdf-pan":
+                    ready = ready and self.pan_step == 3 and pane.preview_pan_x != 0 and pane.preview_pan_y != 0
                 if ready:
                     assert app.media.images.pixel(app.media.preview_slot, 2, 2) == color
+                    assert max(app.media.images.width(app.media.preview_slot), app.media.images.height(app.media.preview_slot)) == edge
+                    if action in ["@pdf-second-zoomed", "@pdf-second", "@pdf-reset"]:
+                        assert pane.preview_pan_x == 0 and pane.preview_pan_y == 0
                     if action in ["@pdf-first", "@pdf-third"]:
                         host.write_text(self.prefix + ("-first.ppm" if page == 0 else "-third.ppm"), dui_fb_to_ppm(framebuffer))
         elif action == "@grid":
@@ -145,7 +169,7 @@ class MediaSmoke:
         if self.moving:
             print("DaoMaiUI video frames, pause, seek, mute and selection cleanup passed")
         elif self.pdf:
-            print("DaoMaiUI PDF page navigation, invalid document and selection reset passed")
+            print("DaoMaiUI PDF pages, zoom, pan, fit and selection reset passed")
         else:
             print("DaoMaiUI native thumbnails, preview identity and search thumbnails passed")
         return True

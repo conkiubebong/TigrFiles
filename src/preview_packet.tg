@@ -7,7 +7,8 @@ PACKET_HEADER = 5
 PDF_HEADER = 9
 PREVIEW_EDGE = 512
 THUMB_EDGE = 96
-MAX_PREVIEW_PACKET = PDF_HEADER + PREVIEW_EDGE * PREVIEW_EDGE * 4
+PDF_ZOOM: list[int] = [100, 150, 200, 300]
+PDF_EDGES: list[int] = [PREVIEW_EDGE, 768, 1024, 1280]
 
 def pixel_packet(width: int, height: int) -> list[int]:
     """Start a little-endian header followed by width × height BGRA pixels."""

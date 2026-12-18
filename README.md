@@ -115,9 +115,9 @@ Thả để **di chuyển**, giữ **Ctrl** để **sao chép**, hoặc nhấn *
 
 ### Xem PDF
 
-Chọn một PDF trong danh sách, lưới, kết quả tìm kiếm hoặc bên trong ZIP để xem ở khung bên phải. Dùng hai mũi tên cạnh số trang để chuyển trang. Lưới và kết quả tìm kiếm dùng trang đầu làm ảnh thu nhỏ. Tệp có mật khẩu hiện thông báo khóa và có thể mở qua ứng dụng đọc PDF của hệ điều hành.
+Chọn một PDF trong danh sách, lưới, kết quả tìm kiếm hoặc bên trong ZIP để xem ở khung bên phải. Dùng hai mũi tên cạnh số trang để chuyển trang. Nhấn **+**, **−** hoặc dùng **Ctrl+cuộn** để đổi mức phóng đến 300%. Kéo trang để xem phần ngoài khung. Chọn **Vừa trang** để trở về mức vừa khung. Lưới và kết quả tìm kiếm dùng trang đầu làm ảnh thu nhỏ. Tệp có mật khẩu hiện thông báo khóa và có thể mở qua ứng dụng đọc PDF của hệ điều hành.
 
-Bản xem trước nhận PDF tối đa 8 MiB và vẽ từng trang ở độ phân giải tối đa 512 px mỗi cạnh. PDFium chạy trong tiến trình xem trước với bản dựng tắt V8 và XFA. Hai gói chứa thư viện và thông báo giấy phép tương ứng. [Bản dựng PDFium](https://github.com/bblanchon/pdfium-binaries/releases/tag/chromium%2F8206)
+Bản xem trước nhận PDF tối đa 8 MiB và vẽ trang vừa khung ở độ phân giải tối đa 512 px mỗi cạnh và tăng dần đến 1.280 px khi phóng. PDFium chạy trong tiến trình xem trước với bản dựng tắt V8 và XFA. Hai gói chứa thư viện và thông báo giấy phép tương ứng. [Bản dựng PDFium](https://github.com/bblanchon/pdfium-binaries/releases/tag/chromium%2F8206)
 
 ### Clipboard tệp
 
@@ -164,7 +164,7 @@ Bộ phát sử dụng libmpv nạp khi cần. Trên Debian 13, cài gói `libmp
 
 ```powershell
 pwsh -File ./build.ps1
-Get-Content out/dist/SHA256SUMS-0.29.0
+Get-Content out/dist/SHA256SUMS-0.30.0
 ```
 
 Nếu checkout module nằm ở vị trí khác, truyền `-ModuleRoot` và `-HttpRepo`. Script kiểm SHA-256 của nguồn libwebp trước khi biên dịch bộ giải mã CPU đi kèm. Hai gói portable chứa bộ giải mã, tài sản giao diện, font DejaVu và thông báo giấy phép. Mỗi gói ghi phiên bản compiler, commit, target và thời điểm build trong `build.json`.

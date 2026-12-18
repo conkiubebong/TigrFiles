@@ -9,7 +9,7 @@ from jpeg import JpegImage, jpeg_decode
 from preview_orientation import RasterFit, jpeg_orientation
 from preview_webp import webp_packet
 from preview_pdf import pdf_packet
-from preview_packet import PACKET_TEXT, PREVIEW_EDGE, THUMB_EDGE, pixel_packet
+from preview_packet import PACKET_TEXT, PDF_EDGES, PREVIEW_EDGE, THUMB_EDGE, pixel_packet
 from preview_pipe import write_preview_packet
 from tigr_http._bytes import decode_all, utf8, utf8_valid
 
@@ -113,7 +113,7 @@ def text_packet(text: str) -> list[int]:
     header: list[int] = [PACKET_TEXT, 0, 0, 0, 0]
     return header + utf8(text)
 
-def load_preview(root: str, path: str, member: str, thumb: bool, page: int = 0) -> list[int]:
+def load_preview(root: str, path: str, member: str, thumb: bool, page: int = 0, edge: int = PREVIEW_EDGE) -> list[int]:
     """Resolve a regular file or ZIP member and return a bounded preview."""
     selected: str = member if member != "" else path
     image_type: str = native_preview_type(selected)
@@ -124,7 +124,9 @@ def load_preview(root: str, path: str, member: str, thumb: bool, page: int = 0) 
         data: list[int] = preview_data(actual, member, image_type)
         bound: int = THUMB_EDGE if thumb else PREVIEW_EDGE
         if image_type == "application/pdf":
-            packet: list[int] = pdf_packet(data, bound, page, thumb)
+            if not thumb and edge not in PDF_EDGES:
+                raise ValueError("Invalid PDF render size")
+            packet: list[int] = pdf_packet(data, bound if thumb else edge, page, thumb)
             if len(packet) == 0 and not thumb:
                 return text_packet("PDF được bảo vệ bằng mật khẩu.")
             return packet
@@ -151,11 +153,11 @@ def load_preview(root: str, path: str, member: str, thumb: bool, page: int = 0) 
         text = text[0:12000] + "\n\nChỉ hiển thị phần đầu của tệp."
     return text_packet(text if text != "" else "(Tệp trống)")
 
-def run_preview(root: str, path: str, member: str, thumb: bool, page: int = 0) -> None:
+def run_preview(root: str, path: str, member: str, thumb: bool, page: int = 0, edge: int = PREVIEW_EDGE) -> None:
     """Return either one valid packet or no bytes when a thumbnail is unavailable."""
     packet: list[int] = []
     try:
-        packet = load_preview(host.real_path(root), path, member, thumb, page)
+        packet = load_preview(host.real_path(root), path, member, thumb, page, edge)
     except Exception:
         if not thumb:
             packet = text_packet("Không thể đọc tệp hoặc tệp vượt giới hạn xem trước.")
