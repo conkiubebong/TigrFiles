@@ -7,7 +7,8 @@ from daomaiui.core.context import Ui
 from daomaiui.inputs.line_edit import DinLineOpts, din_line_edit
 from daomaiui.text.labels import dui_font_handle
 from desktop_model import join_path, parent_path
-from file_operations import destination_dir, nested_path, valid_name
+from file_operations import nested_path, valid_name
+from tigrfs.path import is_abs
 from proc_command import ProcCommand, ProcResult
 
 MODAL_NAME = "Tác vụ tệp"
@@ -123,8 +124,8 @@ class FileDialog:
             cmd: ProcCommand = ProcCommand(host.module_path())
             cmd.max_output = 16384
             to: str = "absolute:" + self.external_path if self.external and self.verb != "rename" else self.destination
-            if self.external and not host.is_dir(destination_dir(self.root, to)):
-                self.error = "Đường dẫn đích không phải thư mục."
+            if self.external and not is_abs(self.external_path, host.IS_WINDOWS):
+                self.error = "Hãy nhập đường dẫn tuyệt đối đến thư mục đích."
                 return
             cmd.args = ["--file-op", self.root, self.verb, self.source, to, self.name, "keep" if keep_both else "ask"]
             self.child = proc_spawn(cmd)
@@ -251,6 +252,7 @@ class FileDialog:
                 opts: DinLineOpts = DinLineOpts()
                 opts.width_pt = 506
                 opts.placeholder = "Tên mới"
+                opts.select_all_on_focus = True
                 ui.label("Tên mới")
                 self.name = din_line_edit(ui, "##rename-target", self.name, opts)
                 ui.inspect_label(ui.last.id, "Tên mới")
