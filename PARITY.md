@@ -34,6 +34,8 @@ Details, List, Grid, Tiles và Content hỗ trợ điều hướng theo hàng ho
 
 Ảnh thu nhỏ native được dùng lại qua các phiên. Cache giới hạn 256 ô, kiểm quyền đọc, định danh ổ và tệp, dung lượng, thời điểm ghi, thời điểm đổi metadata và checksum của ảnh. Giao diện đọc kết quả từ tiến trình nền.
 
+Hai gói 0.115.0 đã xác minh phát FLAC stereo bằng bộ giải mã Tigr của DMIV và đầu ra miniaudio. DaoMaiUI MCP kiểm phát từ tệp thường, ZIP và ảnh ext4 chỉ đọc, tạm dừng, tua, tắt tiếng và việc dọn vùng tạm. Phát MP3 và các định dạng nằm ngoài đường PCM trực tiếp vẫn dùng libmpv.
+
 Để di chuyển trong cùng một ảnh ext4, bật **Allow writes to the image**, chọn mục và bấm **Move ext4 item…**. Duyệt đến thư mục đích rồi bấm **Move here**. Khi trùng tên, người dùng có thể đổi tên đích rồi thử lại. Tigr kiểm tra lại ảnh theo dấu nhận dạng lúc chọn mục trước khi ghi.
 
 Trình chọn vị trí trên Windows lấy danh sách ký tự ổ qua [GetLogicalDrives](https://learn.microsoft.com/en-us/windows/win32/api/fileapi/nf-fileapi-getlogicaldrives). Debian tìm ổ lưu trữ qua bảng điểm gắn ổ của tiến trình và hỗ trợ nhập trực tiếp các điểm gắn ổ truy cập được. [Định dạng mountinfo](https://man7.org/linux/man-pages/man5/proc_pid_mountinfo.5.html)
