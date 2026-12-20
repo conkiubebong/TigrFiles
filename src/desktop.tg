@@ -280,9 +280,11 @@ def main() -> None:
     smoke_start: int = -1
     smoke_zip_stage: int = 0
     frame_clock_start: int = host.monotonic_millis()
-    while window.poll(frame, 16 if app.scroll_animating else 75):
+    frame_started: int = frame_clock_start
+    while window.poll(frame, max(0, frame_started + 16 - host.monotonic_millis()) if app.scroll_animating else 75):
         # Both adapters need the same monotonic timeline, including idle frames.
-        frame.time_ms = host.monotonic_millis() - frame_clock_start
+        frame_started = host.monotonic_millis()
+        frame.time_ms = frame_started - frame_clock_start
         if smoke and smoke_start < 0 and app.tabs[app.active].rows_loaded:
             pane: DesktopPane = app.tabs[app.active]
             for i in range(len(pane.rows)):

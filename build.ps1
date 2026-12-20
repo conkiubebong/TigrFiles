@@ -159,7 +159,7 @@ numerator = st.wheel_y_remainder - delta * ((DUI_W32_WHEEL_PT * inp.scale_permil
 numerator = st.wheel_x_remainder + dui_win32_hi16(wp) * ((DUI_W32_WHEEL_PT * inp.scale_permille + 500) // 1000)
         pixels = (abs(numerator) // 120) * (1 if numerator >= 0 else -1)
         st.wheel_x_remainder = numerator - pixels * 120
-        inp.wheel(pixels, 0)
+        inp.push_event(DUI_EV_WHEEL, pixels, 0, mods & 15)
 '@)
             $overlayFile = Join-Path $winOverlay $modulePath
             New-Item -ItemType Directory -Path (Split-Path -Parent $overlayFile) -Force | Out-Null

@@ -10,7 +10,7 @@ from preview_packet import PAGE_EDGES, PAGE_ZOOM, PREVIEW_EDGE
 from workspace_video import WorkspaceVideo, video_format, video_time
 from shell_actions import CHOOSE_APP, PROPERTIES, SHELL_PINS, TRASH_VIEW, ShellActions
 from desktop_model import ColumnRows, DesktopPane, DesktopRow, parent_path, rebase_path
-from daomaiui.core.types import DUI_EV_KEY_DOWN, DUI_EV_WHEEL, DUI_EV_STRIDE, DUI_KEY_ENTER, DUI_KEY_ESCAPE, DUI_KEY_UP, DUI_KEY_DOWN, DUI_KEY_LEFT, DUI_KEY_RIGHT, DUI_CURSOR_RESIZE_H, DUI_CURSOR_RESIZE_V, DUI_CURSOR_GRAB, DUI_CURSOR_GRABBING, DUI_CURSOR_COPY, DUI_CURSOR_MOVE, DUI_CURSOR_NOT_ALLOWED, DUI_MOD_CTRL, DUI_MOD_SHIFT
+from daomaiui.core.types import DUI_EV_KEY_DOWN, DUI_EV_STRIDE, DUI_KEY_ENTER, DUI_KEY_ESCAPE, DUI_KEY_UP, DUI_KEY_DOWN, DUI_KEY_LEFT, DUI_KEY_RIGHT, DUI_CURSOR_RESIZE_H, DUI_CURSOR_RESIZE_V, DUI_CURSOR_GRAB, DUI_CURSOR_GRABBING, DUI_CURSOR_COPY, DUI_CURSOR_MOVE, DUI_CURSOR_NOT_ALLOWED, DUI_MOD_CTRL, DUI_MOD_SHIFT
 from daomaiui.core.types import DUI_KEY_HOME, DUI_KEY_END, DUI_KEY_PAGE_UP, DUI_KEY_PAGE_DOWN
 from daomaiui.views.columns import DvwColumns, dvw_columns_begin, dvw_columns_level, dvw_columns_count, dvw_columns_next, dvw_columns_end, dvw_columns_select
 from file_dialog import FileDialog, verb_label
@@ -20,6 +20,7 @@ from tab_links import IncomingTab, TabLinks
 from tab_drag import TabDrop, tab_drop_window
 from tab_strip import TabStrip
 from scroll_motion import ScrollMotion
+from scroll_wheel import ScrollWheel, SCROLL_VERTICAL, SCROLL_HORIZONTAL, SCROLL_ZOOM
 from command_shortcuts import COMMANDS, COMMAND_SHORTCUTS, CommandShortcuts, command_chord_from_event, command_chord_from_text, command_chord_label
 from workspace_history import HistoryEntry, WorkspaceHistory
 from workspace_search import WorkspaceSearch
@@ -374,6 +375,7 @@ class DesktopView:
     small: int
     preview_scroll: ScrollMotion
     scroll_animating: bool
+    scroll_wheel: ScrollWheel
     media: WorkspaceMedia
     preview_lines: list[str]
     preview_layout_text: str
@@ -498,6 +500,7 @@ class DesktopView:
         self.shortcuts_ready = False
         self.preview_scroll = ScrollMotion()
         self.scroll_animating = False
+        self.scroll_wheel = ScrollWheel()
         self.media = WorkspaceMedia()
         self.preview_lines = []
         self.preview_layout_text = ""
@@ -2624,11 +2627,9 @@ class DesktopView:
         self.draw_modes(ui, pane, order, x + width - 102, width, height, dy)
         if pane.mode != 3:
             self.draw_order_menu(ui, pane, order, x, width, dy)
-            if ui.pointer_x >= x and ui.pointer_x < x + width and ui.pointer_y >= 195 + dy and ui.pointer_y < height - 34 and ui.wheel_y != 0 and ui.popup_id == 0 and len(ui.modals) == 0:
-                ticks: int = self.wheel_ticks(ui, True)
-                if ticks != 0:
-                    ui.take_wheel_y()
-                    self.zoom_folder(pane, order, ticks)
+            ticks: int = self.scroll_input(ui, x, 195 + dy, width, height - 229 - dy, SCROLL_ZOOM)
+            if ticks != 0:
+                self.zoom_folder(pane, order, ticks)
             pane.apply_order(order)
             pane.apply_visibility(self.settings.show_hidden)
         self.poll_folder(pane, self.folder_secondary if secondary else self.folder_primary, self.watch_secondary if secondary else self.watch_primary)
@@ -3392,14 +3393,17 @@ class DesktopView:
         area_h: int = max(1, height - top - 48)
         col_pt: int = col_w * 1000 // max(1, ui.scale_permille)
         pan: ScrollMotion = pane.column_pan
-        horizontal: int = self.column_pan_input(ui, x + 12, 195 + dy, width - 24, height - 195 - dy - 34)
+        horizontal: int = self.scroll_input(ui, x + 12, 195 + dy, width - 24, height - 195 - dy - 34, SCROLL_HORIZONTAL)
         cv.scroll_x = self.advance_scroll(ui, pan, cv.n_levels * ui.px(col_pt), width - 24, horizontal)
         ui.push_clip(x + 12, top, width - 24, area_h)
         ui.begin_at(x + 12, top, width - 24)
         row_h: int = DETAIL_ROW_HEIGHTS[density]
         row_font: int = self.detail_fonts[density]
         self.scroll_columns(ui, pane, row_h)
+        other_wheel: int = ui.wheel_y
+        ui.wheel_y = 0
         dvw_columns_begin(ui, cv, "duyệt-cột", 0, max(1, area_h * 1000 // max(1, ui.scale_permille)), col_pt, row_h, "")
+        ui.wheel_y = other_wheel
         if cv.activated and ui.last.double_clicked and cv.path != pane.column_pan_path:
             # Panning can put a different row under two successive clicks at the same pixel.
             cv.activated = False
@@ -4092,32 +4096,11 @@ class DesktopView:
             self.set_page_zoom(pane, pane.preview_zoom + 1)
         rect(ui, x + 24, top + 64, width - 48, 1, 0, LINE)
 
-    def can_scroll_at(self, ui: Ui, x: int, y: int, width: int, height: int, in_modal: bool = False) -> bool:
-        """Keep background scroll surfaces inactive under popups and dialogs."""
-        if ui.popup_id != 0 or (len(ui.modals) > 0 and not in_modal) or not ui.pointer_present:
-            return False
-        return x <= ui.pointer_x < x + width and y <= ui.pointer_y < y + height
-
-    def scroll_input(self, ui: Ui, x: int, y: int, width: int, height: int, in_modal: bool = False) -> int:
-        """Consume only vertical input over this scroll surface."""
-        return ui.take_wheel_y() if self.can_scroll_at(ui, x, y, width, height, in_modal) else 0
-
-    def column_pan_input(self, ui: Ui, x: int, y: int, width: int, height: int) -> int:
-        """Use horizontal travel or Shift+wheel within a Miller pane."""
-        if not self.can_scroll_at(ui, x, y, width, height) or ui.mod_ctrl():
+    def scroll_input(self, ui: Ui, x: int, y: int, width: int, height: int, axis: int = SCROLL_VERTICAL, in_modal: bool = False) -> int:
+        """Consume inputs delivered to this surface unless a dialog blocks it."""
+        if ui.popup_id != 0 or (len(ui.modals) > 0 and not in_modal):
             return 0
-        horizontal: int = ui.take_wheel_x()
-        if horizontal != 0 or ui.wheel_y == 0:
-            return horizontal
-        shifted: int = 0
-        for index in range(0, len(ui.events), DUI_EV_STRIDE):
-            if ui.events[index] == DUI_EV_WHEEL:
-                metadata: int = ui.events[index + 3]
-                shift: bool = (metadata & DUI_MOD_SHIFT != 0) if metadata != 0 else ui.mod_shift()
-                if shift:
-                    shifted += ui.events[index + 2]
-        ui.wheel_y -= shifted
-        return shifted
+        return self.scroll_wheel.take(ui, x, y, width, height, axis)
 
     def advance_scroll(self, ui: Ui, motion: ScrollMotion, content: int, visible: int, delta: int) -> int:
         """Advance an animated offset and request a fast poll only during scrolling."""
@@ -4140,31 +4123,17 @@ class DesktopView:
     def scroll_columns(self, ui: Ui, pane: DesktopPane, row_height: int) -> None:
         """Animate the visible offsets before the Miller widget processes clicks."""
         cv: DvwColumns = pane.columns
-        delta: int = self.scroll_input(ui, cv.x, cv.y, cv.w, cv.h)
-        hovered: int = (ui.pointer_x - cv.x + cv.scroll_x) // cv.col_w
         for level in range(min(cv.n_levels, min(len(cv.counts), len(cv.scrolls)))):
             if level == len(pane.column_scroll):
                 pane.column_scroll.append(ScrollMotion())
             motion: ScrollMotion = pane.column_scroll[level]
             if motion.offset != cv.scrolls[level]:
                 motion.jump(cv.scrolls[level])
-            cv.scrolls[level] = self.advance_scroll(ui, motion, cv.counts[level] * ui.px(row_height), cv.h, delta if level == hovered else 0)
-
-    def wheel_ticks(self, ui: Ui, control: bool) -> int:
-        """Normalize the raw upward wheel direction before applying zoom or pan."""
-        ticks: int = 0
-        for i in range(0, len(ui.events), DUI_EV_STRIDE):
-            if ui.events[i] != DUI_EV_WHEEL:
-                continue
-            info: int = ui.events[i + 3]
-            ctrl: bool = (info & DUI_MOD_CTRL != 0) if info != 0 else ui.mod_ctrl()
-            if ctrl == control:
-                if info != 0:
-                    ticks += info >> 4
-                else:
-                    delta: int = ui.events[i + 2]
-                    ticks -= delta
-        return ticks
+            column_x: int = cv.x + level * cv.col_w - cv.scroll_x
+            left: int = max(cv.x, column_x)
+            right: int = min(cv.x + cv.w, column_x + cv.col_w)
+            delta: int = self.scroll_input(ui, left, cv.y, right - left, cv.h)
+            cv.scrolls[level] = self.advance_scroll(ui, motion, cv.counts[level] * ui.px(row_height), cv.h, delta)
 
     def draw_page_image(self, ui: Ui, pane: DesktopPane, image: int, x: int, y: int, width: int, height: int, format: str) -> None:
         """Clip the enlarged page and allow pointer, wheel and arrow-key panning."""
@@ -4248,11 +4217,9 @@ class DesktopView:
             if paged and self.media.paged_document == document and self.media.page_count > 0:
                 self.draw_page_toolbar(ui, pane, x, top, width, self.media.page_count, page_format)
                 top += 69
-                if ui.wheel_y != 0 and ui.pointer_x >= x + 23 and ui.pointer_x < x + width - 23 and ui.pointer_y >= top and ui.pointer_y < height - 24:
-                    zoom_wheel: int = self.wheel_ticks(ui, True)
-                    if zoom_wheel != 0:
-                        ui.take_wheel_y()
-                        self.set_page_zoom(pane, pane.preview_zoom + (1 if zoom_wheel > 0 else -1))
+                zoom_wheel: int = self.scroll_input(ui, x + 23, top, width - 46, height - 24 - top, SCROLL_ZOOM, not local_actions)
+                if zoom_wheel != 0:
+                    self.set_page_zoom(pane, pane.preview_zoom + (1 if zoom_wheel > 0 else -1))
             edge: int = PAGE_EDGES[pane.preview_zoom] if paged else PREVIEW_EDGE
             image: int = self.media.request_preview(pane.preview_root(), document, pane.preview_file, pane.preview_member, pane.preview_page if paged else -1, edge)
             if image > 0:
@@ -4289,7 +4256,7 @@ class DesktopView:
             self.preview_lines = dui_text_wrap(text, self.small, width - 49)
             self.preview_scroll.jump(0)
         lines: list[str] = self.preview_lines
-        scroll: int = self.advance_scroll(ui, self.preview_scroll, len(lines) * 20 + 5, body_height, self.scroll_input(ui, x + 21, top, width - 43, body_height, not local_actions))
+        scroll: int = self.advance_scroll(ui, self.preview_scroll, len(lines) * 20 + 5, body_height, self.scroll_input(ui, x + 21, top, width - 43, body_height, SCROLL_VERTICAL, not local_actions))
         ui.push_clip(x + 21, top, width - 43, body_height)
         last: int = min(len(lines), (scroll + body_height + 19) // 20)
         y: int = top + 5 - scroll % 20
@@ -4323,6 +4290,7 @@ class DesktopView:
         if self.swap_split_tab >= 0:
             self.apply_split_swap()
         self.scroll_animating = False
+        self.scroll_wheel.capture(ui)
         self.media.begin()
         self.folder_sizes.begin()
         self.search.poll()
