@@ -48,12 +48,12 @@ async function rpc(app) {
   assert.equal(await done,0);
   const response=JSON.parse(reply.trim().split(/\r?\n/).at(-1));
   assert(!response.result.isError,JSON.stringify(response.result));
-  return JSON.parse(response.result.content[0].text).widgets;
+  return JSON.parse(response.result.content[0].text);
 }
 async function until(app, match) {
   let widgets;
   for(let i=0;i<28;i++) {
-    widgets=await rpc(app);
+    widgets=(await rpc(app)).widgets;
     if(match(widgets)) return widgets;
     await pause(125);
   }
@@ -77,6 +77,29 @@ async function hit(app,label,extra=()=>true,action="click") {
 async function command(app, tabName, title) {
   await hit(app, tabName, tab(tabName), "right");
   await hit(app, title);
+}
+
+async function columnText(app, title) {
+  for (let attempt = 0; attempt < 35; attempt++) {
+    const tree = await rpc(app);
+    const column = tree.widgets.find(w => w.label === "Browse in columns");
+    const text = column && tree.texts.find(t => t.text === title && t.x >= column.x
+      && t.x < column.x + column.w && t.y >= column.y && t.y < column.y + column.h);
+    if (text) return {column, text};
+    await pause(125);
+  }
+  throw Error(`Column text did not appear for ${title}`);
+}
+
+async function clickColumn(app, title) {
+  const {column, text} = await columnText(app, title);
+  await perform(app, "click", Math.max(column.x + 1, text.x - 11), text.y + 4);
+}
+
+async function close(app) {
+  await perform(app, "close");
+  for (let attempt = 0; attempt < 35 && app.child.exitCode === null; attempt++) await pause(100);
+  assert.equal(app.child.exitCode, 0);
 }
 
 const names = widgets => tabs(widgets).map(w => w.label);
@@ -106,6 +129,11 @@ try {
     && w.some(x => x.enabled && x.label === "secondary.txt" && second(x) && x.h === 79));
   proof.duplicatedSelection = duplicated.some(x => x.label === "main-only.txt" && x.state?.selected);
   proof.twoPaneLayouts = true;
+  await hit(app, "←", w => w.y < 113 && w.x < 550);
+  await until(app, matching("workspace", "Notes", "workspace"));
+  await hit(app, "→", w => w.y < 113 && w.x < 550);
+  await until(app, matching("workspace", "Notes", "Notes"));
+  proof.duplicatedHistory = true;
   await hit(app, "Inner", w => main(w) && w.h === 63, "double");
   await until(app, w => matching("workspace", "Notes", "Inner")(w) && w.some(selected("Inner")));
 
@@ -137,15 +165,19 @@ try {
   await hit(app, "workspace", tab("workspace"));
   await hit(app, "Workspace root");
   await hit(app, "Columns");
-  await hit(app, "collection.zip");
-  await hit(app, "inside.txt");
+  await clickColumn(app, "collection.zip");
+  await clickColumn(app, "inside.txt");
   await command(app, "workspace", "Duplicate tab");
   await until(app, w => matching("workspace", "workspace", "Notes", "Inner")(w)
-    && tabs(w)[1].state.selected && w.some(x => x.enabled && x.label === "inside.txt"));
+    && tabs(w)[1].state.selected);
+  await columnText(app, "inside.txt");
   proof.zipColumnTrail = true;
-  await perform(app, "close");
-  for (let attempt = 0; attempt < 35 && app.child.exitCode === null; attempt++) await pause(100);
-  assert.equal(app.child.exitCode, 0);
+  await close(app);
+  const restarted = await open();
+  await until(restarted, w => matching("workspace", "workspace", "Notes", "Inner")(w) && tabs(w)[1].state.selected);
+  await columnText(restarted, "inside.txt");
+  proof.restoredSession = true;
+  await close(restarted);
   await writeFile(join(output, "tab-actions-mcp.json"), JSON.stringify(proof, null, 2));
   console.log("PASS MCP tab duplication, independent panes, close and reopen order, and ZIP column trail.");
 } finally {
