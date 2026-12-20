@@ -30,8 +30,12 @@ Truyền đường dẫn tệp cho chương trình native để mở thư mục 
 
 ```powershell
 .\register-launcher.ps1 -Action Install
+.\register-launcher.ps1 -Action SetDefault
+.\register-launcher.ps1 -Action RestoreDefault
 .\register-launcher.ps1 -Action Remove
 ```
+
+Trên Windows, `SetDefault` là tùy chọn sau `Install` để dùng Tigr Files cho thư mục khi ứng dụng gọi lệnh mặc định của Shell. `RestoreDefault` trả lại lựa chọn trước đó của tài khoản. `Remove` cũng khôi phục lựa chọn đó nếu Tigr vẫn là trình mở đang được chọn. Phím hệ thống `Win+E` tiếp tục mở File Explorer. [Lệnh mặc định của Windows Shell](https://learn.microsoft.com/en-us/windows/win32/api/shellapi/nf-shellapi-shellexecutew)
 
 **Debian** đăng ký mục **Tigr Files** trong menu ứng dụng và cho ứng dụng xuất hiện trong **Mở bằng** của tệp ZIP ở trình quản lý tệp hỗ trợ XDG. Khi mở từ menu, Tigr Files dùng thư mục nhà.
 
@@ -224,7 +228,7 @@ Tigr Files dùng DMIV để tạo ảnh thu nhỏ và ảnh tĩnh trong khung xe
 
 ```powershell
 pwsh -File ./build.ps1
-Get-Content out/dist/SHA256SUMS-0.89.0
+Get-Content out/dist/SHA256SUMS-0.90.0
 ```
 
 Nếu checkout module nằm ở vị trí khác, truyền `-ModuleRoot` và `-HttpRepo`. Script kiểm SHA-256 của nguồn libwebp trước khi biên dịch bộ giải mã CPU đi kèm. Hai gói portable chứa bộ giải mã, tài sản giao diện, font DejaVu và thông báo giấy phép. Mỗi gói ghi phiên bản compiler, commit, target và thời điểm build trong `build.json`.
