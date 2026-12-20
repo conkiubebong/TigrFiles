@@ -136,8 +136,10 @@ class DesktopPane:
     rows_truncated: bool
     rows_cursor: str
     rows_next: bool
+    rows_count: int
     listing_stamp: str
     live_reload: bool
+    live_listing: BrowserListing
     load_version: int
     pending_reveal: str
     pending_zip: bool
@@ -269,8 +271,10 @@ class DesktopPane:
         self.rows_truncated = False
         self.rows_cursor = ""
         self.rows_next = False
+        self.rows_count = 0
         self.listing_stamp = ""
         self.live_reload = False
+        self.live_listing = BrowserListing()
         self.load_version += 1
         self.pending_reveal = ""
         self.pending_zip = False
@@ -316,6 +320,7 @@ class DesktopPane:
                     new_entries.append(entry)
             listing.entries = new_entries
         self.append_rows(listing, self.location, "", 0, False, self.rows)
+        self.rows_count += len(listing.entries)
         if merging:
             ordered: list[DesktopRow] = []
             self.reorder_level(0, len(self.rows), ordered)
@@ -335,12 +340,26 @@ class DesktopPane:
             first: ColumnRows = self.column_rows(self.location, "", "folder", self.name())
             self.preserve_column_selection(first, 0, selected)
 
+    def stage_live_page(self, page: BrowserListing, failed: bool) -> bool:
+        """Collect the previously loaded depth before replacing the visible rows."""
+        continuing: bool = self.live_listing.cursor != ""
+        if page.changed or (continuing and (failed or page.stamp != self.live_listing.stamp)):
+            # Rearming the watch compares the last published stamp before waiting.
+            self.live_listing = BrowserListing()
+            self.live_reload = False
+            return False
+        if not continuing:
+            self.live_listing = page
+        else:
+            self.live_listing.entries += page.entries
+            self.live_listing.cursor = page.cursor
+            self.live_listing.truncated = page.truncated
+        return failed or self.live_listing.cursor == "" or len(self.live_listing.entries) >= self.rows_count
+
     def load_live_rows(self, listing: BrowserListing, failed: bool) -> None:
         """Replace a visible level and retain surviving selections and offsets."""
         self.live_reload = False
-        if listing.changed:
-            # A fresh watch compares the last published stamp before arming its wait.
-            return
+        self.live_listing = BrowserListing()
         if failed:
             self.refresh()
             self.load_rows(listing, True)
@@ -363,6 +382,7 @@ class DesktopPane:
             starts[path] = start
             ends[path] = i
         self.rows = []
+        self.rows_count = 0
         self.load_rows(listing, False)
         stitched: list[DesktopRow] = []
         for fresh in self.rows:
