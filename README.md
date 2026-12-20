@@ -64,6 +64,8 @@ Khi có từ hai tab, kéo một tab ra khỏi dải tab hoặc chọn **Move ta
 
 Khi cửa sổ nguồn chỉ còn một tab, kéo tab đó lên cửa sổ tương thích hoặc chuyển qua menu để gộp hai cửa sổ. Cửa sổ nguồn đóng sau khi đích hiển thị tab. Một bản nháp hay thao tác chưa kết thúc sẽ giữ cửa sổ nguồn mở.
 
+Bật **Split view**, rồi chọn **View → Stack panes** để đặt hai khung trên/dưới. Kéo đường phân cách để chỉnh chiều cao hai khung. Có thể dùng phím mũi tên lên/xuống khi đường phân cách có tiêu điểm. Chọn **View → Place panes side by side** để quay về bố cục ngang. Mỗi tab lưu riêng vị trí vách của từng bố cục. Khi cửa sổ quá thấp, khung thứ hai tạm thu lại và xuất hiện trở lại khi có đủ chỗ.
+
 Chọn **Details**, **Grid** hoặc **Columns** ở đầu khung tệp. Menu **View** có thêm **List**, **Tiles** và **Content**. Details và List đều bung thư mục tại chỗ. List dành nhiều chỗ cho tên và dùng hàng thấp hơn. Tiles đặt tên và dung lượng cạnh hình thu nhỏ, còn Content thêm ngày sửa trong một cột. Chế độ Cột mở từng cấp sang bên phải. Khi các cột vượt chiều rộng khung, vuốt ngang, Shift+cuộn hoặc kéo thanh cuộn dưới các cột để quay lại nhánh trước. Phiên native lưu đường đang duyệt trong Cột của từng tab và từng khung, kể cả mục trong ZIP. Khi mở lại, Tigr Files dừng ở cấp gần nhất còn tồn tại nếu một mục trên đường đã đổi tên hoặc bị xóa. Grid dùng hình thu nhỏ khi có và biểu tượng theo loại cho các mục còn lại. **Trang chủ** mở thư mục gốc và các vị trí ghim. Có thể thu thanh vị trí thành dải hẹp, hoặc chọn nền sáng/tối trong menu tab. Bản Web dùng giao diện dự phòng chỉ đọc.
 
 Khi một mục tệp có tiêu điểm, dùng **↑** và **↓** để duyệt hoặc thêm **Shift** để chọn một dải. **Home**, **End**, **Page Up** và **Page Down** chuyển tới đầu, cuối hoặc cuộn theo trang trong phần đã tải. Trong Details và List, **→** bung thư mục hoặc đi vào hàng con, còn **←** thu nhánh hoặc chọn hàng cha. Trong Grid, Tiles và Content, các mũi tên di chuyển theo bố trí ô. **Enter** mở mục đang có tiêu điểm. Khi mở thư mục, tiêu điểm chuyển sang mục đầu để bạn tiếp tục duyệt bằng bàn phím.
@@ -266,7 +268,7 @@ Trình phát dùng libmpv cho video có tiếng, nội dung ngoài giới hạn 
 
 ```powershell
 pwsh -File ./build.ps1
-Get-Content out/dist/SHA256SUMS-0.118.0
+Get-Content out/dist/SHA256SUMS-0.119.0
 ```
 
 Nếu checkout module nằm ở vị trí khác, truyền `-ModuleRoot` và `-HttpRepo`. Script kiểm SHA-256 của nguồn libwebp trước khi biên dịch bộ giải mã CPU đi kèm. Hai gói portable chứa bộ giải mã, tài sản giao diện, font DejaVu và thông báo giấy phép. Mỗi gói ghi phiên bản compiler, commit, target và thời điểm build trong `build.json`.
