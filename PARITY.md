@@ -1,6 +1,6 @@
 # Đối chiếu Tigr Files với Filesmash
 
-Phạm vi dựa trên [trang sản phẩm Filesmash](https://www.filesmash.app/), [tính năng trong gói beta](https://www.filesmash.app/download) và [ghi chú phát hành](https://www.filesmash.app/whats-new). Danh mục sẽ được cập nhật khi xác minh thêm luồng hoặc bản phát hành. Giao diện của Tigr dùng thành phần và tài sản tự thiết kế. Dải tab nằm trên cùng theo cách dùng quen thuộc của Chrome.
+Phạm vi dựa trên [trang sản phẩm Filesmash](https://www.filesmash.app/), [danh mục tính năng](https://www.filesmash.app/features), [tính năng trong gói beta](https://www.filesmash.app/download) và [ghi chú phát hành](https://www.filesmash.app/whats-new). Danh mục sẽ được cập nhật khi xác minh thêm luồng hoặc bản phát hành. Giao diện của Tigr dùng thành phần và tài sản tự thiết kế. Dải tab nằm trên cùng theo cách dùng quen thuộc của Chrome.
 
 **Kiến trúc đã chọn:** ứng dụng DaoMaiUI native chạy trên Win32 và X11, dùng raster CPU và trình bày framebuffer của từng nền tảng. Bản Web đi kèm là giao diện bổ sung. Bộ đo so sánh với Filesmash sẽ đặt ở repo phối hợp.
 
@@ -37,6 +37,8 @@ Nghiệm thu ext4 trên Windows x64 bằng một ảnh đĩa dùng để thử. 
 Thùng rác trên Windows dùng [IFileOperation với FOFX_RECYCLEONDELETE](https://learn.microsoft.com/en-us/windows/win32/api/shobjidl_core/nf-shobjidl_core-ifileoperation-setoperationflags). Debian dùng GIO với [định dạng Thùng rác của freedesktop.org](https://specifications.freedesktop.org/trash/latest/).
 
 Nút **Windows Properties…** dùng động từ `properties` của Windows Shell. [SHELLEXECUTEINFOW](https://learn.microsoft.com/en-us/windows/win32/api/shellapi/ns-shellapi-shellexecuteinfow)
+
+Menu **Windows Shell menu…** mở các lệnh đã đăng ký cho một tệp hoặc thư mục trong tiến trình riêng. Sau khi chạy lệnh, Tigr đọc lại danh sách. Ghim từng lệnh Shell trực tiếp vào menu Tigr vẫn thuộc phần tích hợp còn lại. Debian cung cấp **Open with…** qua GIO. [Filesmash giới thiệu ghim Shell extension](https://www.filesmash.app/) · [Windows Shell IContextMenu](https://learn.microsoft.com/en-us/windows/win32/api/shobjidl_core/nn-shobjidl_core-icontextmenu)
 
 Clipboard Windows dùng [định dạng clipboard của Shell](https://learn.microsoft.com/en-us/windows/win32/shell/clipboard). Debian X11 dùng danh sách URI và [định dạng chuyển tệp GNOME](https://mail.gnome.org/archives/commits-list/2022-January/msg01303.html), cùng chỉ dấu cắt của KDE.
 
