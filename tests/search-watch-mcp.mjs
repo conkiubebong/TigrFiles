@@ -1,0 +1,159 @@
+
+import assert from "node:assert/strict";
+
+import {spawn,execFile} from "node:child_process";
+import {mkdtemp,mkdir,rename,unlink,writeFile} from "node:fs/promises";
+import {join,resolve} from "node:path";
+import {setTimeout as pause} from "node:timers/promises";
+import {promisify} from "node:util";
+
+const exec=promisify(execFile);
+const args=process.argv.slice(2);
+assert.equal(args.length,4,"Pass the packaged binary, native input helper, MCP adapter and evidence directory");
+const [binary,helper,bridge,output]=args.map(x=>resolve(x));
+const windows=process.platform==="win32";
+const qa=await mkdtemp(join(output,"mcp-search-watch-"));
+const root=join(qa,"workspace"), state=join(qa,"state");
+const cache=join(root,"private-index");
+const supplemental=join(qa,"Kho bổ sung");
+const deep=join(root,"Nhánh", "Sâu");
+const externalDeep=join(supplemental,"Thư mục con");
+for (const path of [deep,cache,externalDeep]) await mkdir(path,{recursive:true});
+const oldName="zqtest-trước.txt";
+const newName="zqtest-sau.txt";
+const nestedName="zqtest-mới.txt";
+const nestedRenamed="zqtest-đổi tên.txt";
+await writeFile(join(deep,oldName),"before");
+const apps=[];
+async function x11id() {
+  const reply=await exec(helper,["0","id","0","0"],{timeout:5000});
+  return reply.stdout.trim();
+}
+async function open(location = root) {
+  const child=spawn(binary,[location,"--inspect","0"],{windowsHide:true,stdio:["ignore","pipe","inherit"],env:{...process.env,TIGR_FILES_LANGUAGE:"en",LOCALAPPDATA:state,XDG_STATE_HOME:state}});
+  const app={child,pid:child.pid,log:""};
+  apps.push(app);
+  child.stdout.on("data", chunk=>app.log += chunk);
+  for(let i=0;i<100;i++) {
+    const auth=app.log.match(/Inspector port (\d+) token ([a-f0-9]+)/);
+    if(auth) {
+      [app.port,app.token]=auth.slice(1);
+      if(!windows) app.xid=await x11id();
+      return app;
+    }
+    await pause(65);
+  }
+  throw Error("No inspector for source window");
+}
+async function rpc(app) {
+  const peer=spawn(process.execPath,[bridge,app.port,app.token],{windowsHide:true,stdio:["pipe","pipe","inherit"]});
+  let reply="";
+  peer.stdout.on("data",chunk=>reply+=chunk);
+  const done=new Promise(ok=>peer.on("close",ok));
+  peer.stdin.end(JSON.stringify({jsonrpc:"2.0",id:1,method:"initialize",params:{protocolVersion:"2025-06-18"}})+"\n"+JSON.stringify({jsonrpc:"2.0",id:2,method:"tools/call",params:{name:"ui.inspect_tree",arguments:{}}})+"\n");
+  assert.equal(await done,0);
+  const response=JSON.parse(reply.trim().split(/\r?\n/).at(-1));
+  assert(!response.result.isError,JSON.stringify(response.result));
+  const snapshot = JSON.parse(response.result.content[0].text);
+  return [...snapshot.widgets, ...snapshot.texts.map(run => ({...run,label:run.text,painted:true}))];
+}
+async function until(app, match) {
+  let widgets;
+  for(let i=0;i<28;i++) {
+    widgets=await rpc(app);
+    if(match(widgets)) return widgets;
+    await pause(125);
+  }
+  throw Error("Expected native state: "+JSON.stringify(widgets.filter(x=>x.enabled).map(x=>[x.label,x.role,x.x,x.y,x.state])));
+}
+async function perform(app,action,x=0,y=0,...to) {
+  const args=[String(windows?app.pid:app.xid),action,String(x),String(y),...to.map(String)];
+  if(windows) await exec("powershell.exe",["-NoProfile","-ExecutionPolicy","Bypass","-File",helper,...args],{windowsHide:true,timeout:20000});
+  else await exec(helper,args,{timeout:10000});
+}
+const center=w=>[w.x+Math.floor(w.w/2),w.y+Math.floor(w.h/2)];
+async function hit(app,label,extra=()=>true,action="click") {
+  const match=w=>w.enabled && w.label===label && extra(w);
+  const widgets=await until(app,w=>w.some(match));
+  await perform(app,action,...center(widgets.find(match)));
+}
+async function close(app) {
+  await perform(app, "close");
+  for (let i = 0; i < 35 && app.child.exitCode === null; ++i) await pause(100);
+  assert.equal(app.child.exitCode, 0);
+}
+
+async function waitFor(predicate, limit, label) {
+  const started = Date.now();
+  while (Date.now() - started < limit) {
+    if (predicate()) return;
+    await pause(35);
+  }
+  throw Error("Timed out waiting for " + label);
+}
+
+async function verifyAdditionalRoot() {
+  const watcher = spawn(binary,["--search-index-watch",root,cache,"0",supplemental],{
+    windowsHide:true, stdio:["ignore","pipe","inherit"]
+  });
+  let output = "";
+  watcher.stdout.on("data",chunk => output += chunk);
+  try {
+    await waitFor(() => /^ready\r?$/m.test(output),8000,"the index to become ready");
+    await writeFile(join(cache,"internal.tmp"),"unrelated index output");
+    await rename(join(cache,"internal.tmp"),join(cache,"internal.idx"));
+    await pause(450);
+    assert.equal(watcher.exitCode,null,"Private index files must not trigger a rescan");
+    assert(!output.includes("changed"));
+    await writeFile(join(externalDeep,"Có dấu.txt"),"external");
+    await waitFor(() => /^changed\r?$/m.test(output),8000,"the external root notification");
+    await waitFor(() => watcher.exitCode !== null,3000,"the finished watch process");
+    assert.equal(watcher.exitCode,0);
+  } finally {
+    if (watcher.exitCode === null) watcher.kill();
+  }
+}
+
+const resultIs = (widgets,name) => widgets.some(w => w.enabled && w.x >= 184 && w.y >= 286 && w.label === name);
+const proof = {};
+try {
+  await verifyAdditionalRoot();
+  proof.additionalRootAndPrivateIndex = true;
+  const app = await open();
+  await hit(app,"Home",w => w.x < 165);
+  await hit(app,"Search workspace files");
+  await perform(app,"query");
+  await until(app,w => resultIs(w,oldName));
+
+  const renamedAt = Date.now();
+  await rename(join(deep,oldName),join(deep,newName));
+  await until(app,w => resultIs(w,newName) && !resultIs(w,oldName));
+  proof.renamedResultMs = Date.now() - renamedAt;
+  assert(proof.renamedResultMs < 10000);
+
+  const fresh = join(deep,"Thư mục mới");
+  const createdAt = Date.now();
+  await mkdir(fresh);
+  await writeFile(join(fresh,nestedName),"new entry");
+  await until(app,w => resultIs(w,nestedName));
+  proof.createdSubtreeMs = Date.now() - createdAt;
+  assert(proof.createdSubtreeMs < 10000);
+
+  const rearmedAt = Date.now();
+  await rename(join(fresh,nestedName),join(fresh,nestedRenamed));
+  await until(app,w => resultIs(w,nestedRenamed) && !resultIs(w,nestedName));
+  proof.renamedInNewSubtreeMs = Date.now() - rearmedAt;
+  assert(proof.renamedInNewSubtreeMs < 10000);
+
+  const deletedAt = Date.now();
+  await unlink(join(fresh,nestedRenamed));
+  await until(app,w => resultIs(w,newName) && !resultIs(w,nestedRenamed));
+  proof.deletedResultMs = Date.now() - deletedAt;
+  assert(proof.deletedResultMs < 10000);
+  await close(app);
+  await writeFile(join(output,"search-watch-mcp.json"),JSON.stringify(proof,null,2));
+  console.log("PASS external directory notifications and automatic native Home search refresh.");
+} finally {
+  for (const app of apps) if (app.child.exitCode === null) app.child.kill();
+}
+

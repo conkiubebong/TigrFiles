@@ -127,7 +127,9 @@ Mở **Vị trí trên máy** để nhập đường dẫn tuyệt đối, chọ
 
 Kết quả từ vị trí bổ sung hiển thị đường dẫn đầy đủ và ảnh thu nhỏ khi có. Bấm tên kết quả để xem trước trong Trang chủ. Bản xem trước ngoài thư mục gốc dùng chế độ chỉ đọc. Bấm mũi tên hoặc bấm đúp kết quả để mở thư mục chứa và chọn sẵn tệp. Tigr Files lưu phiên trước khi chuyển không gian làm việc và khôi phục các tab khi bạn quay lại. Bạn cũng có thể mở trực tiếp một thư mục bằng nút **Mở vị trí**.
 
-Chỉ mục cập nhật sau thao tác tệp trong ứng dụng và định kỳ khoảng 30 giây khi Trang chủ đang mở. Dùng **Cập nhật chỉ mục** để quét lại ngay. Chỉ mục dùng thư mục tạm theo phiên và được dọn khi đóng bình thường. Giới hạn mỗi lượt lập chỉ mục là 30.000 mục và 8 MiB, chia đều cho các thư mục gốc trong phạm vi hiện tại. Mỗi gốc được duyệt tối đa 32 cấp. Mỗi truy vấn hiển thị tối đa 250 tệp hoặc thư mục, với mỗi đường dẫn vật lý xuất hiện một lần.
+Chỉ mục cập nhật sau thao tác trong ứng dụng và khi hệ điều hành báo tệp hoặc thư mục được tạo, đổi tên hay xóa trong phạm vi tìm kiếm. Tigr gom thay đổi gần nhau và giữ kết quả hiện tại trong lúc lập chỉ mục mới. Có lượt quét dự phòng khoảng 30 giây khi Trang chủ hoặc hộp Tìm nhanh đang mở. Dùng **Cập nhật chỉ mục** để quét lại ngay.
+
+Chỉ mục dùng thư mục tạm theo phiên và được dọn khi đóng bình thường. Giới hạn mỗi lượt lập chỉ mục là 30.000 mục và 8 MiB, chia đều cho các thư mục gốc đang bật. Mỗi gốc được duyệt tối đa 32 cấp. Debian đăng ký tối đa 4.096 lượt theo dõi thư mục cho mỗi lượt lập chỉ mục. Mỗi truy vấn hiển thị tối đa 250 tệp hoặc thư mục, với mỗi đường dẫn vật lý xuất hiện một lần.
 
 Chọn một mục rồi dùng Ctrl+C để sao chép hoặc Ctrl+X để cắt. Chuyển đến thư mục đích và nhấn Ctrl+V. Clipboard này dùng trong Tigr Files. Khi tên bị trùng, hộp thoại cho phép giữ cả hai hoặc bỏ qua.
 
@@ -246,7 +248,7 @@ Tigr Files dùng DMIV để tạo ảnh thu nhỏ và ảnh tĩnh trong khung xe
 
 ```powershell
 pwsh -File ./build.ps1
-Get-Content out/dist/SHA256SUMS-0.104.0
+Get-Content out/dist/SHA256SUMS-0.105.0
 ```
 
 Nếu checkout module nằm ở vị trí khác, truyền `-ModuleRoot` và `-HttpRepo`. Script kiểm SHA-256 của nguồn libwebp trước khi biên dịch bộ giải mã CPU đi kèm. Hai gói portable chứa bộ giải mã, tài sản giao diện, font DejaVu và thông báo giấy phép. Mỗi gói ghi phiên bản compiler, commit, target và thời điểm build trong `build.json`.

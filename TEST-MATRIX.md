@@ -34,6 +34,7 @@ Mỗi lần phát hành dùng hai gói x64 được tạo từ cùng revision s�
 | EXT4-01 | Sửa ext4 hoặc phát hành có thay đổi thư viện | Cả hai nền tảng × ảnh ext4, GPT, MBR, chỉ đọc, ghi, lỗi giữa chừng và cây thư mục. Thiết bị thật kiểm trên đĩa riêng. | Đối chiếu nội dung trước và sau ghi, vẫn đọc được ảnh sau mở lại, ảnh ngoài vùng đích không đổi. Windows kiểm không dùng WSL. |
 | EXT4-02 | Sửa thao tác di chuyển trong ảnh ext4 | Windows x64 và Debian x64 × tệp và thư mục Unicode, trùng tên, ảnh bị sửa sau khi chọn mục, di chuyển vào chính thư mục và hủy | `tests/ext4-move-mcp.mjs` kiểm luồng mặc định chỉ đọc, ảnh không đổi khi từ chối hoặc hủy, và nội dung đã chuyển khớp khi đọc lại. Kiểm ảnh kết quả bằng `e2fsck -fn` trên Debian. |
 | SEARCH-01 | Sửa lọc, chỉ mục hoặc phím tắt | EN và VI, tên Unicode, nhiều thư mục, đổi tên trong lúc chỉ mục chạy, phím mặc định và tùy chỉnh | Điểm đến đúng tệp và workspace. Kết quả cập nhật sau thay đổi, phím không trùng lệnh hoặc ghi đè thao tác nhập liệu. |
+| SEARCH-02 | Sửa cập nhật chỉ mục theo hệ điều hành | Windows x64 và Debian X11 × vị trí bổ sung, thư mục cấp sâu, thư mục con vừa tạo, đổi tên và xóa từ ngoài ứng dụng | `tests/search-watch-mcp.mjs` kiểm chỉ mục riêng không kích hoạt vòng lặp và kết quả của cùng truy vấn tự cập nhật trước chu kỳ dự phòng. |
 
 ## Tổ hợp giao diện cần phủ
 
