@@ -56,6 +56,8 @@ Chọn **Properties…** trong menu tệp để xem dung lượng cấp phát, t
 
 Thanh trên cùng có tab với nút mở, đóng, kéo đổi thứ tự và danh sách tab thu gọn. Dùng Ctrl+T để mở tab, Ctrl+W để đóng, Ctrl+Shift+T để khôi phục và Ctrl+Tab để chuyển tab. Ctrl+L mở ô nhập đường dẫn trong thư mục gốc.
 
+Ô đường dẫn gợi ý tối đa sáu thư mục đã ghé khi bạn nhập một phần tên hoặc đường dẫn. Dùng nút mũi tên ở cuối ô để xem lịch sử. Chọn bằng chuột hoặc dùng **↑**, **↓** và **Enter**. Tigr kiểm lại vị trí trước khi mở.
+
 Bấm chuột phải vào tab để ghim nó ở đầu dải hoặc bỏ ghim. Tab ghim dùng ô gọn, giữ trạng thái khi khôi phục phiên hoặc chuyển sang cửa sổ khác, và được giữ lại khi đóng hàng loạt. Bản sao của tab ghim nằm ở đầu nhóm tab thường. Bản sao của tab thường nằm ngay bên phải tab gốc. Tab nhân bản giữ đường dẫn, chế độ xem, lịch sử điều hướng và bố cục hai khung. Trong chế độ Cột, bản sao mở lại cả đường đang duyệt trong ZIP. Tigr giữ lịch sử tám tab vừa đóng trong cửa sổ và mở lại gần vị trí cũ.
 
 Khi có từ hai tab, kéo một tab ra khỏi dải tab hoặc chọn **Move tab to new window** từ menu chuột phải của tab. Cửa sổ mới giữ thư mục, chế độ xem, hai khung, đường Cột và lịch sử điều hướng gần đây của tab. Tigr Files chỉ gỡ tab khỏi cửa sổ cũ sau khi cửa sổ mới hiển thị. Cửa sổ mới dùng chung lịch sử thao tác tệp và giữ bố cục riêng trong phiên đang mở.
@@ -138,6 +140,8 @@ Dữ liệu phiên nằm trong bộ nhớ cục bộ của tài khoản, ở %LO
 ## Tìm kiếm và clipboard nội bộ
 
 Từ **Trang chủ**, nhập một phần tên tệp hoặc thư mục. Tiến trình nền lập chỉ mục tên và dùng lại chỉ mục khi bạn đổi truy vấn. Tên trùng khớp hoàn toàn và tên bắt đầu bằng cụm tìm xuất hiện trước. Bấm kết quả trong thư mục gốc để xem trước hoặc bấm đúp để mở thư mục chứa.
+
+Trang chủ và Tìm nhanh dùng chung mười truy vấn gần nhất cho mỗi không gian làm việc. Nhấn **Enter** trong ô Trang chủ, chọn một kết quả, hoặc mở một kết quả Tìm nhanh để lưu truy vấn. Khi nhập, các truy vấn khớp xuất hiện dưới ô. Bấm nút mũi tên khi ô trống để xem lịch sử. Các truy vấn được khôi phục khi mở lại không gian làm việc.
 
 Trong **Trang chủ** và phần tệp của **Tìm nhanh**, dùng `report, invoice` hoặc `report | invoice` để tìm tên chứa một trong các cụm. Mẫu `IMG_????.jpg` và `*.pdf` khớp toàn bộ tên, với `?` thay một ký tự Unicode và `*` thay một chuỗi ký tự. Dùng `re:` hoặc `regex:` trước mẫu regex, ví dụ `re:^(report|invoice)-[0-9]+\.pdf$`. Regex mặc định bỏ qua hoa thường. Dùng `literal:Budget, revised` khi dấu phẩy là một phần của tên.
 
@@ -274,7 +278,7 @@ Trình phát dùng libmpv cho video có tiếng, nội dung ngoài giới hạn 
 
 ```powershell
 pwsh -File ./build.ps1
-Get-Content out/dist/SHA256SUMS-0.122.0
+Get-Content out/dist/SHA256SUMS-0.123.0
 ```
 
 Nếu checkout module nằm ở vị trí khác, truyền `-ModuleRoot` và `-HttpRepo`. Script kiểm SHA-256 của nguồn libwebp trước khi biên dịch bộ giải mã CPU đi kèm. Hai gói portable chứa bộ giải mã, tài sản giao diện, font DejaVu và thông báo giấy phép. Mỗi gói ghi phiên bản compiler, commit, target và thời điểm build trong `build.json`.

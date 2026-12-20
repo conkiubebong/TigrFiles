@@ -3,6 +3,9 @@
 from app_locale import change_language, current_language, tr, tr_options
 from daomaiui.core.context import Ui, DUI_DIR_VERTICAL, DUI_SENSE_CLICK, DUI_SENSE_CLICK_DRAG, DUI_SENSE_DRAG, DUI_SENSE_FOCUS, DUI_SENSE_HOVER
 from daomaiui.inputs.line_edit import DinLineOpts, din_line_edit
+from daomaiui.inputs.combo_edit import din_combo_edit
+from daomaiui.inputs.completer import DinCompleterOpts, din_completer
+from daomaiui.inputs.constants import DIN_FILTER_CONTAINS, DIN_ICON_CHEVRON_DOWN
 from daomaiui.text.labels import dui_font_handle, dui_text_height, dui_text_width
 from daomaiui.text.layout import dui_text_ellipsis, dui_text_wrap
 from workspace_media import WorkspaceMedia
@@ -24,6 +27,7 @@ from scroll_wheel import ScrollWheel, SCROLL_VERTICAL, SCROLL_HORIZONTAL, SCROLL
 from command_shortcuts import COMMANDS, COMMAND_SHORTCUTS, CommandShortcuts, command_chord_from_event, command_chord_from_text, command_chord_label
 from workspace_history import HistoryEntry, WorkspaceHistory
 from workspace_search import WorkspaceSearch
+from search_query import NameQuery
 from launcher_apps import LauncherApps
 from launcher_preferences import LauncherEntry, LauncherPreferences
 from machine_places import MachinePlace, MachinePlaces, MachineTreeRow
@@ -366,6 +370,7 @@ class DesktopView:
     day_check: int
     pins: list[str]
     recent: list[str]
+    recent_queries: list[str]
     seen_primary: str
     seen_secondary: str
     shortcuts: list[BrowserEntry]
@@ -486,6 +491,7 @@ class DesktopView:
         self.day_check = 0
         self.pins = []
         self.recent = []
+        self.recent_queries = []
         self.seen_primary = ""
         self.seen_secondary = ""
         self.shortcuts = []
@@ -523,6 +529,26 @@ class DesktopView:
             if recent != path and len(locations) < MAX_RECENT:
                 locations.append(recent)
         self.recent = locations
+
+    def remember_query(self, value: str) -> None:
+        """Keep bounded, most-recent-first history of committed searches."""
+        query: str = value.strip()
+        if query == "" or chr(0) in query or len(utf8(query)) > 512 or (len(self.recent_queries) > 0 and self.recent_queries[0] == query):
+            return
+        queries: list[str] = [query]
+        for previous in self.recent_queries:
+            if previous != query and len(queries) < MAX_RECENT:
+                queries.append(previous)
+        self.recent_queries = queries
+
+    def history_options(self, items: list[str]) -> DinCompleterOpts:
+        """Offer history matches while leaving newly typed text intact."""
+        options: DinCompleterOpts = DinCompleterOpts()
+        options.items = items
+        options.mode = DIN_FILTER_CONTAINS
+        options.inline = False
+        options.max_rows = 6
+        return options
 
     def restore_session(self, lines: list[str]) -> None:
         """Restore saved tabs and settings while ignoring invalid records."""
@@ -562,6 +588,10 @@ class DesktopView:
                         places.append(path)
                 elif fields[0] == "launch-pref":
                     self.launcher_prefs.restore(fields)
+                elif fields[0] == "search-recent" and len(fields) == 2 and len(self.recent_queries) < MAX_RECENT:
+                    query: str = decode_path(fields[1], 512).strip()
+                    if query != "" and chr(0) not in query and query not in self.recent_queries:
+                        self.recent_queries.append(query)
                 elif fields[0] == "search-place" and len(fields) == 2:
                     place: str = decode_path(fields[1])
                     if is_abs(place, host.IS_WINDOWS) and chr(0) not in place:
@@ -701,6 +731,8 @@ class DesktopView:
             rows.append("pin|" + encode_path(pin))
         for place in self.recent:
             rows.append("recent|" + encode_path(place))
+        for query in self.recent_queries:
+            rows.append("search-recent|" + encode_path(query))
         rows += self.launcher_prefs.records()
         base: str = "\n".join(rows) + "\n"
         identity: str = self.root.lower() if host.IS_WINDOWS else self.root
@@ -1635,7 +1667,7 @@ class DesktopView:
             pane.refresh()
         path_end: int = width - 359 if width >= 810 else width - 208 if width >= 620 else width - 12
         if self.address_edit:
-            if ui.raw_key_downs(DUI_KEY_ESCAPE) > 0:
+            if ui.raw_key_downs(DUI_KEY_ESCAPE) > 0 and not ui.popup_is_open("##navigate-path##complete"):
                 self.address_edit = False
             else:
                 opts: DinLineOpts = DinLineOpts()
@@ -1647,10 +1679,12 @@ class DesktopView:
                 if self.address_focus:
                     ui.request_focus(id)
                     self.address_focus = False
-                self.address = din_line_edit(ui, "##navigate-path", self.address, opts)
+                paths: list[str] = [host.path_join(self.root, place) for place in self.recent]
+                history: DinCompleterOpts = self.history_options(paths)
+                self.address = din_combo_edit(ui, "##navigate-path", self.address, opts, history)
                 ui.inspect_label(ui.last.id, tr("Nhập đường dẫn"))
                 ui.end_at()
-                if opts.submitted:
+                if opts.submitted or history.accepted:
                     self.open_address(pane)
         else:
             outlined(ui, 161, 69, path_end - 161, 34, 9, FIELD, LINE)
@@ -3620,11 +3654,18 @@ class DesktopView:
         opts.placeholder = tr("Nhập tên tệp hoặc thư mục")
         opts.clear_button = True
         ui.begin_at(x + 25, 228 + dy, max(35, width - 55))
-        pane.home_query = din_line_edit(ui, "##workspace-search", pane.home_query, opts)
+        history: DinCompleterOpts = self.history_options(self.recent_queries)
+        pane.home_query = din_combo_edit(ui, "##workspace-search", pane.home_query, opts, history)
         if not secondary:
             self.search_id = ui.last.id
         if opts.changed:
             pane.clear_selection()
+        if opts.submitted or history.accepted:
+            try:
+                NameQuery(pane.home_query)
+                self.remember_query(pane.home_query)
+            except ValueError:
+                pass
         ui.inspect_label(ui.last.id, scope)
         ui.end_at()
         if not secondary:
@@ -3770,7 +3811,15 @@ class DesktopView:
         if self.launcher_focus:
             ui.request_focus(key)
         ui.set_next_width_fill()
-        self.launcher_query = din_line_edit(ui, "##launcher-query", self.launcher_query, opts)
+        history_open: bool = ui.popup_is_open("##launcher-query##complete")
+        history: DinCompleterOpts = self.history_options([] if self.launcher_hidden else self.recent_queries)
+        if self.launcher_hidden:
+            self.launcher_query = din_line_edit(ui, "##launcher-query", self.launcher_query, opts)
+        else:
+            opts.trail_icon = DIN_ICON_CHEVRON_DOWN
+            self.launcher_query = din_completer(ui, "##launcher-query", self.launcher_query, opts, history)
+        if history.accepted:
+            self.remember_query(self.launcher_query)
         if opts.focused:
             self.launcher_focus = False
         ui.inspect_label(key, access_label)
@@ -3806,7 +3855,8 @@ class DesktopView:
                     selected = i
                     selection_lost = False
                     break
-        selected += ui.raw_key_downs(DUI_KEY_DOWN) - ui.raw_key_downs(DUI_KEY_UP)
+        if not history_open and not history.open and not history.accepted:
+            selected += ui.raw_key_downs(DUI_KEY_DOWN) - ui.raw_key_downs(DUI_KEY_UP)
         self.launcher_result = max(0, min(count - 1, selected))
         self.launcher_selected = self.launcher_rows[self.launcher_result].key if count > 0 else ""
         shown: int = max(1, min(6, (ui.screen_h - ui.px(270)) // max(1, ui.px(41))))
@@ -3818,7 +3868,7 @@ class DesktopView:
         top: int = ui.ay
         request: int = 0
         preference: str = ""
-        if opts.focused and not selection_lost:
+        if opts.focused and not selection_lost and not history_open and not history.open and not history.accepted:
             for i in range(0, len(ui.events), DUI_EV_STRIDE):
                 if ui.events[i] != DUI_EV_KEY_DOWN or ui.events[i + 3] != 0:
                     continue
@@ -3879,7 +3929,7 @@ class DesktopView:
         if ui.button(tr("Sao chép đường dẫn")):
             request = 3
         ui.end_disabled()
-        cancelled: bool = ui.button(tr("Đóng")) or ui.raw_key_downs(DUI_KEY_ESCAPE) > 0
+        cancelled: bool = ui.button(tr("Đóng")) or (not history_open and ui.raw_key_downs(DUI_KEY_ESCAPE) > 0)
         ui.end_row()
         ui.begin_row()
         ui.begin_disabled(count == 0)
@@ -3929,6 +3979,8 @@ class DesktopView:
                         self.launcher_pending = target
                     activated = True
         if cancelled or activated:
+            if activated and not self.search.invalid_pattern:
+                self.remember_query(self.launcher_query)
             self.search.leave()
             ui.close_modal()
         ui.end_modal()
@@ -3960,6 +4012,8 @@ class DesktopView:
             hit_width: int = width - (28 if local else 70)
             sense: int = (DUI_SENSE_CLICK_DRAG if local else DUI_SENSE_CLICK) | DUI_SENSE_HOVER | DUI_SENSE_FOCUS
             ui.interact(id, x + 14, y + 1, hit_width, row_h - 2, sense, "button")
+            if ui.last.clicked and self.search.query == pane.home_query and not self.search.invalid_pattern:
+                self.remember_query(pane.home_query)
             if local and ui.last.press_began:
                 self.capture_drag(ui, pane, item, id)
             self.file_row_target(item, x + 14, y + 1, hit_width, min(row_h - 2, end - y - 1))
