@@ -7,8 +7,10 @@ from browser_process import ProcChild, proc_spawn
 from desktop_model import DesktopRow
 from proc_command import ProcCommand, ProcResult
 from scroll_motion import ScrollMotion
+from tigr_http._bytes import decode_all
 
 REFRESH_MS = 30000
+CHANGE_DELAY_MS = 450
 
 class WorkspaceSearch:
     """Build in the background and publish only results for the current request."""
@@ -17,6 +19,7 @@ class WorkspaceSearch:
     child: ProcChild
     directory: str
     indexing: bool
+    watching: bool
     running: bool
     cancelled: bool
     starting: bool
@@ -41,6 +44,7 @@ class WorkspaceSearch:
         self.child = ProcChild()
         self.directory = ""
         self.indexing = False
+        self.watching = False
         self.running = False
         self.cancelled = False
         self.starting = False
@@ -74,25 +78,36 @@ class WorkspaceSearch:
         self.build_error = False
         self.rows = []
         self.local_rows = []
+        if self.indexing or self.watching:
+            self.builder.kill()
         self.abandon_query()
         self.starting = self.query.strip() != ""
 
     def poll(self) -> None:
         """Publish finished builds and queries, even while another view is open."""
-        if self.indexing and not self.builder.pump(0):
-            self.indexing = False
+        if self.indexing or self.watching:
+            alive: bool = self.builder.pump(0)
             if self.revision == self.build_revision:
-                self.refresh_at = host.monotonic_millis() + REFRESH_MS
-                reply: ProcResult = self.builder.result()
-                if reply.success() and reply.out_text().strip() == "ready":
+                lines: list[str] = decode_all(self.builder.out_buf.data).replace("\r\n", "\n").split("\n")[:-1]
+                now: int = host.monotonic_millis()
+                if self.indexing and "ready" in lines:
+                    self.indexing = False
+                    self.watching = alive
+                    self.refresh_at = now + REFRESH_MS
                     self.slot = 1 - self.slot
                     self.ready = True
                     self.abandon_query()
                     self.starting = self.query.strip() != ""
-                else:
+                elif self.indexing and not alive:
+                    self.refresh_at = now + REFRESH_MS
                     self.build_error = True
-            else:
+                if not alive and "changed" in lines:
+                    self.refresh_at = now + CHANGE_DELAY_MS
+            elif not alive:
                 self.refresh_at = 0
+            if not alive:
+                self.indexing = False
+                self.watching = False
         if self.running and not self.child.pump(0):
             self.running = False
             if not self.cancelled:
@@ -137,8 +152,6 @@ class WorkspaceSearch:
     def set_locations(self, locations: list[str]) -> None:
         """Replace the scope and abandon all results from the previous one."""
         self.locations = locations
-        if self.indexing:
-            self.builder.kill()
         self.invalidate()
 
     def tick(self, root: str, tab_id: int, query: str) -> None:
@@ -154,16 +167,18 @@ class WorkspaceSearch:
             self.status = ""
             self.scheduled = now + 180
             self.starting = query.strip() != ""
-        if not self.indexing and now >= self.refresh_at:
+        if self.watching and now >= self.refresh_at:
+            self.builder.kill()
+        if not self.indexing and not self.watching and now >= self.refresh_at:
             self.refresh_at = now + REFRESH_MS
             self.build_error = False
             try:
                 if self.directory == "":
                     self.directory = host.real_path(host.make_temp_dir("", ".tigr-files-index-"))
                 build: ProcCommand = ProcCommand(host.module_path())
-                build.args = ["--search-index-build", root, self.directory, str(1 - self.slot)] + self.locations
+                build.args = ["--search-index-watch", root, self.directory, str(1 - self.slot)] + self.locations
                 build.max_output = 4096
-                build.timeout_ms = 120000
+                build.timeout_ms = 155000
                 self.builder = proc_spawn(build)
                 self.indexing = True
                 self.build_revision = self.revision
@@ -206,7 +221,7 @@ class WorkspaceSearch:
         self.abandon_query()
         if self.running:
             self.child.wait()
-        if self.indexing:
+        if self.indexing or self.watching:
             self.builder.kill()
             self.builder.wait()
         if self.directory != "":

@@ -1,0 +1,52 @@
+"""Watch the filename index roots with Windows subtree notifications."""
+
+import mem
+from tigrfs_windows import _w
+
+@extern("C", dll="tigr_shell.dll")
+def tigr_search_watch_open(root: list[u16], index: list[u16]) -> int:
+    pass
+
+@extern("C", dll="tigr_shell.dll")
+def tigr_search_watch_wait(handles: int, count: i32) -> i32:
+    pass
+
+@extern("C", dll="tigr_shell.dll")
+def tigr_search_watch_close(handle: int) -> None:
+    pass
+
+class SearchWatch:
+    """Watch each accessible workspace root and close its asynchronous request."""
+
+    handles: list[int]
+
+    def __init__(self, roots: list[str], index: str, enabled: bool) -> None:
+        self.handles = []
+        if enabled:
+            for root in roots:
+                handle: int = tigr_search_watch_open(_w(root), _w(index))
+                if handle != 0:
+                    self.handles.append(handle)
+
+    def add_directory(self, path: str) -> None:
+        """The root subscription already covers descendant directories."""
+        pass
+
+    def wait(self) -> bool:
+        """Wait in the index process for a change or the periodic refresh interval."""
+        if len(self.handles) == 0:
+            return False
+        packet: int = mem.alloc(len(self.handles) * 8)
+        if packet == 0:
+            return False
+        try:
+            for i in range(len(self.handles)):
+                mem.write_i64(packet + i * 8, self.handles[i])
+            return tigr_search_watch_wait(packet, i32(len(self.handles))) == i32(1)
+        finally:
+            mem.free(packet)
+
+    def close(self) -> None:
+        """Cancel and release the active Windows handles."""
+        for handle in self.handles:
+            tigr_search_watch_close(handle)

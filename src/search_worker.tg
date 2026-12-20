@@ -3,6 +3,7 @@
 import browser_host as host
 from browser_core import decode_path, resolve
 from hexcodec import bytes_to_hex
+from search_watch import SearchWatch
 from tigr_http._bytes import decode_all, utf8
 
 SEARCH_RESULTS = 250
@@ -22,7 +23,7 @@ def index_scope(roots: list[str]) -> str:
         encoded.append(bytes_to_hex(utf8(root)))
     return ",".join(encoded)
 
-def index_folder(root: str, directory: str, index: int, budget: int, bytes: int, records: list[str]) -> list[int]:
+def index_folder(root: str, directory: str, index: int, budget: int, bytes: int, records: list[str], watch: SearchWatch) -> list[int]:
     """Walk one workspace with its own share of the scan budget."""
     stack: list[str] = [""]
     depths: list[int] = [0]
@@ -43,6 +44,7 @@ def index_folder(root: str, directory: str, index: int, budget: int, bytes: int,
             absolute: str = resolve(root, path)
             if absolute == directory:
                 continue
+            watch.add_directory(absolute)
             folders: list[str] = []
             for item in host.read_dir(absolute):
                 visited += 1
@@ -76,7 +78,7 @@ def index_folder(root: str, directory: str, index: int, budget: int, bytes: int,
             unavailable += 1
     return [int(capped or limited), unavailable]
 
-def build_search_index(roots: list[str], directory: str, slot: str) -> None:
+def build_search_index(roots: list[str], directory: str, slot: str, watching: bool = False) -> None:
     """Publish the shared snapshot without letting one location consume the budget."""
     scope: str = index_scope(roots)
     if len(roots) < 1 or len(roots) > SEARCH_PLACES + 1 or len(scope) > 41000:
@@ -84,14 +86,20 @@ def build_search_index(roots: list[str], directory: str, slot: str) -> None:
     records: list[str] = []
     limited: bool = False
     unavailable: int = 0
-    for index in range(len(roots)):
-        state: list[int] = index_folder(roots[index], directory, index, SEARCH_VISITS // len(roots), (SEARCH_BYTES - len(scope) - 128) // len(roots), records)
-        limited = limited or state[0] != 0
-        unavailable += state[1]
-    header: str = "TIGR-NAMES-2|" + ("limited" if limited else "complete") + "|" + str(unavailable) + "|" + scope + "\n"
-    data: list[int] = utf8(header + "\n".join(records))
-    host.write_atomic(index_location(directory, slot), data, 384)
-    print("ready")
+    watch: SearchWatch = SearchWatch(roots, directory, watching)
+    try:
+        for index in range(len(roots)):
+            state: list[int] = index_folder(roots[index], directory, index, SEARCH_VISITS // len(roots), (SEARCH_BYTES - len(scope) - 128) // len(roots), records, watch)
+            limited = limited or state[0] != 0
+            unavailable += state[1]
+        header: str = "TIGR-NAMES-2|" + ("limited" if limited else "complete") + "|" + str(unavailable) + "|" + scope + "\n"
+        host.write_atomic(index_location(directory, slot), utf8(header + "\n".join(records)), 384)
+        records = []
+        print("ready")
+        if watch.wait():
+            print("changed")
+    finally:
+        watch.close()
 
 def contains_name(name: str, needle: str) -> bool:
     """Find a whole-byte substring inside a hex-encoded filename."""

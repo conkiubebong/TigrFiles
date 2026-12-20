@@ -19,7 +19,7 @@ try {
     $toolchain = (& $compiler --version | Select-Object -First 1).Trim()
     if ($toolchain -ne $requested.toolchain) { throw "Cần $($requested.toolchain). Đang dùng $toolchain" }
 
-    $version = "0.104.0"
+    $version = "0.105.0"
     $output = (New-Item -ItemType Directory -Path out/dist -Force).FullName
     $stageRoot = (New-Item -ItemType Directory -Path "out/stage/$version" -Force).FullName
     $cache = (New-Item -ItemType Directory -Path out/sources -Force).FullName
@@ -188,7 +188,7 @@ try {
         if ($windows) {
             Copy-Item -LiteralPath (Join-Path $pdfSource "bin/pdfium.dll") -Destination $stage -Force
             x86_64-w64-mingw32-gcc -std=c11 -O2 -s -shared -I "$pdfSource/include" native/pdf/pdf_bridge.c "$pdfSource/lib/pdfium.dll.lib" -o "$stage/tigr_pdf.dll"
-            x86_64-w64-mingw32-gcc -std=c11 -O2 -s -shared native/shell/recycle_windows.c native/shell/clipboard_windows.c native/shell/apps_windows.c native/shell/properties_windows.c native/shell/context_windows.c native/shell/hotkey_windows.c native/shell/drop_windows.c native/shell/places_windows.c native/shell/network_windows.c native/shell/portable_windows.c -lcomctl32 -luser32 -lole32 -lshell32 -luuid -lnetapi32 -lportabledeviceguids -lcredui -lmpr -o "$stage/tigr_shell.dll"
+            x86_64-w64-mingw32-gcc -std=c11 -O2 -s -shared native/shell/recycle_windows.c native/shell/clipboard_windows.c native/shell/apps_windows.c native/shell/properties_windows.c native/shell/context_windows.c native/shell/hotkey_windows.c native/shell/drop_windows.c native/shell/places_windows.c native/shell/network_windows.c native/shell/portable_windows.c native/shell/search_watch_windows.c -lcomctl32 -luser32 -lole32 -lshell32 -luuid -lnetapi32 -lportabledeviceguids -lcredui -lmpr -o "$stage/tigr_shell.dll"
             x86_64-w64-mingw32-gcc -std=c11 -O2 -s -shared -I $mpvInclude -I $pcmInclude native/video/mpv_bridge.c native/video/pcm_output.c -o "$stage/tigr_video.dll"
             Copy-Item -LiteralPath platform/windows/register-launcher.ps1 -Destination $stage
             $asset = Join-Path $output "tigr-files-$version-windows-x64.zip"

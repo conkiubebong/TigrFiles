@@ -1,0 +1,67 @@
+"""Watch the same accessible directories as the filename index with inotify."""
+
+import mem
+from tigrfs_linux import _cstr, __close, free
+
+@extern("C", dll="libc.so.6")
+def inotify_init1(flags: i32) -> i32:
+    pass
+
+@extern("C", dll="libc.so.6")
+def inotify_add_watch(fd: i32, path: int, mask: u32) -> i32:
+    pass
+
+@extern("C", dll="libc.so.6")
+def poll(events: int, count: u64, timeout: i32) -> i32:
+    pass
+
+WATCH_LIMIT = 4096
+IN_CLOEXEC = 524288
+IN_MOVED_FROM = 64
+IN_MOVED_TO = 128
+IN_CREATE = 256
+IN_DELETE = 512
+IN_DELETE_SELF = 1024
+IN_MOVE_SELF = 2048
+IN_ONLYDIR = 16777216
+IN_DONT_FOLLOW = 33554432
+WATCH_NAMES = IN_MOVED_FROM | IN_MOVED_TO | IN_CREATE | IN_DELETE | IN_DELETE_SELF | IN_MOVE_SELF | IN_ONLYDIR | IN_DONT_FOLLOW
+
+class SearchWatch:
+    """Add each indexed directory before enumerating it, up to a bounded limit."""
+
+    fd: i32
+    count: int
+
+    def __init__(self, roots: list[str], index: str, enabled: bool) -> None:
+        self.fd = inotify_init1(i32(IN_CLOEXEC)) if enabled else i32(-1)
+        self.count = 0
+
+    def add_directory(self, path: str) -> None:
+        """Register a real directory without following a replacement symlink."""
+        if self.fd < i32(0) or self.count >= WATCH_LIMIT:
+            return
+        encoded: int = _cstr(path)
+        if inotify_add_watch(self.fd, encoded, u32(WATCH_NAMES)) >= i32(0):
+            self.count += 1
+        free(encoded)
+
+    def wait(self) -> bool:
+        """One queued name event, including overflow, asks the browser to rescan."""
+        if self.fd < i32(0) or self.count == 0:
+            return False
+        event: int = mem.alloc(8)
+        if event == 0:
+            return False
+        try:
+            mem.write_u32(event, int(self.fd))
+            mem.write_u16(event + 4, 1)
+            mem.write_u16(event + 6, 0)
+            return poll(event, u64(1), i32(30000)) > i32(0)
+        finally:
+            mem.free(event)
+
+    def close(self) -> None:
+        """Release the descriptor and all of its inotify watches."""
+        if self.fd >= i32(0):
+            __close(self.fd)
