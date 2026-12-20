@@ -45,3 +45,9 @@ Kết quả theo bản được lưu cùng báo cáo xác minh và dữ liệu k
 4. Sau khi sửa, chạy lại ca lỗi trên đúng tổ hợp, rồi chạy ca lân cận trên nền tảng còn lại. Lưu lần chạy lại cùng kết quả ban đầu để đối chiếu.
 
 Các bộ kiểm sẵn có nằm trong `tests/`, gồm `machine-tree.mjs`, `operations.mjs`, `transfer.mjs`, `archive.mjs`, `media.mjs`, `video.mjs`, `network.mjs`, `portable.mjs` và `ext4-tree.mjs`. Đặt `TIGR_NATIVE_BIN` tới bản giải nén trước khi chạy các bộ kiểm executable. Các ca cần màn hình ảo trên Debian dùng Xvfb. Các ca DPI cao phải ghi lại tỷ lệ thực tế mà ứng dụng nhận được.
+
+### Kiểm media theo gói
+
+- Chạy `animated-gif.mjs`, `animated-webp.mjs` và `tiff-pages.mjs` để kiểm dữ liệu ảnh, thumbnail và tệp ZIP. Chạy `video.mjs` để kiểm phát, tua, tắt tiếng, chuyển sang mục khác, tệp lỗi và giới hạn ZIP.
+- Trên Windows, đặt `libmpv-2.dll` cạnh executable trong thư mục kiểm riêng. Trên Debian, dùng `libmpv2`. Trong báo cáo, ghi nguồn hoặc phiên bản runtime ngoài gói và đối chiếu binary kiểm với binary trong gói.
+- Chạy `node tests/video-preview-mcp.mjs BINARY INPUT_HELPER MCP_ADAPTER OUTPUT_DIR` từ thư mục repo. Dùng bộ nhập native biết các thao tác `id`, `click`, `close` và adapter hỗ trợ `ui.inspect_tree`. Ca dùng giao diện tiếng Anh, tạm dừng và tua mục ZIP, rồi kiểm tệp tạm khi đổi tab, ẩn preview và đóng cửa sổ đang phát. Trên Debian chạy lệnh trong Xvfb.

@@ -82,7 +82,8 @@ await writeFile(join(root, "Đứt TIFF.tiff"), sample.subarray(0, 60));
 const exec = promisify(execFile);
 async function preview(name, page = 0, mode = "pages", edge = 512, member = "") {
   const result = await exec(binary, ["--preview-worker", root, name, member, mode, String(page), String(edge)], {
-    encoding: "buffer", windowsHide: true, timeout: 15000, maxBuffer: 8 * 1024 * 1024
+    encoding: "buffer", windowsHide: true, timeout: 15000, maxBuffer: 8 * 1024 * 1024,
+    env: {...process.env, TIGR_FILES_LANGUAGE: "vi"}
   });
   return result.stdout;
 }

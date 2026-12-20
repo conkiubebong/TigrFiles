@@ -42,10 +42,23 @@ const exec = promisify(execFile);
 const args = [root, "--smoke-video", join(root, "video")];
 const temp = join(root, "scratch");
 await mkdir(temp);
-const options = {windowsHide: true, timeout: 90000, env: {...process.env, TMPDIR: temp, TEMP: temp, TMP: temp}};
-const {stdout, stderr} = process.platform === "linux"
-  ? await exec("xvfb-run", ["-a", binary, ...args], options)
-  : await exec(binary, args, options);
+const options = {
+  windowsHide: true,
+  timeout: 90000,
+  env: {...process.env, TIGR_FILES_LANGUAGE: "vi", TMPDIR: temp, TEMP: temp, TMP: temp}
+};
+async function replay() {
+  try {
+    return process.platform === "linux"
+      ? await exec("xvfb-run", ["-a", binary, ...args], options)
+      : await exec(binary, args, options);
+  } catch (error) {
+    const details = await readFile(join(root, "video.error.txt"), "utf8").catch(() => "");
+    if (details) console.error(details.trimEnd());
+    throw error;
+  }
+}
+const {stdout, stderr} = await replay();
 assert.match(stdout, /video and audio playback on disk and in ZIP, seek, mute and selection cleanup passed/, stderr);
 assert(!(await readdir(temp)).some(name => name.startsWith(".tigr-files-media-")), "staging data survived playback");
 console.log(stdout.trim());
