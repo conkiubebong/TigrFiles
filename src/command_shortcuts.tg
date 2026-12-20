@@ -136,23 +136,26 @@ class CommandShortcuts:
     def restore(self, fields: list[str], reserved: list[int]) -> None:
         """Validate the full record before applying changes, including swapped bindings."""
         changed: dict[str, int] = {}
-        try:
-            for field in fields[1:]:
-                pair: list[str] = field.split("=")
-                if len(pair) != 2 or pair[0] in changed:
+        for field in fields[1:]:
+            pair: list[str] = field.split("=")
+            if len(pair) != 2 or pair[0] in changed:
+                return
+            if pair[0] in self.bindings:
+                value: str = pair[1]
+                if value == "" or len(value) > 4:
                     return
-                if pair[0] in self.bindings:
-                    changed[pair[0]] = int(pair[1])
-            seen: dict[int, bool] = {}
-            for command in COMMANDS:
-                chord: int = changed[command.id] if command.id in changed else command.chord
-                if chord == 0:
-                    continue
-                if not valid_command_chord(chord) or chord in seen or (chord != command.chord and chord in reserved):
-                    return
-                seen[chord] = True
-        except Exception:
-            return
+                for digit in value:
+                    if digit < "0" or digit > "9":
+                        return
+                changed[pair[0]] = int(value)
+        seen: dict[int, bool] = {}
+        for command in COMMANDS:
+            chord: int = changed[command.id] if command.id in changed else command.chord
+            if chord == 0:
+                continue
+            if not valid_command_chord(chord) or chord in seen or (chord != command.chord and chord in reserved):
+                return
+            seen[chord] = True
         self.reset()
         for id in changed:
             self.bindings[id] = changed[id]
