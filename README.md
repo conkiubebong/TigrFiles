@@ -73,6 +73,8 @@ Trong **Tìm nhanh**, chọn **Ghim** để đưa mục lên đầu và hiện m
 
 Chọn **Sao chép đường dẫn** hoặc nhấn **Ctrl+Shift+C** để đưa đường dẫn tệp hay thư mục vào clipboard dưới dạng văn bản. Trong danh sách tệp, thao tác hỗ trợ nhiều mục và đặt mỗi đường dẫn trên một dòng. Hộp **Thuộc tính** cũng có nút **Sao chép đường dẫn** và vùng cuộn để đọc đường dẫn dài. **Ctrl+C** trong danh sách vẫn dùng định dạng chuyển tệp của hệ điều hành.
 
+Trên Windows, nút **Windows Properties…** trong hộp **Thuộc tính** mở các trang do Windows Shell cung cấp cho tệp hoặc thư mục đang chọn.
+
 Để mở thẳng hộp tìm khi khởi động, dùng `tigr-files --launcher PATH` với đường dẫn đến thư mục gốc. Bật tổ hợp toàn hệ thống từ menu tab, hoặc khởi động bằng `tigr-files --global-shortcut PATH` để đăng ký tổ hợp đã lưu. Mặc định là **Ctrl+Space**. Cửa sổ Tigr đang chạy sẽ nhận phím khi bạn làm việc trong ứng dụng khác. Tùy chọn áp dụng đến khi tắt trong menu hoặc thoát. Trên Debian, đăng ký trực tiếp dùng X11. Trong phiên Wayland, có thể gán lệnh `tigr-files --launcher PATH` trong cài đặt phím tắt của desktop.
 
 ## Ngôn ngữ
@@ -232,7 +234,7 @@ Tigr Files dùng DMIV để tạo ảnh thu nhỏ và ảnh tĩnh trong khung xe
 
 ```powershell
 pwsh -File ./build.ps1
-Get-Content out/dist/SHA256SUMS-0.97.0
+Get-Content out/dist/SHA256SUMS-0.98.0
 ```
 
 Nếu checkout module nằm ở vị trí khác, truyền `-ModuleRoot` và `-HttpRepo`. Script kiểm SHA-256 của nguồn libwebp trước khi biên dịch bộ giải mã CPU đi kèm. Hai gói portable chứa bộ giải mã, tài sản giao diện, font DejaVu và thông báo giấy phép. Mỗi gói ghi phiên bản compiler, commit, target và thời điểm build trong `build.json`.

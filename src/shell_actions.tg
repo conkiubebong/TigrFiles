@@ -5,6 +5,7 @@ import browser_host as host
 from browser_core import decode_path
 from browser_calendar import calendar_parts
 from browser_process import ProcChild, proc_spawn
+from browser_shell import poll_system_properties, start_system_properties
 from daomaiui.core.context import Ui
 from daomaiui.text.labels import dui_text_width
 from proc_command import ProcCommand, ProcResult
@@ -50,6 +51,8 @@ class ShellActions:
     notice: str
     info: list[str]
     metadata: dict[str, int]
+    system_properties: int
+    system_property_path: str
     apps: list[str]
     trash: list[str]
     trash_restored: bool
@@ -64,6 +67,8 @@ class ShellActions:
         self.notice = ""
         self.info = []
         self.metadata = {}
+        self.system_properties = 0
+        self.system_property_path = ""
         self.apps = []
         self.trash = []
         self.trash_restored = False
@@ -102,6 +107,13 @@ class ShellActions:
 
     def poll(self) -> None:
         """Collect a bounded reply and show the actual result in the workspace."""
+        if self.system_properties != 0:
+            result: int = poll_system_properties(self.system_properties)
+            if result != 0:
+                self.system_properties = 0
+                if len(self.info) == 5 and self.info[0] == self.system_property_path and result < 0:
+                    self.notice = tr("Windows không mở được hộp Thuộc tính hệ thống.")
+                self.system_property_path = ""
         if not self.running or self.child.pump(0):
             return
         self.running = False
@@ -159,6 +171,9 @@ class ShellActions:
 
     def stop(self) -> None:
         """Stop only the helper, leaving launched desktop applications running."""
+        if self.system_properties != 0:
+            poll_system_properties(self.system_properties, True)
+            self.system_properties = 0
         if self.running:
             self.child.kill()
             self.child.wait()
@@ -265,6 +280,13 @@ class ShellActions:
         ui.begin_row()
         if len(self.info) == 5 and clipboard_available and ui.button(tr("Sao chép đường dẫn")):
             copy = self.info[0]
+        if len(self.info) == 5 and host.IS_WINDOWS:
+            ui.begin_disabled(self.system_properties != 0)
+            if ui.button(tr("Thuộc tính Windows…")):
+                self.system_properties = start_system_properties(self.info[0])
+                self.system_property_path = self.info[0] if self.system_properties != 0 else ""
+                self.notice = "" if self.system_properties != 0 else tr("Windows không mở được hộp Thuộc tính hệ thống.")
+            ui.end_disabled()
         if ui.button(tr("Đóng")):
             ui.close_modal()
         ui.end_row()

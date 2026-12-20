@@ -1,10 +1,11 @@
 
 import assert from "node:assert/strict";
 import {spawn,execFile} from "node:child_process";
-import {chmod,mkdtemp,mkdir,stat,utimes,writeFile} from "node:fs/promises";
+import {chmod,mkdtemp,mkdir,rmdir,stat,utimes,writeFile} from "node:fs/promises";
 import {join,resolve} from "node:path";
 import {setTimeout as pause} from "node:timers/promises";
 import {promisify} from "node:util";
+import {fileURLToPath} from "node:url";
 const exec=promisify(execFile);
 const args=process.argv.slice(2);
 assert.equal(args.length,4,"Pass the packaged binary, native input helper, MCP adapter and evidence directory");
@@ -118,6 +119,20 @@ async function verifyCopiedPath(app, widgets, expected) {
   return {lines,clipboard:reply.stdout};
 }
 
+async function verifySystemProperties(app, widgets, item) {
+  const label = "Windows Properties…";
+  if (!windows) {
+    assert(!widgets.some(w => w.label === label));
+    return false;
+  }
+  await hit(app,label);
+  await exec("powershell.exe",["-NoProfile","-ExecutionPolicy","Bypass","-File",
+    fileURLToPath(new URL("./windows-property-sheet.ps1",import.meta.url)),String(app.pid),item],
+    {windowsHide:true,timeout:15000});
+  assert((await rpc(app)).some(w => w.enabled && w.label === "Close"));
+  return true;
+}
+
 const proof = {};
 try {
   const app = await open();
@@ -139,6 +154,7 @@ try {
   }
   proof.file = file.filter(w=>w.painted && w.label.includes("  ·  ")).map(w=>w.label);
   proof.filePath = await verifyCopiedPath(app,file,path);
+  proof.fileWindowsSheet = await verifySystemProperties(app,file,"Tài liệu thử");
   await hit(app,"Close");
   const directory = await openProperties(app,folder,"Folder");
   assert(text(directory,"Type","Folder"));
@@ -146,6 +162,13 @@ try {
   assert(!text(directory,"Size") && !text(directory,"Allocated size") && !text(directory,"Hard links"));
   proof.folder = directory.filter(w=>w.painted && w.label.includes("  ·  ")).map(w=>w.label);
   proof.folderPath = await verifyCopiedPath(app,directory,join(root,folder));
+  proof.folderWindowsSheet = await verifySystemProperties(app,directory,folder);
+  if (windows) {
+    await rmdir(join(root,folder));
+    await hit(app,"Windows Properties…");
+    await until(app,w => w.some(x => x.painted && x.label === "Windows could not open the system property sheet."));
+    proof.removedFolderRejected = true;
+  }
   await hit(app,"Close");
   await close(app);
   await writeFile(join(output,"properties-mcp.json"),JSON.stringify(proof,null,2));

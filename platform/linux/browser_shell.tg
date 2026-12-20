@@ -60,6 +60,14 @@ def shell_metadata(path: str, buffer: int) -> int:
     finally:
         free(native)
 
+def start_system_properties(path: str) -> int:
+    """Report that a Windows Shell sheet is unavailable on this host."""
+    return 0
+
+def poll_system_properties(request: int, abandon: bool = False) -> int:
+    """Report that the host has no outstanding Windows Shell request."""
+    return -1
+
 @extern("C", dll="libtigr_shell.so")
 def tigr_shell_worker_exit() -> None:
     pass

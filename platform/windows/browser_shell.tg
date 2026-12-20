@@ -74,6 +74,22 @@ def shell_metadata(path: str, buffer: int) -> int:
     """Read attributes from the physical item and return the available field mask."""
     return int(tigr_file_metadata(wide(path), buffer))
 
+@extern("C", dll="tigr_shell.dll")
+def tigr_show_properties(path: list[u16]) -> int:
+    pass
+
+@extern("C", dll="tigr_shell.dll")
+def tigr_properties_result(request: int, abandon: i32) -> i32:
+    pass
+
+def start_system_properties(path: str) -> int:
+    """Start an STA request for the original Windows Shell property sheet."""
+    return tigr_show_properties(wide(path))
+
+def poll_system_properties(request: int, abandon: bool = False) -> int:
+    """Return pending, opened or failed and release finished request handles."""
+    return int(tigr_properties_result(request, i32(int(abandon))))
+
 def finish_shell_worker() -> None:
     """Let the Windows worker return after its reply."""
     pass

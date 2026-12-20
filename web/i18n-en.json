@@ -675,6 +675,8 @@
   "Đi tới": "Forward",
   "Tải lại thư mục": "Reload folder",
   "Đường dẫn": "Path",
+  "Thuộc tính Windows…": "Windows Properties…",
+  "Windows không mở được hộp Thuộc tính hệ thống.": "Windows could not open the system property sheet.",
   "Thu gọn": "Collapse",
   "Chỉnh sửa": "Date modified",
   "Danh sách tệp": "File list",

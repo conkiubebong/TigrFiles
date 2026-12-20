@@ -3,6 +3,47 @@
 #endif
 #include <windows.h>
 #include <stdint.h>
+#include <process.h>
+#include <shellapi.h>
+#include <stdlib.h>
+#include <wchar.h>
+
+static unsigned __stdcall open_property_sheet(void *context) {
+    wchar_t *path = context;
+    unsigned shown = 0;
+    DWORD attributes = GetFileAttributesW(path);
+    if (attributes != INVALID_FILE_ATTRIBUTES && !(attributes & FILE_ATTRIBUTE_REPARSE_POINT)) {
+        HRESULT apartment = CoInitializeEx(NULL, COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE);
+        if (SUCCEEDED(apartment)) {
+            SHELLEXECUTEINFOW request = {0};
+            request.cbSize = sizeof(request);
+            request.fMask = SEE_MASK_INVOKEIDLIST | SEE_MASK_NOASYNC | SEE_MASK_FLAG_NO_UI;
+            request.lpVerb = L"properties";
+            request.lpFile = path;
+            request.nShow = SW_SHOWNORMAL;
+            shown = ShellExecuteExW(&request) ? 1 : 0;
+            CoUninitialize();
+        }
+    }
+    free(path);
+    return shown;
+}
+
+__declspec(dllexport) HANDLE tigr_show_properties(const wchar_t *path) {
+    wchar_t *copy = _wcsdup(path);
+    if (!copy) return NULL;
+    uintptr_t thread = _beginthreadex(NULL, 0, open_property_sheet, copy, 0, NULL);
+    if (!thread) free(copy);
+    return (HANDLE)thread;
+}
+
+/* Retain a pending request and close its handle whenever polling ends. */
+__declspec(dllexport) int tigr_properties_result(HANDLE thread, int abandon) {
+    DWORD exit_code = 0;
+    if (!abandon && GetExitCodeThread(thread, &exit_code) && exit_code == STILL_ACTIVE) return 0;
+    CloseHandle(thread);
+    return exit_code == 1 ? 1 : -1;
+}
 
 enum metadata_field {
     CREATED, ACCESSED, CHANGED, ALLOCATED, LINKS, ATTRIBUTES
