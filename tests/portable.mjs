@@ -110,6 +110,13 @@ if (match) {
           assert.deepEqual(await readFile(join(target, nested, "Tệp rỗng.txt")), Buffer.alloc(0));
           assert.deepEqual(await readdir(join(target, nested, empty)), []);
         }
+        const roundTrip = join(local, "returned tree");
+        await mkdir(roundTrip);
+        const exportedTree = await operate(created.path, "copy", treeName, "absolute:" + roundTrip, "");
+        assert.equal(exportedTree.state, "done", exportedTree.message);
+        assert.deepEqual(await readFile(join(exportedTree.path, nested, "Bản ghi.txt")), second);
+        assert.deepEqual(await readFile(join(exportedTree.path, nested, "Tệp rỗng.txt")), Buffer.alloc(0));
+        assert.deepEqual(await readdir(join(exportedTree.path, nested, empty)), []);
         await mkdir(join(local, "Invalid tree"));
         await writeFile(join(local, "Invalid tree", "invalid:name"), first);
         const invalidTree = await operate(local, "copy", "Invalid tree", "absolute:" + created.path, "");

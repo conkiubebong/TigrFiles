@@ -27,7 +27,7 @@ def require_safe_write(path: str) -> None:
         raise ValueError(tr("Thao tác này chưa được hỗ trợ tại vị trí MTP."))
 
 @extern("C", dll="libtigr_shell.so")
-def tigr_mtp_transfer(source: list[u8], target: list[u8], readback: list[u8], upload: i32) -> i32:
+def tigr_mtp_transfer(source: list[u8], target: list[u8], readback: list[u8], operation: i32) -> i32:
     pass
 
 def mtp_write(source: str, target: str, readback: str) -> int:

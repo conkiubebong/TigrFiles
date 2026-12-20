@@ -36,7 +36,8 @@ def copy_kernel(source_fd: int, target_fd: int, source: str, progress: TransferP
 def copy_with_progress(source: str, target: str, mode: int, bytes: int, progress: TransferProgress) -> None:
     """Preserve permission bits and count only data written to the stage."""
     if mtp_location(source):
-        if tigr_mtp_transfer(source.encode_utf8z(), target.encode_utf8z(), "".encode_utf8z(), i32(0)) != i32(1):
+        operation: i32 = i32(2) if bytes == 0 else i32(0)
+        if tigr_mtp_transfer(source.encode_utf8z(), target.encode_utf8z(), "".encode_utf8z(), operation) != i32(1):
             raise ValueError(tr("Không thể sao chép tệp từ thiết bị."))
         if host.lstat(target).size != bytes:
             raise ValueError(tr("Dung lượng bản sao không khớp với tệp trên thiết bị."))

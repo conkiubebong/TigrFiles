@@ -7,6 +7,7 @@
 #include <stddef.h>
 #include <stdint.h>
 #include <string.h>
+#include <sys/stat.h>
 
 /* GLib reads user-dirs.dirs using the desktop session's locale and XDG config. */
 int tigr_user_place(int folder, char *output, int capacity) {
@@ -25,6 +26,22 @@ int tigr_user_place(int folder, char *output, int capacity) {
 }
 
 typedef void (*MtpProgress)(int64_t, int64_t, void *);
+enum { MTP_DOWNLOAD, MTP_UPLOAD, MTP_DOWNLOAD_EMPTY };
+
+static int verify_empty_mtp(void *module, void *file) {
+    void *(*query)(void *, const char *, int, void *, void **) = dlsym(module, "g_file_query_info");
+    int (*has_attribute)(void *, const char *) = dlsym(module, "g_file_info_has_attribute");
+    int (*type)(void *) = dlsym(module, "g_file_info_get_file_type");
+    int64_t (*size)(void *) = dlsym(module, "g_file_info_get_size");
+    void (*unref)(void *) = dlsym(module, "g_object_unref");
+    if (!query || !has_attribute || !type || !size || !unref) return 0;
+    void *info = query(file, "standard::type,standard::size", 0, NULL, NULL);
+    if (!info) return 0;
+    /* An existing regular zero-length object has no content to read back. */
+    int verified = type(info) == 1 && has_attribute(info, "standard::size") && size(info) == 0;
+    unref(info);
+    return verified;
+}
 
 static int equal_local_files(const char *first, const char *second) {
     FILE *source = fopen(first, "rb"), *copy = fopen(second, "rb");
@@ -47,7 +64,7 @@ static int equal_local_files(const char *first, const char *second) {
 }
 
 /* Use GVfs whole-object operations because FUSE reads and writes can truncate MTP data. */
-int tigr_mtp_transfer(const char *source, const char *target, const char *readback, int upload) {
+int tigr_mtp_transfer(const char *source, const char *target, const char *readback, int operation) {
     void *module = dlopen("libgio-2.0.so.0", RTLD_NOW | RTLD_LOCAL);
     if (!module) return 0;
     void *(*new_file)(const char *) = dlsym(module, "g_file_new_for_path");
@@ -67,16 +84,29 @@ int tigr_mtp_transfer(const char *source, const char *target, const char *readba
     void *input = *source ? new_file(source) : NULL, *output = new_file(target);
     void *error = NULL;
     int result = 0;
-    if (!upload && input && has_scheme(input, "mtp") && is_native(output)) {
-        result = copy(input, output, 0, NULL, NULL, NULL, NULL);
-    } else if (upload && has_scheme(output, "mtp")) {
+    if ((operation == MTP_DOWNLOAD || operation == MTP_DOWNLOAD_EMPTY) &&
+        input && has_scheme(input, "mtp") && is_native(output)) {
+        if (operation == MTP_DOWNLOAD_EMPTY && verify_empty_mtp(module, input)) {
+            int fd = open(target, O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC, 0666);
+            result = fd >= 0 && close(fd) == 0;
+        } else {
+            result = copy(input, output, 0, NULL, NULL, NULL, NULL);
+        }
+    } else if (operation == MTP_UPLOAD && has_scheme(output, "mtp")) {
         if (!input) {
             result = mkdir(output, NULL, &error);
         } else if (is_native(input) && *readback && copy(input, output, 0, NULL, NULL, NULL, &error)) {
-            void *verify = new_file(readback);
-            result = is_native(verify) && copy(output, verify, 0, NULL, NULL, NULL, NULL) &&
-                     equal_local_files(source, readback) ? 1 : -3;
-            unref(verify);
+            struct stat info;
+            int verified = 0;
+            if (stat(source, &info) == 0 && S_ISREG(info.st_mode) && info.st_size == 0) {
+                verified = verify_empty_mtp(module, output);
+            } else {
+                void *verify = new_file(readback);
+                verified = is_native(verify) && copy(output, verify, 0, NULL, NULL, NULL, NULL) &&
+                           equal_local_files(source, readback);
+                unref(verify);
+            }
+            result = verified ? 1 : -3;
         }
         /* G_IO_ERROR_EXISTS. The copy never sets G_FILE_COPY_OVERWRITE. */
         if (error && matches(error, error_domain(), 2)) result = -2;

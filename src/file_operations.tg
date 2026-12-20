@@ -683,7 +683,8 @@ def upload_mtp_children(payload: str, parent: str, readback: str, transfer: Tran
         if info.is_dir():
             upload_mtp_children(path, child.path, readback, transfer)
         else:
-            host.remove_file(readback)
+            if info.size > 0:
+                host.remove_file(readback)
             if transfer.enabled:
                 transfer.sample(transfer.bytes + info.size)
 
