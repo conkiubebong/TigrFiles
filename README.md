@@ -75,6 +75,8 @@ Chọn **Sao chép đường dẫn** hoặc nhấn **Ctrl+Shift+C** để đưa 
 
 Trên Windows, nút **Windows Properties…** trong hộp **Thuộc tính** mở các trang do Windows Shell cung cấp cho tệp hoặc thư mục đang chọn.
 
+Bật **Calculate folder sizes** trong menu **Sort** để đo dung lượng các thư mục đang thấy. Tigr lưu kết quả gần đây theo không gian làm việc. Kết quả quá 30 giây có dấu `~` trong lúc đo lại ở nền. Nút làm mới yêu cầu đo lại ngay. Kết quả lưu hết hạn sau bảy ngày.
+
 Để mở thẳng hộp tìm khi khởi động, dùng `tigr-files --launcher PATH` với đường dẫn đến thư mục gốc. Bật tổ hợp toàn hệ thống từ menu tab, hoặc khởi động bằng `tigr-files --global-shortcut PATH` để đăng ký tổ hợp đã lưu. Mặc định là **Ctrl+Space**. Cửa sổ Tigr đang chạy sẽ nhận phím khi bạn làm việc trong ứng dụng khác. Tùy chọn áp dụng đến khi tắt trong menu hoặc thoát. Trên Debian, đăng ký trực tiếp dùng X11. Trong phiên Wayland, có thể gán lệnh `tigr-files --launcher PATH` trong cài đặt phím tắt của desktop.
 
 ## Ngôn ngữ
