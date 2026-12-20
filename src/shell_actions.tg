@@ -243,6 +243,7 @@ class ShellActions:
         if ui.button(tr("Đóng")):
             ui.close_modal()
         ui.end_row()
+        ui.end_modal()
 
     def stop(self) -> None:
         """Stop only the helper, leaving launched desktop applications running."""
