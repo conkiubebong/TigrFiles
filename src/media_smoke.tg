@@ -7,6 +7,8 @@ from daomaiui.render.raster import UiFramebuffer, dui_fb_to_ppm
 from desktop_ops_smoke import locate
 from desktop_view import DesktopView
 
+WEBP_FIXTURE = "ảnh thử động.webp"
+
 class MediaSmoke:
     """Verify grid thumbnails, preview identity, and search thumbnails."""
 
@@ -18,12 +20,13 @@ class MediaSmoke:
     pdf: bool
     moving: bool
     pan_step: int
+    webp_frames_seen: int
 
     def __init__(self, prefix: str) -> None:
         self.prefix = prefix
         self.steps = [
             "Lưới", "@grid", "ảnh lỗi.png", "@error", "ảnh thử.gif", "@green",
-            "ảnh thử.tiff", "@blue", "ảnh thử baseline.jpg", "@jpeg", "ảnh thử động.webp", "@webp", "Trang chủ", "Tìm tệp trong thư mục gốc", "@query", "@search"
+            "ảnh thử.tiff", "@blue", "ảnh thử baseline.jpg", "@jpeg", WEBP_FIXTURE, "@webp", "Trang chủ", "Tìm tệp trong thư mục gốc", "@query", "@search"
         ]
         self.stage = 0
         self.pressed = False
@@ -31,6 +34,7 @@ class MediaSmoke:
         self.pdf = False
         self.moving = False
         self.pan_step = 0
+        self.webp_frames_seen = 0
 
     def document(self) -> None:
         """Select contrasting pages and then reselect the document after an error."""
@@ -73,7 +77,12 @@ class MediaSmoke:
             if len(point) == 2:
                 frame.pointer_move(point[0], point[1])
                 frame.pointer_button(0, True)
-                self.pressed = True
+                if action == WEBP_FIXTURE:
+                    # Keep the tap in one input batch, at the measured tile position.
+                    frame.pointer_button(0, False)
+                    self.stage += 1
+                else:
+                    self.pressed = True
 
     def video(self) -> None:
         """Exercise real playback controls and switching away from the video."""
@@ -129,20 +138,29 @@ class MediaSmoke:
         self.frames += 1
         limit: int = 800 if self.moving else 240
         if self.frames > limit:
+            pane = app.tabs[app.active]
+            failed_step: str = self.steps[self.stage] if self.stage < len(self.steps) else "complete"
+            preview_pixel: int = app.media.images.pixel(app.media.preview_slot, 0, 0) if app.media.preview_has_image else 0
+            print("Media replay stopped at " + str(self.stage) + " (" + failed_step + ")" +
+                ", selected " + pane.preview_name + ", current preview " + str(app.media.preview_key == app.media.wanted_preview) +
+                ", animation frame " + str(app.media.animation.frame) + "/" + str(app.media.animation.frames) +
+                ", preview pixel " + str(preview_pixel))
             if self.moving:
                 video = app.media.video
                 center: int = app.media.images.pixel(video.image, 160, 90) if video.image != 0 else 0
                 host.write_text(self.prefix + ".error.txt", str(self.stage) + "\n" + video.error + "\n" +
                     str(video.state) + " " + str(video.paused) + " " + str(video.position) + "/" + str(video.duration) + " " + str(center))
-            print("Media replay stopped at " + str(self.stage))
             assert False
         action: str = self.steps[self.stage] if self.stage < len(self.steps) else ""
         pane = app.tabs[app.active]
         latest: bool = app.media.preview_key == pane.preview_key()
         painted: int = 0
+        painted_preview: bool = False
         for i in range(0, len(ui.draw.cmds), DUI_CMD_STRIDE):
             if ui.draw.cmds[i] == DUI_CMD_IMAGE:
                 painted += 1
+                if ui.draw.cmds[i + 7] == app.media.preview_slot:
+                    painted_preview = True
         ready: bool = False
         if self.moving and (action.startswith("@video-") or action.startswith("@audio-") or action.startswith("@zip-")):
             ready = self.verify_video(app, action, painted)
@@ -181,8 +199,16 @@ class MediaSmoke:
             ready = pane.preview_name == "ảnh thử baseline.jpg" and app.media.images.width(app.media.preview_slot) == 72 and app.media.images.height(app.media.preview_slot) == 144
             if ready:
                 host.write_text(self.prefix + ".jpeg.ppm", dui_fb_to_ppm(framebuffer))
-        elif action == "@webp" and latest and app.media.preview_has_image:
-            ready = pane.preview_name == "ảnh thử động.webp" and app.media.images.pixel(app.media.preview_slot, 0, 0) == 0xFF1590C5
+        elif action == "@webp":
+            if pane.preview_name != WEBP_FIXTURE:
+                # Retry against the next inspector frame when the tap was not delivered.
+                self.stage -= 1
+            elif latest and app.media.preview_has_image and painted_preview and app.media.animation.frames == 2:
+                frame: int = app.media.animation.frame
+                color: int = app.media.images.pixel(app.media.preview_slot, 0, 0)
+                assert color == (0xFF1590C5 if frame == 0 else 0xFFD2781A), "The painted WebP frame has the wrong fixture pixel"
+                self.webp_frames_seen = self.webp_frames_seen | (1 << frame)
+                ready = self.webp_frames_seen == 3
         elif action == "@search":
             ready = len(app.search.rows) == 7 and painted >= 7
             if ready:
