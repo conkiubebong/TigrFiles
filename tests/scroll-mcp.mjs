@@ -16,6 +16,7 @@ const rowCount = process.env.TIGR_SCROLL_LARGE_FIXTURE === "1" ? 5201 : 220;
 const testPan = process.env.TIGR_TEST_COLUMN_PAN === "1";
 const testKeyboard = process.env.TIGR_TEST_KEYBOARD === "1";
 const testPrecision = process.env.TIGR_TEST_PRECISE_SCROLL === "1";
+const wheelEvent = process.env.TIGR_X11_WHEEL_EVENT;
 const folders = Array.from({length:7}, (_, index) => "level-" + (index + 1));
 const rowName = index => "row-" + String(index).padStart(String(rowCount - 1).length,"0") + ".txt";
 await mkdir(root);
@@ -246,6 +247,13 @@ async function verifyKeyboard(app) {
 const proof = {rowCount};
 async function verifyScroll(app) {
   await waitOffset(app,fileList,s => s.offset_pixels === 0);
+  if (!windows && wheelEvent) {
+    // The preceding Workspace root click left the pointer outside the file list.
+    await exec(wheelEvent,[app.xid,"300","390"],{timeout:5000});
+    proof.wheelPositionWithoutMotion = await waitOffset(app,fileList,s => s.offset_pixels === 48 && s.offset_pixels === s.target_pixels);
+    await wheel(app,300,390,480);
+    await waitOffset(app,fileList,s => s.offset_pixels === 0);
+  }
   const [intermediate] = await Promise.all([
     waitOffset(app,fileList,s => s.offset_pixels > 0 && s.offset_pixels < s.target_pixels),
     wheel(app,300,390,-480),

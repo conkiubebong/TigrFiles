@@ -66,6 +66,8 @@ Chọn **Details**, **Grid** hoặc **Columns** ở đầu khung tệp. Menu **V
 
 Khi một mục tệp có tiêu điểm, dùng **↑** và **↓** để duyệt hoặc thêm **Shift** để chọn một dải. **Home**, **End**, **Page Up** và **Page Down** chuyển tới đầu, cuối hoặc cuộn theo trang trong phần đã tải. Trong Details và List, **→** bung thư mục hoặc đi vào hàng con, còn **←** thu nhánh hoặc chọn hàng cha. Trong Grid, Tiles và Content, các mũi tên di chuyển theo bố trí ô. **Enter** mở mục đang có tiêu điểm. Khi mở thư mục, tiêu điểm chuyển sang mục đầu để bạn tiếp tục duyệt bằng bàn phím.
 
+Con lăn và thao tác vuốt hai ngón cuộn khung dưới con trỏ. Danh sách, lưới và các cột chuyển dần tới vị trí mới. Trên Windows, các chuyển động nhỏ hơn một pixel được cộng dồn. Trên Debian X11, trình điều khiển quyết định độ mịn của sự kiện cuộn.
+
 Mỗi khung native tự tải lại danh sách thư mục đang mở khi hệ điều hành báo tệp được thêm, xóa, đổi tên hoặc chỉnh sửa. Tigr giữ danh sách cũ trong khi đọc lại đủ số mục đã tải, kể cả sau khi bấm **Load more**. Khi cập nhật xong, khung giữ vị trí cuộn dọc trong giới hạn danh sách mới và giữ những mục được chọn còn nằm trong phần đã đọc. Có thể bấm **↻** để làm mới khi ổ đĩa không gửi thông báo.
 
 Tigr dùng lại ảnh thu nhỏ của Grid, Tiles, Content và kết quả tìm kiếm sau khi mở lại ứng dụng. Tiến trình nền mở tệp để kiểm quyền đọc, rồi đối chiếu ổ đĩa, định danh tệp, dung lượng, thời điểm ghi và thời điểm đổi metadata ở độ phân giải hệ thống tệp cung cấp. Cách này phát hiện cả sửa tại chỗ rồi phục hồi ngày sửa. Cache lưu tối đa 256 ảnh, tới khoảng 11 MiB, trong `tigr-files/thumbnails-v1` dưới `%LOCALAPPDATA%` trên Windows hoặc dưới `$XDG_CACHE_HOME` (mặc định `~/.cache`) trên Debian. Khi cache thiếu, bị hỏng, không ghi được hoặc hệ thống tệp thiếu metadata cần thiết, ảnh được tạo lại từ tệp nguồn.
@@ -254,7 +256,7 @@ Tigr Files dùng DMIV để tạo ảnh thu nhỏ và ảnh tĩnh trong khung xe
 
 ```powershell
 pwsh -File ./build.ps1
-Get-Content out/dist/SHA256SUMS-0.113.0
+Get-Content out/dist/SHA256SUMS-0.115.0
 ```
 
 Nếu checkout module nằm ở vị trí khác, truyền `-ModuleRoot` và `-HttpRepo`. Script kiểm SHA-256 của nguồn libwebp trước khi biên dịch bộ giải mã CPU đi kèm. Hai gói portable chứa bộ giải mã, tài sản giao diện, font DejaVu và thông báo giấy phép. Mỗi gói ghi phiên bản compiler, commit, target và thời điểm build trong `build.json`.
