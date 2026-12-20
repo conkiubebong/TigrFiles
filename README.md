@@ -147,6 +147,8 @@ Hộp thoại hiển thị số thứ tự mục đang xử lý. Tên bị trùn
 
 Trên Windows, Tigr giữ luồng `Zone.Identifier` của ZIP trên từng tệp được giải nén. Nếu đích không ghi được dấu này, Tigr báo lỗi trước khi đưa thư mục kết quả ra đích. [Luồng dữ liệu trên Windows](https://learn.microsoft.com/en-us/windows/win32/fileio/file-streams) · [Thông tin vùng nguồn trên Windows](https://learn.microsoft.com/en-us/previous-versions/windows/internet-explorer/ie-developer/platform-apis/ms537029%28v%3Dvs.85%29)
 
+ZIP mới tạo cũng giữ dấu nguồn của các tệp đầu vào. Khi các dấu giống nhau, Tigr giữ nguyên nội dung dấu. Khi các dấu khác nhau, ZIP nhận vùng Internet hoặc Restricted và bỏ URL riêng của từng tệp khỏi dấu tổng hợp. Vùng Restricted được dùng nếu có nguồn thuộc vùng này hoặc có dấu không đọc được vùng hợp lệ. [Các vùng bảo mật Windows](https://learn.microsoft.com/en-us/deployedge/per-site-configuration-by-policy)
+
 ## Mở bằng ứng dụng hệ thống và xem thuộc tính
 
 Chọn một mục vật lý rồi mở menu **Thao tác**. **Mở** dùng ứng dụng mặc định của Windows hoặc Debian. Bấm đúp tệp thường trong các chế độ xem để mở. Bấm đúp thư mục vẫn điều hướng trong Tigr Files.
@@ -244,7 +246,7 @@ Tigr Files dùng DMIV để tạo ảnh thu nhỏ và ảnh tĩnh trong khung xe
 
 ```powershell
 pwsh -File ./build.ps1
-Get-Content out/dist/SHA256SUMS-0.103.0
+Get-Content out/dist/SHA256SUMS-0.104.0
 ```
 
 Nếu checkout module nằm ở vị trí khác, truyền `-ModuleRoot` và `-HttpRepo`. Script kiểm SHA-256 của nguồn libwebp trước khi biên dịch bộ giải mã CPU đi kèm. Hai gói portable chứa bộ giải mã, tài sản giao diện, font DejaVu và thông báo giấy phép. Mỗi gói ghi phiên bản compiler, commit, target và thời điểm build trong `build.json`.

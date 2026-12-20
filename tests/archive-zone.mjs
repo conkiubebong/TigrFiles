@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import {execFile} from "node:child_process";
+import {execFile, spawn} from "node:child_process";
 import {mkdir, mkdtemp, readFile, readdir, writeFile} from "node:fs/promises";
 import {join, resolve} from "node:path";
 import {promisify} from "node:util";
@@ -17,6 +17,8 @@ await mkdir(destination,{recursive:true});
 const zone = Buffer.from("[ZoneTransfer]\r\nZoneId=3\r\nHostUrl=https://example.invalid/tigr.zip\r\n");
 const data = Buffer.from("Dữ liệu thử nghiệm.\n");
 const markerStream = ":Zone.Identifier";
+const internet = Buffer.from("[ZoneTransfer]\r\nZoneId=3\r\n");
+const restricted = Buffer.from("[ZoneTransfer]\r\nZoneId=4\r\n");
 const note = "Ghi chú.txt";
 const inner = singleEntryZip(note,data,{deflate:true});
 const nested = "Phụ lục.zip";
@@ -39,6 +41,36 @@ async function checkFile(path, expected, marked = true) {
   assert.deepEqual(await readFile(path),expected);
   if (windows && marked) assert.deepEqual(await readFile(path + markerStream),zone);
   if (!windows || !marked) await assert.rejects(readFile(path + markerStream),{code:"ENOENT"});
+}
+
+async function pack(paths, name) {
+  const control = await mkdtemp(join(fixture,"control-"));
+  const args = ["--zip-create",root,"Đích",name,"ask",control];
+  return new Promise((resolve,reject) => {
+    const child = spawn(binary,args,{
+      windowsHide:true,env:{...process.env,TIGR_FILES_LANGUAGE:"en"},
+      stdio:["pipe","pipe","ignore"]
+    });
+    let reply = "";
+    child.stdout.setEncoding("utf8").on("data",chunk => reply += chunk);
+    child.on("error",reject);
+    child.stdin.on("error",reject);
+    child.on("exit",code => {
+      if (code !== 0) reject(new Error(reply || "ZIP worker failed"));
+    });
+    child.on("close",code => {
+      if (code === 0) {
+        const [state,path,message] = reply.split(/\r?\n/);
+        resolve({state,path:Buffer.from(path,"hex").toString(),message:Buffer.from(message,"hex").toString()});
+      }
+    });
+    child.stdin.end(paths.map(path => Buffer.from(path).toString("hex")).join("\n"));
+  });
+}
+
+async function zipMarker(path, mark) {
+  if (windows && mark) assert.deepEqual(await readFile(path + markerStream),mark);
+  else await assert.rejects(readFile(path + markerStream),{code:"ENOENT"});
 }
 
 const outer = singleEntryZip("Thư mục/" + nested,inner);
@@ -83,6 +115,39 @@ const copied = await exec(binary,["--file-op-transfer",root,"copy","Nguồn.zip"
 assert.match(copied.stdout,/^done\r?\n/);
 await checkFile(join(root,"Bản sao","Nguồn.zip"),outer);
 
+await mkdir(join(root,"Hồ sơ"));
+await archive("Hồ sơ/thứ nhất.txt",data);
+await archive("Hồ sơ/thứ hai.txt",data,Buffer.from("\ufeff[ZoneTransfer]\r\nZoneId=3\r\nHostUrl=https://example.invalid/another.zip\r\n"));
+await archive("Hạn chế.txt",data,Buffer.from("[ZoneTransfer]\nZoneId=4\nHostUrl=https://example.invalid/restricted.zip\n"));
+await archive("Nhãn lạ.txt",data,Buffer.from("[ZoneTransfer]\r\nZoneId=12\r\n"));
+await archive("Tệp công việc.txt",data,null);
+await archive("Cùng nguồn.txt",data);
+
+for (const [sources,name,mark] of [
+  [["Hồ sơ/thứ nhất.txt","Tệp công việc.txt"],"Một nguồn.zip",zone],
+  [["Hồ sơ/thứ nhất.txt","Cùng nguồn.txt"],"Dấu giống nhau.zip",zone],
+  [["Hồ sơ"],"Nhiều nguồn.zip",internet],
+  [["Hồ sơ","Hạn chế.txt"],"Có nguồn hạn chế.zip",restricted],
+  [["Nhãn lạ.txt"],"Nguồn chưa rõ.zip",restricted],
+  [["Tệp công việc.txt"],"Tệp cục bộ.zip",null]
+]) {
+  const result = await pack(sources,name);
+  assert.equal(result.state,"done",result.message);
+  await zipMarker(result.path,mark);
+}
+const packedExtract = await extract("Đích/Nhiều nguồn.zip");
+assert.equal(packedExtract.state,"done",packedExtract.message);
+const generated = join(packedExtract.path,"Hồ sơ","thứ hai.txt");
+assert.deepEqual(await readFile(generated),data);
+await zipMarker(generated,internet);
+if (windows) {
+  await archive("Nguồn dấu quá lớn.txt",data,Buffer.alloc(65537,65));
+  const refused = await pack(["Nguồn dấu quá lớn.txt"],"Từ chối.zip");
+  assert.equal(refused.state,"error",refused.message);
+  assert.match(refused.message,/download mark exceeds/i);
+  await assert.rejects(readFile(join(destination,"Từ chối.zip")),{code:"ENOENT"});
+}
+
 await writeFile(join(output,"archive-zone-proof.json"),JSON.stringify({
   windowsZonePreserved:windows,
   ordinaryArchiveCopyPreservedOrigin:windows,
@@ -90,6 +155,10 @@ await writeFile(join(output,"archive-zone-proof.json"),JSON.stringify({
   conflictPreservedAndKeepBoth:true,
   unmarkedArchiveStayedUnmarked:true,
   safetyRejections:{crc:true,traversal:true,streamName:true,oversizeZone:windows},
-  onlyCompleteStagedOutputsPublished:true
+  onlyCompleteStagedOutputsPublished:true,
+  newArchiveMarks:windows,
+  identicalMarksKeptVerbatim:windows,
+  oversizeSourceMarkRefused:windows,
+  inheritedMarkFromPackThenExtract:windows
 },null,2));
 console.log((windows ? "Windows" : "Debian") + ": verified ZIP origin metadata, nested extraction, collision policies and rejected bad entries.");
