@@ -26,7 +26,7 @@ Bấm dấu mũi tên để bung hoặc thu thư mục ngay tại hàng. Bấm �
 
 Mở **Settings → Update** để kiểm tra ngay hoặc đổi hai tùy chọn của tài khoản. Theo mặc định, Tigr Files kiểm tra khi mở và hỏi trước khi tải. Bật **Automatically install updates** để chuẩn bị bản mới tự động khi tìm thấy. Mở lại ứng dụng để dùng bản mới. Các cửa sổ đang mở tiếp tục dùng bản đã khởi chạy.
 
-Bản đóng gói có nguồn cập nhật đọc GitHub Releases của repo được chỉ định khi build bằng `-ReleaseRepository owner/repo`. GitHub phải công bố gói đúng nền tảng và SHA-256 của asset. Trên Debian, luồng cập nhật dùng `curl` và `tar` từ hệ thống. Trên Windows, luồng này dùng `curl.exe` và `tar.exe` đi kèm hệ điều hành.
+Bản đóng gói đọc `update.json` từ GitHub Releases của Tigr Files. Lệnh build tạo manifest này từ tên, kích thước và SHA-256 của các gói. Khi phát hành, tải manifest lên cùng hai gói và `SHA256SUMS`. Tham số `-ReleaseRepository owner/repo` chọn nguồn cập nhật khác. Trên Debian, luồng cập nhật dùng `curl` và `tar` từ hệ thống. Trên Windows, luồng này dùng `curl.exe` và `tar.exe` đi kèm hệ điều hành. [GitHub Releases](https://github.com/conkiubebong/TigrFiles/releases)
 
 ## Mở tệp từ hệ điều hành
 
@@ -290,7 +290,7 @@ Trình phát dùng libmpv cho video có tiếng, nội dung ngoài giới hạn 
 
 ```powershell
 pwsh -File ./build.ps1
-Get-Content out/dist/SHA256SUMS-0.132.0
+Get-Content out/dist/SHA256SUMS-0.133.0
 ```
 
 Nếu checkout module nằm ở vị trí khác, truyền `-ModuleRoot` và `-HttpRepo`. Script kiểm SHA-256 của nguồn libwebp trước khi biên dịch bộ giải mã CPU đi kèm. Hai gói portable chứa bộ giải mã, tài sản giao diện, font DejaVu và thông báo giấy phép. Mỗi gói ghi phiên bản compiler, commit, target và thời điểm build trong `build.json`.

@@ -1,5 +1,6 @@
 {
   "toolchain": "DaoMai 0.2.29",
+  "releaseRepository": "conkiubebong/TigrFiles",
   "native": {
     "rustFsExt4": {
       "version": "0.9.0",

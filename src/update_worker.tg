@@ -47,10 +47,14 @@ def latest_package() -> ReleasePackage:
         return ReleasePackage("unconfigured")
     if not host.is_file(update_tool("curl")):
         return ReleasePackage("tools")
+    manifest: str = "https://github.com/" + UPDATE_REPOSITORY + "/releases/latest/download/update.json"
+    result: ProcResult = proc_run(github_request(manifest, MAX_RELEASE_JSON, 8))
+    if result.success() and not result.stdout_truncated:
+        return select_release(result.out_text(), UPDATE_REPOSITORY, UPDATE_VERSION, host.IS_WINDOWS)
     url: str = "https://api.github.com/repos/" + UPDATE_REPOSITORY + "/releases/latest"
-    command: ProcCommand = github_request(url, MAX_RELEASE_JSON, 18)
+    command: ProcCommand = github_request(url, MAX_RELEASE_JSON, 10)
     command.args += ["--header", "Accept: application/vnd.github+json"]
-    result: ProcResult = proc_run(command)
+    result = proc_run(command)
     if not result.success() or result.stdout_truncated:
         return ReleasePackage("unreachable")
     return select_release(result.out_text(), UPDATE_REPOSITORY, UPDATE_VERSION, host.IS_WINDOWS)

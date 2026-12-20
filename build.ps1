@@ -14,6 +14,9 @@ try {
         throw 'Chạy script bằng PowerShell 7 trên Debian x64. Script dùng MinGW-w64 để tạo gói Windows.'
     }
     $requested = Get-Content -LiteralPath dependencies.json -Raw | ConvertFrom-Json -AsHashtable
+    if (-not $PSBoundParameters.ContainsKey('ReleaseRepository')) {
+        $ReleaseRepository = [string]$requested.releaseRepository
+    }
     $compilerOnPath = (Get-Command daomai -CommandType Application -ErrorAction Stop | Select-Object -First 1).Source
     $compiler = (realpath -- $compilerOnPath).Trim()
     # DaoMai 0.2.29 can resolve support files from an explicit search path.
@@ -21,7 +24,7 @@ try {
     $toolchain = (& $compiler --version | Select-Object -First 1).Trim()
     if ($toolchain -ne $requested.toolchain) { throw "Cần $($requested.toolchain). Đang dùng $toolchain" }
 
-    $version = "0.132.0"
+    $version = "0.133.0"
     $output = (New-Item -ItemType Directory -Path out/dist -Force).FullName
     $stageRoot = (New-Item -ItemType Directory -Path "out/stage/$version" -Force).FullName
     $cache = (New-Item -ItemType Directory -Path out/sources -Force).FullName
@@ -215,9 +218,24 @@ if (capacity > 1 && count + 1 == capacity) {
         }
     }
 
-    Get-Item -LiteralPath (Join-Path $output "tigr-files-$version-windows-x64.zip"), (Join-Path $output "tigr-files-$version-linux-x64.tar.gz") |
-        ForEach-Object { (Get-FileHash -LiteralPath $_.FullName -Algorithm SHA256).Hash.ToLowerInvariant() + "  " + $_.Name } |
+    $packages = Get-Item -LiteralPath (Join-Path $output "tigr-files-$version-windows-x64.zip"), (Join-Path $output "tigr-files-$version-linux-x64.tar.gz")
+    $tag = "v$version"
+    $releaseAssets = foreach ($package in $packages) {
+        $hash = (Get-FileHash -LiteralPath $package.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
+        @{
+            name = $package.Name
+            state = 'uploaded'
+            size = $package.Length
+            digest = "sha256:$hash"
+            browser_download_url = "https://github.com/$ReleaseRepository/releases/download/$tag/$($package.Name)"
+        }
+    }
+    $releaseAssets | ForEach-Object { $_.digest.Substring(7) + "  " + $_.name } |
         Set-Content -LiteralPath (Join-Path $output "SHA256SUMS-$version") -Encoding ascii
+    if ($ReleaseRepository -ne '') {
+        @{tag_name = $tag; draft = $false; prerelease = $false; assets = @($releaseAssets)} | ConvertTo-Json -Depth 4 |
+            Set-Content -LiteralPath (Join-Path $output 'update.json') -Encoding utf8
+    }
 } finally {
     Pop-Location
 }
