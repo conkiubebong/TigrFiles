@@ -11,7 +11,7 @@ from preview_webp import webp_packet
 from preview_pdf import pdf_packet
 from preview_avc import avc_poster_packet
 from preview_tiff import tiff_packet
-from preview_packet import ANIMATION_EDGE, ANIMATION_FRAMES, ANIMATION_PIXELS, PACKET_ANIMATION, PACKET_TEXT, PAGE_EDGES, PREVIEW_EDGE, THUMB_EDGE, append_preview_u32, pixel_packet
+from preview_packet import ANIMATION_EDGE, ANIMATION_FRAMES, ANIMATION_PIXELS, PACKET_ANIMATION, PACKET_DOCUMENT, PACKET_TEXT, PAGE_EDGES, PREVIEW_EDGE, THUMB_EDGE, append_preview_u32, pixel_packet
 from preview_pipe import write_preview_packet
 from thumbnail_cache import ThumbnailCache, thumbnail_stamp
 from tigr_http._bytes import decode_all, utf8, utf8_valid
@@ -158,9 +158,10 @@ def load_preview(actual: str, member: str, thumb: bool, page: int = 0, edge: int
     if not utf8_valid(raw, 0, usable) or 0 in raw:
         return text_packet(tr("Tệp nhị phân hoặc văn bản không dùng UTF-8."))
     text: str = decode_all(raw[0:usable])
-    if len(text) > 12000 or usable < len(raw):
-        text = text[0:12000] + tr("\n\nChỉ hiển thị phần đầu của tệp.")
-    return text_packet(text if text != "" else tr("(Tệp trống)"))
+    if text == "":
+        return text_packet(tr("(Tệp trống)"))
+    truncated: bool = len(text) > 12000 or usable < len(raw)
+    return [PACKET_DOCUMENT, int(truncated), 0, 0, 0] + utf8(text[:12000])
 
 def load_cached_thumbnail(actual: str) -> list[int]:
     """Check the source before returning cached pixels or publishing decoded ones."""

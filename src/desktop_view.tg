@@ -46,7 +46,7 @@ from workspace_session import MAX_PINS, MAX_RECENT, MAX_TABS, MAX_STATE, MAX_COL
 from ext4_image import image_name
 from ext4_media import EXT4_MEDIA
 from ext4_panel import EXT4, Ext4Panel
-from desktop_text_editor import EDIT_TEXT, TextEditor
+from desktop_text_editor import EDIT_TEXT, TextEditor, TextPreview
 from text_revision import editable_name
 from workspace_settings import LAUNCHER_KEYS, SETTINGS, TRANSFER_MODES, WorkspaceSettings, global_chord_from_event, global_chord_from_text, global_chord_label, global_key_name, launcher_chord, GLOBAL_MODIFIERS
 import browser_host as host
@@ -345,6 +345,7 @@ class DesktopView:
     command_value: str
     command_notice: str
     text_editor: TextEditor
+    text_preview: TextPreview
     ext4: Ext4Panel
     launcher_result: int
     launcher_selected: str
@@ -464,6 +465,7 @@ class DesktopView:
         self.command_value = command_chord_label(self.commands.bindings[COMMANDS[0].id])
         self.command_notice = ""
         self.text_editor = TextEditor()
+        self.text_preview = TextPreview()
         self.ext4 = Ext4Panel()
         self.launcher_query = ""
         self.launcher_focus = False
@@ -1188,16 +1190,22 @@ class DesktopView:
     def publish_path_text(self, absolute: list[str]) -> str:
         """Replace the clipboard with verified absolute paths and report the outcome."""
         separator: str = "\r\n" if host.IS_WINDOWS else "\n"
-        if not self.clipboard.publish_text(separator.join(absolute)):
+        if not self.publish_clipboard_text(separator.join(absolute)):
             return tr("Không thể sao chép đường dẫn vào clipboard.")
+        if len(absolute) == 1:
+            return tr("Đã sao chép đường dẫn.")
+        return tr("Đã sao chép ") + str(len(absolute)) + tr(" đường dẫn.")
+
+    def publish_clipboard_text(self, text: str) -> bool:
+        """Retire file-transfer state when text replaces the native clipboard."""
+        if not self.clipboard_native or not self.clipboard.publish_text(text):
+            return False
         self.clipboard_offer = []
         self.clipboard_paths = []
         self.clipboard_mode = ""
         self.clipboard_pasting = 0
         self.clipboard_revision += 1
-        if len(absolute) == 1:
-            return tr("Đã sao chép đường dẫn.")
-        return tr("Đã sao chép ") + str(len(absolute)) + tr(" đường dẫn.")
+        return True
 
     def paste_selection(self, ui: Ui, pane: DesktopPane) -> None:
         """Request the desktop's current file list, then reuse the transfer queue."""
@@ -1380,7 +1388,7 @@ class DesktopView:
         """Dispatch one configured workspace command per native key press."""
         if len(ui.modals) > 0 or ui.popup_id != 0:
             return
-        editing: bool = self.address_edit or (ui.focus_id != 0 and ui.focus_id in [self.filter_id, self.search_id, self.address_id])
+        editing: bool = self.address_edit or (ui.focus_id != 0 and ui.focus_id in [self.filter_id, self.search_id, self.address_id, self.text_preview.widget])
         i: int = 0
         while i + 3 < len(ui.events):
             if ui.events[i] == DUI_EV_KEY_DOWN and ui.events[i + 3] == 0:
@@ -4363,7 +4371,14 @@ class DesktopView:
                         ui.inspect_int(image_id, "image_height", self.media.images.height(image))
                     self.paint_media(ui, image, x + 23, top, width - 46, viewport_h)
                 return
-            text = self.media.preview_text if self.media.preview_key == self.media.wanted_preview else tr("Đang tải bản xem trước…")
+            ready: bool = self.media.preview_key == self.media.wanted_preview
+            text = self.media.preview_text if ready else tr("Đang tải bản xem trước…")
+            if ready and self.media.preview_document_text:
+                if self.media.preview_document_truncated:
+                    label(ui, x + 24, top, width - 49, tr("Chỉ hiển thị phần đầu của tệp."), self.small, MUTED)
+                    top += 23
+                self.draw_text_preview(ui, self.media.preview_key, text, x + 21, top, width - 43, max(1, height - top - 17), not local_actions)
+                return
         body_height: int = max(1, height - top - 16)
         if self.preview_layout_text != text or self.preview_layout_width != width:
             self.preview_layout_text = text
@@ -4379,6 +4394,23 @@ class DesktopView:
             label(ui, x + 24, y, width - 49, lines[i], self.small, INK)
             y += 20
         ui.pop_clip()
+
+    def draw_text_preview(self, ui: Ui, key: str, text: str, x: int, y: int, width: int, height: int, in_modal: bool) -> None:
+        """Give the selectable document its own wheel travel and clipboard context."""
+        delta: int = self.scroll_input(ui, x, y, width, height, SCROLL_VERTICAL, in_modal)
+        remaining: int = ui.wheel_y
+        ui.wheel_y = delta
+        font: int = ui.font
+        ui.font = self.small
+        ui.begin_at(x, y, width)
+        self.text_preview.draw(ui, key, text, height)
+        ui.end_at()
+        ui.font = font
+        ui.wheel_y = remaining
+        if self.text_preview.options.focused and ui.out.copy_requested:
+            copied: bool = self.publish_clipboard_text(ui.out.copy_text)
+            self.files.notice = tr("Đã sao chép văn bản.") if copied else tr("Không thể sao chép văn bản vào clipboard.")
+            ui.out.copy_requested = False
 
     def draw_ext4_preview(self, ui: Ui) -> None:
         """Render a staged ext4 member in the same player and image renderer."""
@@ -4447,6 +4479,7 @@ class DesktopView:
             self.files_drag.x = drop.x
             self.files_drag.y = drop.y
         self.draw_tabs(ui, width)
+        self.text_preview.widget = 0
         pane: DesktopPane = self.tabs[self.active]
         self.draw_toolbar(ui, pane, width)
         if pane.mode != 3 and not ui.modal_is_open(LAUNCHER):
@@ -4565,6 +4598,7 @@ class DesktopView:
             self.submit_transfer(ui, proposal)
         self.draw_transfer_queue(ui)
         self.draw_launcher(ui, pane)
+        self.text_preview.finish()
         self.media.finish()
         if not ui.modal_is_open(EXT4_MEDIA) and not self.ext4.job.running and not self.media.preview.running and not self.media.video.key.startswith("-1/"):
             self.ext4.media.release()

@@ -111,3 +111,39 @@ class TextEditor:
             ui.end_row()
         ui.end_modal()
         return saved
+
+class TextPreview:
+    """Keep a read-only selection attached to one preview document revision."""
+
+    doc: DinTextDoc
+    options: DinAreaOpts
+    key: str
+    widget: int
+
+    def __init__(self) -> None:
+        self.doc = DinTextDoc()
+        self.options = DinAreaOpts()
+        self.options.read_only = True
+        self.options.pad_x_pt = 4
+        self.options.pad_y_pt = 4
+        self.key = ""
+        self.widget = 0
+
+    def draw(self, ui: Ui, key: str, text: str, height: int) -> None:
+        """Render a wrapped view without mixing source text with status labels."""
+        if self.key != key:
+            self.key = key
+            self.doc = DinTextDoc()
+            self.doc.lines = text.replace("\r\n", "\n").split("\n")
+        self.options.height_pt = max(1, height * 1000 // max(1, ui.scale_permille))
+        din_text_area(ui, tr("Văn bản xem trước") + "###preview-text-" + key, self.doc, self.options)
+        self.widget = ui.last.id
+        if ui.inspect:
+            ui.inspect_bool(self.widget, "read_only", True)
+            ui.inspect_str(self.widget, "selection", self.doc.selected_text() if self.doc.has_selection() else "")
+
+    def finish(self) -> None:
+        """Release the preview document when the text pane is no longer shown."""
+        if self.widget == 0 and self.key != "":
+            self.key = ""
+            self.doc = DinTextDoc()

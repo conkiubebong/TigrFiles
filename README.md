@@ -250,6 +250,8 @@ Chọn **Sửa văn bản** ở khung xem trước để sửa tệp UTF-8 tối
 
 ## Ảnh thu nhỏ và xem trước
 
+Trong vùng xem trước văn bản UTF-8, kéo chuột hoặc giữ **Shift** khi di chuyển con trỏ để chọn một đoạn. Dùng **Ctrl+A** để chọn toàn bộ phần đang hiển thị và **Ctrl+C** để sao chép văn bản vào clipboard hệ thống. Vùng chỉ đọc này dùng được cho tệp thường và thành viên ZIP. Với tệp dài, thông báo giới hạn xem trước nằm ngoài vùng có thể sao chép.
+
 Chế độ Lưới và kết quả tìm kiếm hiện ảnh thu nhỏ PNG, APNG, JPEG, WebP, GIF và TIFF ở các mục đang hiển thị. Khung **Xem trước** hỗ trợ JPEG baseline và progressive, tự xoay JPEG và WebP theo EXIF, phát ảnh động và mở từng trang TIFF. Việc đọc văn bản, ảnh và thành viên ZIP chạy ở một tiến trình riêng. Đổi mục hoặc đóng khung xem trước sẽ hủy lượt tải đang chờ, và giao diện chỉ nhận kết quả khớp với mục đang chọn.
 
 ### Xem video và nghe âm thanh
@@ -280,7 +282,7 @@ Trình phát dùng libmpv cho video có tiếng, nội dung ngoài giới hạn 
 
 ```powershell
 pwsh -File ./build.ps1
-Get-Content out/dist/SHA256SUMS-0.124.0
+Get-Content out/dist/SHA256SUMS-0.125.0
 ```
 
 Nếu checkout module nằm ở vị trí khác, truyền `-ModuleRoot` và `-HttpRepo`. Script kiểm SHA-256 của nguồn libwebp trước khi biên dịch bộ giải mã CPU đi kèm. Hai gói portable chứa bộ giải mã, tài sản giao diện, font DejaVu và thông báo giấy phép. Mỗi gói ghi phiên bản compiler, commit, target và thời điểm build trong `build.json`.
