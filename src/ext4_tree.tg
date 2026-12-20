@@ -1,0 +1,110 @@
+"""Export an ext4 directory into a private local stage under one image lock."""
+
+from app_locale import tr
+import browser_host as host
+from browser_fs import require_safe_write
+from ext4_image import EXT4_OUTPUT, Ext4Job, ImageRow, host_regular, image_child, image_component, parse_image_listing
+from ext4_partitions import ImagePartition, scan_image_partitions
+from file_operations import MAX_DEPTH, clean_stage, held_name, publish, valid_name
+from hexcodec import bytes_to_hex
+from proc_command import ProcResult
+from tigr_http._bytes import utf8
+from tigr_json import JsonObject, parse_object
+from tigrfs.path import is_abs
+
+EXT4_TREE_ENTRIES = 10000
+
+class Ext4TreeExport:
+    """One directory export with a bounded walk and a verified export for each leaf."""
+
+    job: Ext4Job
+    count: int
+
+    def __init__(self) -> None:
+        self.job = Ext4Job()
+        self.count = 0
+
+    def reply(self) -> ProcResult:
+        """Keep the image lock while waiting for each helper invocation."""
+        result: ProcResult = self.job.child.wait()
+        self.job.running = False
+        if not result.success():
+            report: JsonObject = parse_object(result.err_text(), 16384, 6)
+            raise ValueError(report.text("error", result.error if result.error != "" else result.status_text()))
+        self.job.check_identity()
+        return result
+
+    def save(self, source: str, destination: str, rows: list[ImageRow], depth: int) -> None:
+        if depth >= MAX_DEPTH or self.count + len(rows) > EXT4_TREE_ENTRIES:
+            raise ValueError(tr("Cây ext4 vượt giới hạn 10.000 mục hoặc 64 cấp."))
+        self.count += len(rows)
+        host.create_dir(destination)
+        for row in rows:
+            if not valid_name(row.name) or row.kind not in ["file", "dir"] or row.size < 0:
+                raise ValueError(tr("Thư mục ext4 có tên hoặc loại mục không thể xuất.") + " " + row.name)
+            source_path: str = image_child(source, row.name)
+            target: str = host.path_join(destination, row.name)
+            if held_name(target):
+                raise ValueError(tr("Thư mục ext4 có tên hoặc loại mục không thể xuất.") + " " + row.name)
+            if row.kind == "dir":
+                self.job.launch("ls", [source_path], EXT4_OUTPUT)
+                self.save(source_path, target, parse_image_listing(self.reply(), True), depth + 1)
+            else:
+                self.job.launch("export", ["--verify", source_path, target], EXT4_OUTPUT)
+                self.reply()
+                if not host.lstat(target).is_file() or host.lstat(target).size != row.size:
+                    raise ValueError(tr("Dung lượng bản sao không khớp với tệp nguồn.") + " " + row.name)
+
+def run_ext4_tree(args: list[str]) -> None:
+    """Write one ASCII result for the parent process after releasing the image lock."""
+    tree: Ext4TreeExport = Ext4TreeExport()
+    stage: str = ""
+    result_path: str = ""
+    issue: str = ""
+    try:
+        image: str = host_regular(args[0])
+        offset: int = int(args[1])
+        extent: int = int(args[2])
+        source: str = args[3]
+        destination: str = args[4]
+        name: str = host.path_base(destination)
+        if not is_abs(destination, host.IS_WINDOWS) or not valid_name(name) or not source.startswith("/"):
+            raise ValueError(tr("Hãy nhập đường dẫn tuyệt đối tới thư mục xuất."))
+        if source != "/":
+            for component in source[1:].split("/"):
+                if not image_component(component):
+                    raise ValueError(tr("Hãy nhập một tên ext4 hợp lệ."))
+        parent: str = host.real_path(host.path_dir(destination))
+        if not host.is_dir(parent):
+            raise ValueError(tr("Đích phải là một thư mục."))
+        require_safe_write(parent)
+        if held_name(host.path_join(parent, name)):
+            raise ValueError(tr("Tên đích đã có. Hãy đổi tên hoặc chọn giữ cả hai."))
+        found: bool = False
+        for part in scan_image_partitions(image):
+            if part.start == offset and part.length == extent:
+                found = True
+                if not tree.job.start(image, part, "ls", [source], False):
+                    raise ValueError(tree.job.notice)
+                break
+        if not found:
+            raise ValueError(tr("Phân vùng trong ảnh đã thay đổi. Hãy mở lại ảnh."))
+        rows: list[ImageRow] = parse_image_listing(tree.reply(), True)
+        stage = host.make_temp_dir(parent, ".tigr-ext4-tree-")
+        payload: str = host.path_join(stage, "payload")
+        tree.save(source, payload, rows, 0)
+        tree.job.check_identity()
+        result = publish(payload, parent, name, True, False)
+        if result.state != "done":
+            raise ValueError(tr("Tên đích đã có. Hãy đổi tên hoặc chọn giữ cả hai."))
+        result_path = result.path
+    except Exception as error:
+        issue = str(error)
+    finally:
+        tree.job.stop()
+        if stage != "":
+            warning: str = clean_stage(stage)
+            if warning != "":
+                issue += (" " if issue != "" else "") + warning
+    print("saved" if issue == "" else "error")
+    print(bytes_to_hex(utf8(result_path if issue == "" else issue)))

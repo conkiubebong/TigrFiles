@@ -49,7 +49,7 @@ class ImageRow:
         self.kind = kind
         self.size = size
 
-def parse_image_listing(reply: ProcResult) -> list[ImageRow]:
+def parse_image_listing(reply: ProcResult, strict: bool = False) -> list[ImageRow]:
     """Reject incomplete or malformed listings instead of presenting partial data."""
     if reply.stdout_truncated or not utf8_valid(reply.stdout, 0, len(reply.stdout)):
         raise ValueError(tr("Thư mục vượt quá giới hạn đọc hoặc có dữ liệu không hợp lệ."))
@@ -61,8 +61,10 @@ def parse_image_listing(reply: ProcResult) -> list[ImageRow]:
         entry: JsonObject = parse_object(token, 4096, 4)
         name: str = entry.text("name", "")
         if entry.error_code != 0 or not image_component(name):
+            if strict:
+                raise ValueError(tr("Thư mục vượt quá giới hạn đọc hoặc có dữ liệu không hợp lệ."))
             continue
-        rows.append(ImageRow(name, entry.text("type", "other"), entry.integer("size", 0)))
+        rows.append(ImageRow(name, entry.text("type", "other"), entry.integer("size", -1 if strict else 0)))
     return rows
 
 class Ext4Job:
@@ -125,6 +127,23 @@ class Ext4Job:
             command.input(payload)
         self.child = proc_spawn(command)
         self.running = True
+
+    def start_tree_export(self, image: str, partition: ImagePartition, source: str, destination: str) -> bool:
+        """Start the process that owns the image lock and local staging directory."""
+        if self.running:
+            return False
+        try:
+            command: ProcCommand = ProcCommand(host.module_path())
+            command.args = ["--ext4-export-tree", image, str(partition.start), str(partition.length), source, destination]
+            command.max_output = EXT4_OUTPUT
+            command.timeout_ms = -1
+            self.child = proc_spawn(command)
+            self.running = True
+            self.notice = tr("Đang xuất thư mục ext4…")
+            return True
+        except Exception as error:
+            self.notice = str(error)
+            return False
 
     def check_identity(self) -> None:
         """Reject observed changes from an external image writer."""

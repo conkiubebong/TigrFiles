@@ -22,6 +22,7 @@ from preview_packet import PREVIEW_EDGE
 from shell_worker import run_shell
 from browser_shell import finish_shell_worker
 from portable_worker import run_portable
+from ext4_tree import run_ext4_tree
 from machine_places import run_machine_inventory
 from tigr_http.loopback import Loopback
 from hexcodec import bytes_to_hex
@@ -88,6 +89,10 @@ def main() -> None:
         return
     if len(args) >= 2 and args[0] == "--portable-worker":
         run_portable(args[1], args[2:])
+        finish_shell_worker()
+        return
+    if len(args) == 6 and args[0] == "--ext4-export-tree":
+        run_ext4_tree(args[1:])
         finish_shell_worker()
         return
     if len(args) == 5 and args[0] == "--video-stage":

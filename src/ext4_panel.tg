@@ -2,6 +2,7 @@
 
 from app_locale import tr
 import browser_host as host
+from browser_core import decode_path
 from daomaiui.core.context import Ui
 from file_operations import same_path
 from ext4_partitions import ImagePartition, scan_image_partitions
@@ -112,6 +113,16 @@ class Ext4Panel:
         if not self.job.poll():
             return
         reply: ProcResult = self.job.child.result()
+        if self.operation == "export-tree" and reply.success() and not reply.stdout_truncated:
+            lines: list[str] = reply.out_text().replace("\r\n", "\n").split("\n")
+            try:
+                if len(lines) < 2 or lines[0] not in ["saved", "error"]:
+                    raise ValueError(tr("Không đọc được kết quả xuất thư mục ext4."))
+                detail: str = decode_path(lines[1], 32768)
+                self.job.notice = tr("Đã xuất thư mục ext4.") + " " + detail if lines[0] == "saved" else detail
+            except Exception as error:
+                self.job.notice = str(error)
+            return
         if not reply.success():
             report: JsonObject = parse_object(reply.err_text(), 16384, 6)
             self.job.notice = "ext4 · " + report.text("error", reply.error if reply.error != "" else reply.status_text())
@@ -138,6 +149,10 @@ class Ext4Panel:
         """Validate host and image paths before starting a transfer or rename."""
         try:
             selected_path: str = image_child(self.folder, self.rows[self.selected].name) if self.selected >= 0 else ""
+            if verb == "export-tree":
+                if self.job.start_tree_export(self.image, self.partitions[self.active_partition], selected_path, self.transfer):
+                    self.operation = verb
+                return
             args: list[str] = []
             if verb == "mkdir":
                 args = [image_child(self.folder, self.name)]
@@ -232,9 +247,11 @@ class Ext4Panel:
             self.editor.open(ui, self.image, self.partitions[self.active_partition], image_child(self.folder, self.rows[self.selected].name))
         if picked == "file" and ui.button(tr("Xuất tệp ext4")):
             self.run("export")
+        if picked == "dir" and ui.button(tr("Xuất thư mục ext4")):
+            self.run("export-tree")
         ui.end_row()
-        if picked == "file" or self.writing:
-            self.transfer = ui.text_edit(tr("Đường dẫn tệp trên máy"), self.transfer)
+        if picked in ["file", "dir"] or self.writing:
+            self.transfer = ui.text_edit(tr("Đường dẫn xuất trên máy") if picked == "dir" and not self.writing else tr("Đường dẫn tệp trên máy"), self.transfer)
         if self.writing:
             self.name = ui.text_edit(tr("Tên trong ảnh"), self.name)
             ui.begin_row()
