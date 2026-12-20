@@ -3,6 +3,7 @@
 from app_locale import tr
 import browser_host as host
 from browser_core import resolve
+from archive_origin import ArchiveOrigin
 from archive_task import ArchiveCancelled, ArchiveTask
 from archive_request import ZIP_BYTES, ZIP_ENTRIES
 from undo_guard import guard_digest, undo_fingerprint
@@ -239,12 +240,14 @@ class ZipCreate:
     mount: int
     names: dict[str, bool]
     task: ArchiveTask
+    origin: ArchiveOrigin
 
     def __init__(self, writer: ZipFileWriter, task: ArchiveTask) -> None:
         self.writer = writer
         self.mount = 0
         self.names = {}
         self.task = task
+        self.origin = ArchiveOrigin()
 
     def write_file(self, source: str, member: str, info: FileInfo) -> None:
         """Write at most the measured size, in bounded slices."""
@@ -256,6 +259,7 @@ class ZipCreate:
         try:
             if sys_size(handle) != info.size or not same_info(info, host.lstat(source)):
                 raise ValueError(tr("Tệp đã thay đổi trong khi nén: ") + member)
+            mark: list[int] = archive_zone(source)
             self.writer.begin_file(member, METHOD_DEFLATE, info.mtime_sec, info.mode, False)
             offset: int = 0
             while offset < info.size:
@@ -271,6 +275,9 @@ class ZipCreate:
             self.writer.end_file()
             if sys_size(handle) != info.size:
                 raise ValueError(tr("Tệp đã thay đổi trong khi nén: ") + member)
+            if archive_zone(source) != mark:
+                raise ValueError(tr("Dấu nguồn tải xuống đã thay đổi trong khi nén: ") + member)
+            self.origin.observe(mark)
         finally:
             sys_close(handle)
 
@@ -357,6 +364,7 @@ def pack_zip(sources: list[str], payload: str, task: ArchiveTask) -> None:
             walk.write_item(source, name, name, 0)
         task.check(True)
         writer.close("")
+        write_archive_zone(payload, walk.origin.output())
         task.pulse(True)
     finally:
         writer.abort()

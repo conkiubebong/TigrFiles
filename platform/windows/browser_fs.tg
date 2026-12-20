@@ -20,13 +20,13 @@ def archive_zone(path: str) -> list[int]:
     try:
         zone: list[int] = host.read_range(path + ZONE_STREAM, 0, ZONE_LIMIT + 1)
         if len(zone) > ZONE_LIMIT:
-            raise ValueError(tr("Dấu nguồn tải xuống của ZIP vượt giới hạn cho phép."))
+            raise ValueError(tr("Dấu nguồn tải xuống vượt giới hạn cho phép."))
         return zone
     except FsError as error:
         # Some sources without named streams report an unsupported or invalid stream name.
         if error.kind == KIND_NOT_FOUND or error.code in [1, 50, 123]:
             return []
-        raise ValueError(tr("Không đọc được dấu nguồn tải xuống của ZIP.") + " " + path)
+        raise ValueError(tr("Không đọc được dấu nguồn tải xuống.") + " " + path)
 
 def write_archive_zone(path: str, zone: list[int]) -> None:
     """Keep the mark on a staged file or fail before publishing it."""

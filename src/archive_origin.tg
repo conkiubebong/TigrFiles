@@ -1,0 +1,57 @@
+"""Combine Windows download marks without attributing mixed archives to one URL."""
+
+from tigr_http._bytes import decode_all, utf8, utf8_valid
+
+def read_zone_level(mark: list[int]) -> int:
+    """Accept one standard ZoneId from the ZoneTransfer section, or return unknown."""
+    if not utf8_valid(mark, 0, len(mark)):
+        return -1
+    text: str = decode_all(mark)
+    if text.startswith(chr(65279)):
+        text = text[1:]
+    section: bool = False
+    value: int = -1
+    for line in text.replace("\r\n", "\n").replace("\r", "\n").split("\n"):
+        field: str = line.strip().lower()
+        if field.startswith("["):
+            section = field == "[zonetransfer]"
+        elif section:
+            delimiter: int = field.find("=")
+            if delimiter < 0 or field[:delimiter].strip() != "zoneid":
+                continue
+            digit: str = field[delimiter + 1:].strip()
+            if value >= 0 or len(digit) != 1 or digit not in "01234":
+                return -1
+            value = int(digit)
+    return value
+
+class ArchiveOrigin:
+    """Keep an identical mark verbatim and summarize distinct marks conservatively."""
+
+    first: list[int]
+    restricted: bool
+    different: bool
+
+    def __init__(self) -> None:
+        self.first = []
+        self.restricted = False
+        self.different = False
+
+    def observe(self, mark: list[int]) -> None:
+        """Account for one source file's zone stream."""
+        if len(mark) == 0 or mark == self.first:
+            return
+        level: int = read_zone_level(mark)
+        if level < 0 or level == 4:
+            self.restricted = True
+        if len(self.first) == 0:
+            self.first = mark
+            self.different = level < 0
+        else:
+            self.different = True
+
+    def output(self) -> list[int]:
+        """Use an Internet or Restricted mark without a source URL for mixed content."""
+        if not self.different:
+            return self.first
+        return utf8("[ZoneTransfer]\r\nZoneId=" + ("4" if self.restricted else "3") + "\r\n")
