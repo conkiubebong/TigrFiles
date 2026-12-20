@@ -689,5 +689,6 @@
   "Không thể tạo thư mục trên thiết bị. Hãy kiểm tra quyền ghi và kết nối.": "Could not create a folder on the device. Check write access and the connection.",
   "Thao tác này chưa được hỗ trợ tại vị trí MTP.": "This operation is not supported at the MTP location.",
   "Không thể sao chép tệp lên thiết bị. Hãy kiểm tra thư mục đích trước khi thử lại.": "Could not copy the file to the device. Check the destination before retrying.",
-  "Dung lượng bản sao không khớp với tệp nguồn.": "The copy size differs from the source file size."
+  "Dung lượng bản sao không khớp với tệp nguồn.": "The copy size differs from the source file size.",
+  "Chỉ chép được một phần thư mục lên thiết bị. Dữ liệu nguồn vẫn còn.": "Only part of the folder was copied to the device. The source is intact."
 }

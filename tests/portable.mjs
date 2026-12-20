@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import {execFile} from "node:child_process";
 import {promisify} from "node:util";
-import {mkdtemp, readFile, rm, writeFile} from "node:fs/promises";
+import {mkdir, mkdtemp, readFile, readdir, rm, writeFile} from "node:fs/promises";
 import {tmpdir} from "node:os";
 import {basename, dirname, join} from "node:path";
 import {randomUUID} from "node:crypto";
@@ -90,11 +90,37 @@ if (match) {
         assert.equal(basename(alternate.path), "Tệp tải lên (2).txt");
         assert.deepEqual(await readFile(join(remote, uploadName)), first);
         assert.deepEqual(await readFile(join(remote, basename(alternate.path))), second);
+        const treeName = "Cây thư mục.v1";
+        const tree = join(local, treeName);
+        const nested = "Tài liệu";
+        const empty = "Thư mục rỗng";
+        await mkdir(join(tree, nested, empty), {recursive: true});
+        await writeFile(join(tree, "Gốc.txt"), first);
+        await writeFile(join(tree, nested, "Bản ghi.txt"), second);
+        await writeFile(join(tree, nested, "Tệp rỗng.txt"), "");
+        const uploadedTree = await operate(local, "copy", treeName, "absolute:" + created.path, "");
+        assert.equal(uploadedTree.state, "done", uploadedTree.message);
+        assert.equal((await operate(local, "copy", treeName, "absolute:" + created.path, "")).state, "conflict");
+        const alternateTree = await operate(local, "copy", treeName, "absolute:" + created.path, "", "keep");
+        assert.equal(alternateTree.state, "done", alternateTree.message);
+        assert.equal(basename(alternateTree.path), treeName + " (2)");
+        for (const target of [join(remote, treeName), join(remote, basename(alternateTree.path))]) {
+          assert.deepEqual(await readFile(join(target, "Gốc.txt")), first);
+          assert.deepEqual(await readFile(join(target, nested, "Bản ghi.txt")), second);
+          assert.deepEqual(await readFile(join(target, nested, "Tệp rỗng.txt")), Buffer.alloc(0));
+          assert.deepEqual(await readdir(join(target, nested, empty)), []);
+        }
+        await mkdir(join(local, "Invalid tree"));
+        await writeFile(join(local, "Invalid tree", "invalid:name"), first);
+        const invalidTree = await operate(local, "copy", "Invalid tree", "absolute:" + created.path, "");
+        assert.equal(invalidTree.state, "error");
+        assert(!(await readdir(remote)).includes("Invalid tree"));
+        assert.deepEqual(await readFile(join(tree, nested, "Bản ghi.txt")), second);
         const rejected = await operate(source, "rename", name, "", name + ".renamed");
         assert.equal(rejected.state, "error");
         assert.match(rejected.message, /This operation is not supported at the MTP location/);
         assert.deepEqual(await readFile(fixture), expected);
-        console.log("MTP download, folder creation, verified upload and Keep both preserved fixture data");
+        console.log("MTP verified file and tree uploads, empty entries, Keep both and name validation preserved fixture data");
       } finally {
         await rm(local, {recursive: true});
       }

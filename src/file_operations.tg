@@ -423,7 +423,7 @@ def same_info(before: FileInfo, after: FileInfo) -> bool:
     """Detect a changed source file before removing the original of a cross-volume move."""
     return before.kind == after.kind and before.inode == after.inode and before.size == after.size and before.mtime_sec == after.mtime_sec and before.mtime_nsec == after.mtime_nsec
 
-def snapshot_walk(path: str, relative: str, mount: int, depth: int, rows: list[str], record: bool) -> int:
+def snapshot_walk(path: str, relative: str, mount: int, depth: int, rows: list[str], record: bool, portable_names: bool = False) -> int:
     """Measure the tree and optionally record metadata for cross-volume retirement."""
     if depth > MAX_DEPTH or mount_key(path) != mount:
         raise ValueError(tr("Cây nguồn quá sâu hoặc chứa điểm gắn ổ đĩa."))
@@ -436,8 +436,10 @@ def snapshot_walk(path: str, relative: str, mount: int, depth: int, rows: list[s
         return info.size
     size: int = 0
     for item in host.read_dir(path):
+        if portable_names and not valid_name(item.name):
+            raise ValueError(tr("Tên đích quá dài hoặc chứa ký tự không hợp lệ.") + " " + item.name)
         child: str = item.name if relative == "" else relative + "/" + item.name
-        size += snapshot_walk(host.path_join(path, item.name), child, mount, depth + 1, rows, record)
+        size += snapshot_walk(host.path_join(path, item.name), child, mount, depth + 1, rows, record, portable_names)
     return size
 
 def snapshot(source: str) -> list[str]:
@@ -634,23 +636,56 @@ def write_mtp_name(source: str, parent: str, name: str, readback: str, keep_both
 
 def upload_mtp(source: str, destination: str, name: str, info: FileInfo, keep_both: bool, report: bool) -> FileResult:
     """Upload a private local snapshot and verify the content returned by the device."""
+    mount: int = mount_key(source)
+    original: list[str] = []
+    total: int = info.size
+    if info.is_dir():
+        total = snapshot_walk(source, "", mount, 0, original, True, True)
     stage: str = host.make_temp_dir(host.real_path("/tmp"), ".tigr-files-mtp-")
     result: FileResult = FileResult("error")
     try:
         payload: str = host.path_join(stage, "payload")
-        copy_tree(source, payload, 0, mount_key(source), TransferProgress(False))
-        if not same_info(info, host.lstat(source)) or host.lstat(payload).size != info.size:
+        copy_tree(source, payload, 0, mount, TransferProgress(False))
+        if not same_info(info, host.lstat(source)):
+            raise ValueError(tr("Nội dung bản sao không còn khớp với mục nguồn."))
+        if info.is_dir():
+            if snapshot(source) != original:
+                raise ValueError(tr("Nội dung bản sao không còn khớp với mục nguồn."))
+        elif host.lstat(payload).size != info.size:
             raise ValueError(tr("Nội dung bản sao không còn khớp với mục nguồn."))
         transfer: TransferProgress = TransferProgress(report)
         if report:
-            transfer.total = info.size
+            transfer.total = total
             transfer.sample(0, True)
-        result = write_mtp_name(payload, destination, name, host.path_join(stage, "readback"), keep_both)
+        readback: str = host.path_join(stage, "readback")
+        result = write_mtp_name("" if info.is_dir() else payload, destination, name, readback, keep_both)
+        if result.state == "done" and info.is_dir():
+            try:
+                upload_mtp_children(payload, result.path, readback, transfer)
+            except Exception as error:
+                result.state = "partial"
+                result.message = tr("Chỉ chép được một phần thư mục lên thiết bị. Dữ liệu nguồn vẫn còn.") + " " + str(error)
         if report and result.state == "done":
-            transfer.sample(info.size, True)
+            transfer.sample(total, True)
     except Exception as error:
         result = FileResult("error", "", str(error))
     return publish_result(stage, result)
+
+def upload_mtp_children(payload: str, parent: str, readback: str, transfer: TransferProgress) -> None:
+    """Copy children into a new device folder and verify one file at a time."""
+    for item in host.read_dir(payload):
+        path: str = host.path_join(payload, item.name)
+        info: FileInfo = host.lstat(path)
+        child: FileResult = write_mtp_name("" if info.is_dir() else path, parent, item.name, readback, False)
+        if child.state != "done":
+            message: str = child.message if child.message != "" else tr("Tên đích đã có. Hãy đổi tên hoặc chọn giữ cả hai.")
+            raise ValueError(item.name + " — " + message)
+        if info.is_dir():
+            upload_mtp_children(path, child.path, readback, transfer)
+        else:
+            host.remove_file(readback)
+            if transfer.enabled:
+                transfer.sample(transfer.bytes + info.size)
 
 def perform(root: str, verb: str, relative: str, to_folder: str, new_name: str, keep_both: bool, capture_undo: bool = False, report_transfer: bool = False, fast: bool = False) -> FileResult:
     """Apply one desktop operation within the chosen root without overwriting."""
@@ -704,7 +739,7 @@ def perform(root: str, verb: str, relative: str, to_folder: str, new_name: str, 
         name = new_name
     if not valid_name(name):
         raise ValueError(tr("Tên không hợp lệ. Hãy nhập một tên tệp hoặc thư mục hợp lệ."))
-    if mtp_location(destination) and verb == "copy" and info.is_file() and not mtp_location(source):
+    if mtp_location(destination) and verb == "copy" and not mtp_location(source):
         return upload_mtp(source, destination, name, info, keep_both, report_transfer)
     require_safe_write(destination)
     target: str = host.path_join(destination, name)
