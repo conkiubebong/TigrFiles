@@ -89,7 +89,7 @@ class Ext4Job:
         self.offset = 0
         self.extent = 0
 
-    def start(self, image: str, partition: ImagePartition, operation: str, args: list[str], writing: bool, limit: int = EXT4_OUTPUT) -> bool:
+    def start(self, image: str, partition: ImagePartition, operation: str, args: list[str], writing: bool, limit: int = EXT4_OUTPUT, expected: str = "") -> bool:
         """Send an argv vector to the pinned helper next to the desktop binary."""
         if self.running:
             return False
@@ -100,6 +100,8 @@ class Ext4Job:
             self.lock = lock_text_edit(target, writing)
             self.target = target
             self.baseline = identity(host.lstat(target))
+            if expected != "" and self.baseline != expected:
+                raise ValueError(tr("Ảnh ext4 đã thay đổi. Hãy tải lại và chọn mục cần di chuyển."))
             self.offset = partition.start
             self.extent = partition.length
             if not partition_available(target, partition):

@@ -9,7 +9,7 @@ from ext4_partitions import ImagePartition, scan_image_partitions
 from ext4_edit import EXT4_EDIT, Ext4Edit
 from text_revision import editable_name
 from ext4_media import Ext4Media, image_previewable
-from ext4_image import Ext4Job, ImageRow, host_regular, image_child, parse_image_listing
+from ext4_image import EXT4_OUTPUT, Ext4Job, ImageRow, host_regular, image_child, parse_image_listing
 from proc_command import ProcResult
 from tigr_json import JsonObject, parse_object
 from tigrfs.path import is_abs
@@ -40,6 +40,10 @@ class Ext4Panel:
     name: str
     transfer: str
     opened: bool
+    listed_identity: str
+    move_source: str
+    move_name: str
+    move_identity: str
 
     def __init__(self) -> None:
         self.job = Ext4Job()
@@ -62,6 +66,29 @@ class Ext4Panel:
         self.name = ""
         self.transfer = ""
         self.opened = False
+        self.listed_identity = ""
+        self.move_source = ""
+        self.move_name = ""
+        self.move_identity = ""
+
+    def cancel_move(self) -> None:
+        """Discard only the pending selection, before any image write."""
+        self.move_source = ""
+        self.move_name = ""
+        self.move_identity = ""
+
+    def move_here(self) -> None:
+        """Rename into the currently browsed destination without replacement."""
+        if not self.writing or self.move_source == "" or self.active_partition < 0:
+            return
+        try:
+            destination: str = image_child(self.folder, self.move_name)
+            if destination == self.move_source or self.folder == self.move_source or self.folder.startswith(self.move_source + "/"):
+                raise ValueError(tr("Hãy chọn thư mục đích khác trong ảnh ext4."))
+            if self.job.start(self.image, self.partitions[self.active_partition], "mv", [self.move_source, destination], True, EXT4_OUTPUT, self.move_identity):
+                self.operation = "move"
+        except Exception as error:
+            self.job.notice = str(error)
 
     def open(self, ui: Ui, image: str = "") -> None:
         """Open the image picker or prefill a selected image from the main pane."""
@@ -79,6 +106,7 @@ class Ext4Panel:
     def open_image(self) -> None:
         """Find supported partitions and require a choice on multi-volume images."""
         self.image = ""
+        self.cancel_move()
         self.partitions = []
         self.partition_labels = []
         self.active_partition = -1
@@ -104,6 +132,7 @@ class Ext4Panel:
     def open_partition(self, index: int) -> None:
         """Bind navigation and write permission to the chosen partition."""
         self.active_partition = index
+        self.cancel_move()
         self.opened = False
         self.writing = False
         self.rows = []
@@ -140,6 +169,9 @@ class Ext4Panel:
         self.job.notice = tr("Đã hoàn thành thao tác ext4.")
         if self.operation == "preview":
             self.media.ready()
+        elif self.operation == "move":
+            self.cancel_move()
+            self.list_folder(self.folder, tr("Đã di chuyển mục trong ảnh ext4."))
         elif self.operation == "ls":
             try:
                 self.rows = parse_image_listing(reply)
@@ -147,6 +179,7 @@ class Ext4Panel:
                 self.selected = -1
                 self.page = 0
                 self.opened = True
+                self.listed_identity = self.job.baseline
                 self.job.notice = self.pending_notice
                 if self.job.notice == "" and len(self.rows) == 0:
                     self.job.notice = tr("Thư mục trống.")
@@ -205,6 +238,8 @@ class Ext4Panel:
         ui.end_disabled()
         if self.opened and self.active_partition == self.partition_choice:
             self.writing = ui.checkbox(tr("Cho phép ghi vào ảnh"), self.writing)
+            if not self.writing:
+                self.cancel_move()
         ui.end_disabled()
         ui.end_row()
         if len(self.partitions) > 1:
@@ -224,6 +259,7 @@ class Ext4Panel:
         if self.job.notice != "":
             ui.label_wrap(self.job.notice[:390], 0)
         if ui.button(tr("Đóng ảnh ext4")):
+            self.cancel_move()
             ui.close_modal()
         ui.end_modal()
 
@@ -257,19 +293,28 @@ class Ext4Panel:
         ui.begin_row()
         if picked == "dir" and ui.button(tr("Vào thư mục ext4")):
             self.list_folder(image_child(self.folder, self.rows[self.selected].name))
-        if picked == "file" and image_previewable(self.rows[self.selected]) and ui.button(tr("Xem trước tệp ext4")):
+        if picked == "file" and self.move_source == "" and image_previewable(self.rows[self.selected]) and ui.button(tr("Xem trước tệp ext4")):
             if self.media.start(ui, self.job, self.image, self.partitions[self.active_partition], self.folder, self.rows[self.selected]):
                 self.operation = "preview"
-        if picked == "file" and self.writing and self.editor.image == "" and editable_name(self.rows[self.selected].name) and ui.button(tr("Sửa văn bản ext4")):
+        if picked == "file" and self.writing and self.move_source == "" and self.editor.image == "" and editable_name(self.rows[self.selected].name) and ui.button(tr("Sửa văn bản ext4")):
             self.editor.open(ui, self.image, self.partitions[self.active_partition], image_child(self.folder, self.rows[self.selected].name))
-        if picked == "file" and ui.button(tr("Xuất tệp ext4")):
+        if picked == "file" and self.move_source == "" and ui.button(tr("Xuất tệp ext4")):
             self.run("export")
-        if picked == "dir" and ui.button(tr("Xuất thư mục ext4")):
+        if picked == "dir" and self.move_source == "" and ui.button(tr("Xuất thư mục ext4")):
             self.run("export-tree")
         ui.end_row()
-        if picked in ["file", "dir"] or self.writing:
+        if self.move_source != "":
+            ui.label_fit(tr("Đang di chuyển") + "  ·  " + self.move_source, 0)
+            self.move_name = ui.text_edit(tr("Tên đích trong ảnh"), self.move_name)
+            ui.begin_row()
+            if ui.button(tr("Di chuyển vào đây")):
+                self.move_here()
+            if ui.button(tr("Hủy di chuyển ext4")):
+                self.cancel_move()
+            ui.end_row()
+        elif picked in ["file", "dir"] or self.writing:
             self.transfer = ui.text_edit(tr("Đường dẫn xuất trên máy") if picked == "dir" and not self.writing else tr("Đường dẫn tệp hoặc thư mục trên máy"), self.transfer)
-        if self.writing:
+        if self.writing and self.move_source == "":
             self.name = ui.text_edit(tr("Tên trong ảnh"), self.name)
             ui.begin_row()
             if ui.button(tr("Tạo thư mục ext4")):
@@ -281,4 +326,9 @@ class Ext4Panel:
             if ui.button(tr("Nhập thư mục vào ảnh")):
                 self.run("import-tree")
             ui.end_row()
+            if picked in ["file", "dir"] and self.editor.image == "" and ui.button(tr("Di chuyển mục ext4…")):
+                self.move_name = self.rows[self.selected].name
+                self.move_source = image_child(self.folder, self.move_name)
+                self.move_identity = self.listed_identity
+                self.job.notice = tr("Duyệt tới thư mục đích trong ảnh ext4.")
         ui.end_disabled()
