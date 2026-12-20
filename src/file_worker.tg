@@ -75,5 +75,5 @@ def execute_file_operation(args: list[str]) -> None:
     print(bytes_to_hex(utf8(result.message)) if framed else result.message)
     if framed:
         print(result.guard)
-    if recycle:
+    if recycle or not host.IS_WINDOWS:
         finish_shell_worker()
