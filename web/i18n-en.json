@@ -631,6 +631,7 @@
   "Không thể tải bản xem trước.": "Could not load the preview.",
   "Không thể mở tiến trình xem trước.": "Could not start the preview process.",
   "Không đọc được kết quả tìm kiếm.": "Could not read the search results.",
+  "Mẫu tìm kiếm không hợp lệ hoặc quá dài.": "The search pattern is invalid or too long.",
   " · Đã đạt giới hạn tìm kiếm": " · Search limit reached",
   " thư mục không đọc được": " folders could not be read",
   "Đang tìm trong chỉ mục…": "Searching the index…",

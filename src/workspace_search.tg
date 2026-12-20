@@ -7,6 +7,7 @@ from browser_process import ProcChild, proc_spawn
 from desktop_model import DesktopRow
 from proc_command import ProcCommand, ProcResult
 from scroll_motion import ScrollMotion
+from search_query import literal_search_terms
 from tigr_http._bytes import decode_all
 
 REFRESH_MS = 30000
@@ -30,6 +31,7 @@ class WorkspaceSearch:
     ready: bool
     tab_id: int
     query: str
+    highlights: list[str]
     rows: list[DesktopRow]
     results_revision: int
     local_rows: list[DesktopRow]
@@ -55,6 +57,7 @@ class WorkspaceSearch:
         self.ready = False
         self.tab_id = -1
         self.query = ""
+        self.highlights = []
         self.rows = []
         self.results_revision = 0
         self.local_rows = []
@@ -120,6 +123,9 @@ class WorkspaceSearch:
             return
         text: str = result.out_text().replace("\r\n", "\n")
         lines: list[str] = text.split("\n")
+        if lines[0] == "invalid-query":
+            self.status = tr("Mẫu tìm kiếm không hợp lệ hoặc quá dài.")
+            return
         if len(lines) < 2 or lines[0] not in ["complete", "limited"]:
             return
         fresh: list[DesktopRow] = []
@@ -160,6 +166,7 @@ class WorkspaceSearch:
         if self.tab_id != tab_id or self.query != query:
             self.abandon_query()
             self.query = query
+            self.highlights = literal_search_terms(query)
             self.tab_id = tab_id
             self.rows = []
             self.local_rows = []
@@ -215,6 +222,7 @@ class WorkspaceSearch:
             self.starting = False
             self.tab_id = -1
             self.query = ""
+            self.highlights = []
 
     def close(self) -> None:
         """Reap workers before removing the private snapshot directory."""

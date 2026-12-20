@@ -42,6 +42,12 @@
       "sha256": "e4ab7009bf0629fd11982d4c2aa83964cf244cffba7347ecd39019a9e38c4564"
     }
   },
+  "moduleAssets": {
+    "tigr_regex": {
+      "url": "https://github.com/conkiubebong/tigr_regex/releases/download/v0.2.1/tigr_regex-v0.2.1.zip",
+      "sha256": "9a45bc3649f6162f90d40590a19b104b99c0d6d5d32c6e9ca11bd5feefc0f3de"
+    }
+  },
   "dependencies": {
     "tigr_json": "5cc62a128227d8bc6fca0cb1809bebc600a625c8",
     "tigr_http": "1be9fb18da7ecf49b7a4e738fd7d8a4ddcd3d725",
@@ -59,6 +65,7 @@
     "tigr_dmiv": "0cafba7f675511a834fd5304193fa94ee3f29331",
     "tigr_jpeg": "42af72f659b718c523c4d3ff9307f30290ecc2a6",
     "tigr_process": "322569887f3214a8644b17b4885b85924cd7b2ec",
-    "tigr_posix": "3614baf8986c5c41a1bda068218ff614b883a724"
+    "tigr_posix": "3614baf8986c5c41a1bda068218ff614b883a724",
+    "tigr_regex": "f40ff49b01573dcfabc8ba30962b93055663be22"
   }
 }

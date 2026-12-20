@@ -1,0 +1,129 @@
+"""Split indexed filename queries and compile their bounded patterns."""
+
+from regex import Regex, RegexError, Options, compile_with, quote_meta
+from hexcodec import bytes_to_hex
+from tigr_http._bytes import utf8
+
+SEARCH_QUERY_LENGTH = 1024
+SEARCH_QUERY_TERMS = 16
+
+def regex_prefix(text: str) -> int:
+    """Keep regex alternation and quantifiers inside one expression."""
+    lower: str = text.lower()
+    if lower.startswith("regex:"):
+        return 6
+    return 3 if lower.startswith("re:") else 0
+
+def name_terms(text: str) -> list[str]:
+    """Split alternatives, or treat the entire literal suffix as one term."""
+    if text.lower().startswith("literal:"):
+        literal: str = text[8:].strip()
+        return [literal] if literal != "" else []
+    result: list[str] = []
+    parts: list[str] = text.replace("|", ",").split(",")
+    for part in parts:
+        term: str = part.strip()
+        if term != "":
+            result.append(term)
+    return result
+
+def has_wildcard(term: str) -> bool:
+    return "*" in term or "?" in term
+
+def literal_search_terms(query: str) -> list[str]:
+    """Return foldable text spans for highlighting without compiling in the UI."""
+    text: str = query.strip()
+    if len(text) > SEARCH_QUERY_LENGTH or regex_prefix(text) != 0:
+        return []
+    parts: list[str] = name_terms(text)
+    if len(parts) > SEARCH_QUERY_TERMS:
+        return []
+    literal: bool = text.lower().startswith("literal:")
+    result: list[str] = []
+    for part in parts:
+        if literal or not has_wildcard(part):
+            result.append(part.lower())
+    return result
+
+def wildcard_pattern(term: str) -> str:
+    """Translate a whole filename glob into a Unicode regex."""
+    parts: list[str] = []
+    for char in term:
+        if char == "*":
+            parts.append(".*")
+        elif char == "?":
+            parts.append(".")
+        else:
+            parts.append(quote_meta(char))
+    return "(?s:^" + "".join(parts) + "$)"
+
+def contains_name(name: str, needle: str) -> bool:
+    """Find a whole-byte substring inside a hex-encoded filename."""
+    remaining: str = name
+    while True:
+        match: int = remaining.find(needle)
+        if match < 0:
+            return False
+        if match % 2 == 0:
+            return True
+        remaining = remaining[match + 1:]
+    return False
+
+class NameQuery:
+    """Keep the indexed literal fast path and compile at most one expression."""
+
+    literals: list[str]
+    pattern: Regex | None
+
+    def __init__(self, query: str) -> None:
+        self.literals = []
+        self.pattern = None
+        text: str = query.strip()
+        if len(text) > SEARCH_QUERY_LENGTH:
+            raise ValueError("Search query is too long")
+        prefix: int = regex_prefix(text)
+        patterns: list[str] = []
+        if prefix > 0:
+            if text[prefix:].strip() == "":
+                raise ValueError("Regular expression is empty")
+            patterns.append(text[prefix:])
+        else:
+            parts: list[str] = name_terms(text)
+            if len(parts) > SEARCH_QUERY_TERMS:
+                raise ValueError("Too many search alternatives")
+            literal: bool = text.lower().startswith("literal:")
+            for term in parts:
+                if not literal and has_wildcard(term):
+                    patterns.append(wildcard_pattern(term))
+                else:
+                    self.literals.append(bytes_to_hex(utf8(term.lower())))
+        if len(patterns) > 0:
+            opts: Options = Options()
+            opts.unicode = True
+            opts.size_limit = 4096
+            opts.nest_limit = 64
+            opts.dfa_state_limit = 256
+            opts.max_pattern_len = 4096
+            try:
+                self.pattern = compile_with("(?i)" + "|".join(patterns), opts)
+            except RegexError as error:
+                raise ValueError(error.msg)
+
+    def literal_rank(self, name: str, include_substring: bool) -> int:
+        """Return the best literal rank across alternatives."""
+        best: int = 3
+        for needle in self.literals:
+            if name == needle:
+                return 0
+            if best > 1 and name.startswith(needle):
+                best = 1
+            elif best > 2 and include_substring and contains_name(name, needle):
+                best = 2
+        return best
+
+    def matches_pattern(self, path: str) -> bool:
+        """Match the original basename, keeping user regex case modifiers."""
+        pattern: Regex | None = self.pattern
+        if pattern is None:
+            return False
+        return pattern.is_match(path[path.rfind("/") + 1:])

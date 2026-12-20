@@ -3,6 +3,7 @@
 import browser_host as host
 from browser_core import decode_path, resolve
 from hexcodec import bytes_to_hex
+from search_query import NameQuery
 from search_watch import SearchWatch
 from tigr_http._bytes import decode_all, utf8
 
@@ -101,22 +102,15 @@ def build_search_index(roots: list[str], directory: str, slot: str, watching: bo
     finally:
         watch.close()
 
-def contains_name(name: str, needle: str) -> bool:
-    """Find a whole-byte substring inside a hex-encoded filename."""
-    remaining: str = name
-    while True:
-        match: int = remaining.find(needle)
-        if match < 0:
-            return False
-        if match % 2 == 0:
-            return True
-        remaining = remaining[match + 1:]
-    return False
-
 def query_search_index(roots: list[str], directory: str, slot: str, query: str) -> None:
     """Search recorded names, preferring exact and prefix matches, and stat live hits."""
-    needle: str = bytes_to_hex(utf8(query.strip().lower()))
-    if needle == "":
+    try:
+        request: NameQuery = NameQuery(query)
+    except ValueError:
+        print("invalid-query")
+        print(0)
+        return
+    if len(request.literals) == 0 and request.pattern is None:
         print("complete")
         print(0)
         return
@@ -136,17 +130,19 @@ def query_search_index(roots: list[str], directory: str, slot: str, query: str) 
         except Exception:
             available.append(False)
     limited: bool = header[1] == "limited"
-    for rank in range(3):
+    single_literal: str = request.literals[0] if len(request.literals) == 1 and request.pattern is None else ""
+    for rank in range(0 if len(request.literals) > 0 else 2, 3):
         for i in range(1, len(lines)):
             row: str = lines[i]
-            if needle not in row:
+            if single_literal != "" and single_literal not in row:
                 continue
             separator: int = row.find("|")
             if separator <= 0:
                 continue
             name: str = row[0:separator]
-            matches: bool = name == needle if rank == 0 else name != needle and name.startswith(needle) if rank == 1 else not name.startswith(needle) and contains_name(name, needle)
-            if not matches:
+            literal_rank: int = request.literal_rank(name, rank == 2)
+            pattern_candidate: bool = rank == 2 and literal_rank == 3 and request.pattern is not None
+            if literal_rank != rank and not pattern_candidate:
                 continue
             try:
                 fields: list[str] = row[separator + 1:].split("|")
@@ -155,6 +151,8 @@ def query_search_index(roots: list[str], directory: str, slot: str, query: str) 
                     continue
                 encoded: str = fields[1]
                 path: str = decode_path(encoded)
+                if pattern_candidate and not request.matches_pattern(path):
+                    continue
                 absolute: str = resolve(roots[index], path)
                 key: str = absolute.lower() if host.IS_WINDOWS else absolute
                 if key in seen:

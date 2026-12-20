@@ -19,7 +19,7 @@ try {
     $toolchain = (& $compiler --version | Select-Object -First 1).Trim()
     if ($toolchain -ne $requested.toolchain) { throw "Cần $($requested.toolchain). Đang dùng $toolchain" }
 
-    $version = "0.120.0"
+    $version = "0.121.0"
     $output = (New-Item -ItemType Directory -Path out/dist -Force).FullName
     $stageRoot = (New-Item -ItemType Directory -Path "out/stage/$version" -Force).FullName
     $cache = (New-Item -ItemType Directory -Path out/sources -Force).FullName
@@ -32,7 +32,18 @@ try {
         $path = Join-Path $cache "$name-$sha"
         if (-not (Test-Path -LiteralPath (Join-Path $path ".ready"))) {
             $zip = Join-Path $cache "$name-$sha.zip"
-            git -C $repo archive --format=zip "--output=$zip" $sha
+            $asset = $requested.moduleAssets[$name]
+            if ($asset) {
+                if (-not (Test-Path -LiteralPath $zip)) {
+                    Invoke-WebRequest -Uri $asset.url -OutFile "$zip.download"
+                    Move-Item -LiteralPath "$zip.download" -Destination $zip
+                }
+                if ((Get-FileHash -LiteralPath $zip -Algorithm SHA256).Hash.ToLowerInvariant() -ne $asset.sha256) {
+                    throw "SHA-256 mismatch for $zip"
+                }
+            } else {
+                git -C $repo archive --format=zip "--output=$zip" $sha
+            }
             New-Item -ItemType Directory -Path $path -Force | Out-Null
             Expand-Archive -LiteralPath $zip -DestinationPath $path -Force
             New-Item -ItemType File -Path (Join-Path $path ".ready") -Force | Out-Null

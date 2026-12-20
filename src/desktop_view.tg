@@ -3956,13 +3956,15 @@ class DesktopView:
         """Highlight the visible match in the ellipsized filename."""
         visible: str = dui_text_ellipsis(name, self.font, width)
         folded: str = visible.lower()
-        needle: str = self.search.query.strip().lower()
-        match: int = folded.find(needle)
-        if match >= 0 and needle != "" and len(folded) == len(visible):
-            before: int = dui_text_width(visible[0:match], self.font)
-            after: int = dui_text_width(visible[0:match + len(needle)], self.font)
-            rect(ui, x + before, y, min(width - before, after - before), 18, 3, ACTIVE)
-            rect(ui, x + before, y + 17, min(width - before, after - before), 1, 0, ACCENT)
+        if len(folded) == len(visible):
+            for needle in self.search.highlights:
+                match: int = folded.find(needle)
+                if match >= 0:
+                    before: int = dui_text_width(visible[0:match], self.font)
+                    after: int = dui_text_width(visible[0:match + len(needle)], self.font)
+                    rect(ui, x + before, y, min(width - before, after - before), 18, 3, ACTIVE)
+                    rect(ui, x + before, y + 17, min(width - before, after - before), 1, 0, ACCENT)
+                    break
         label(ui, x, y, width, visible, self.font, INK)
 
     def paint_media(self, ui: Ui, image: int, x: int, y: int, width: int, height: int) -> None:
