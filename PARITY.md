@@ -44,6 +44,8 @@ Chế độ hai khung có bố cục cạnh nhau và trên/dưới. Mỗi tab gi
 
 Ảnh thu nhỏ native được dùng lại qua các phiên. Cache giới hạn 256 ô, kiểm quyền đọc, định danh ổ và tệp, dung lượng, thời điểm ghi, thời điểm đổi metadata và checksum của ảnh. Giao diện đọc kết quả từ tiến trình nền.
 
+Khung xem trước văn bản UTF-8 hỗ trợ chọn trong vùng chỉ đọc và Ctrl+C sang clipboard hệ thống, kể cả thành viên ZIP. Thông báo giới hạn hiển thị nằm ngoài nội dung có thể chọn. [Ghi chú Filesmash Beta v0.25](https://voz.vn/t/filesmash-quan-ly-file-cho-windows-dang-cot-load-nhanh-hon-chuyen-ve-menu-chuot-phai-co-dien-voi-mot-nut-bat-tat.1248205/page-23)
+
 Hai gói 0.115.0 đã xác minh phát FLAC stereo bằng bộ giải mã Tigr của DMIV và đầu ra miniaudio. DaoMaiUI MCP kiểm phát từ tệp thường, ZIP và ảnh ext4 chỉ đọc, tạm dừng, tua, tắt tiếng và việc dọn vùng tạm. Phát MP3 và các định dạng nằm ngoài đường PCM trực tiếp vẫn dùng libmpv.
 
 Để di chuyển trong cùng một ảnh ext4, bật **Allow writes to the image**, chọn mục và bấm **Move ext4 item…**. Duyệt đến thư mục đích rồi bấm **Move here**. Khi trùng tên, người dùng có thể đổi tên đích rồi thử lại. Tigr kiểm tra lại ảnh theo dấu nhận dạng lúc chọn mục trước khi ghi.

@@ -38,7 +38,7 @@ await writeFile(join(local, "broken.webp"), "broken");
 await writeFile(join(local, "ảnh lỗi.png"), Buffer.from("bad png"));
 await writeFile(join(local, "đọc.txt"), "Dòng đầu\nDòng thứ hai");
 
-const options = {windowsHide: true, encoding: "buffer", timeout: 45000};
+const options = {env: {...process.env, TIGR_FILES_LANGUAGE: "vi"}, windowsHide: true, encoding: "buffer", timeout: 45000};
 const root = local;
 const native = (args, window = false) => linux && window
   ? exec("xvfb-run", ["-a", binary, ...args], options)
@@ -93,10 +93,13 @@ const error = await preview("ảnh lỗi.png", "preview");
 assert.equal(error[0], 1);
 assert.match(error.subarray(5).toString(), /Không thể đọc/);
 const text = await preview("đọc.txt", "preview");
-assert.equal(text[0], 1);
+assert.equal(text[0], 6);
+assert.equal(text[1], 0);
 assert.equal(text.subarray(5).toString(), "Dòng đầu\nDòng thứ hai");
 
-const {stdout, stderr} = await native([root, "--smoke-media", root + "/media"], true);
-assert.match(stdout.toString(), /native thumbnails, preview identity and search thumbnails passed/, stderr.toString());
-console.log((linux ? "Debian" : "Windows") + ": PNG, GIF, TIFF, JPEG, WebP, ZIP and native thumbnail replay passed.");
-console.log("Framebuffer captures: " + local);
+console.log((linux ? "Debian" : "Windows") + ": image thumbnails, PNG, GIF, TIFF, JPEG, WebP, ZIP and text packets passed.");
+if (process.env.TIGR_TEST_MEDIA_PACKETS_ONLY !== "1") {
+  const {stdout, stderr} = await native([root, "--smoke-media", root + "/media"], true);
+  assert.match(stdout.toString(), /native thumbnails, preview identity and search thumbnails passed/, stderr.toString());
+  console.log("Framebuffer captures: " + local);
+}
