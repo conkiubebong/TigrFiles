@@ -3095,6 +3095,9 @@ class DesktopView:
         row_font: int = self.detail_fonts[density]
         self.scroll_columns(ui, pane, row_h)
         dvw_columns_begin(ui, cv, "duyệt-cột", 0, max(1, area_h * 1000 // max(1, ui.scale_permille)), col_pt, row_h, "")
+        if cv.activated and ui.last.double_clicked and cv.path != pane.column_pan_path:
+            # Panning can put a different row under two successive clicks at the same pixel.
+            cv.activated = False
         cv.n_levels = self.visible_columns(pane, cv)
         pan_limit: int = max(0, cv.n_levels * cv.col_w - cv.w)
         if cv.path != pane.column_pan_path:
@@ -3795,9 +3798,17 @@ class DesktopView:
         if not self.can_scroll_at(ui, x, y, width, height) or ui.mod_ctrl():
             return 0
         horizontal: int = ui.take_wheel_x()
-        if horizontal == 0 and ui.mod_shift():
-            return ui.take_wheel_y()
-        return horizontal
+        if horizontal != 0 or ui.wheel_y == 0:
+            return horizontal
+        shifted: int = 0
+        for index in range(0, len(ui.events), DUI_EV_STRIDE):
+            if ui.events[index] == DUI_EV_WHEEL:
+                metadata: int = ui.events[index + 3]
+                shift: bool = (metadata & DUI_MOD_SHIFT != 0) if metadata != 0 else ui.mod_shift()
+                if shift:
+                    shifted += ui.events[index + 2]
+        ui.wheel_y -= shifted
+        return shifted
 
     def advance_scroll(self, ui: Ui, motion: ScrollMotion, content: int, visible: int, delta: int) -> int:
         """Advance an animated offset and request a fast poll only during scrolling."""

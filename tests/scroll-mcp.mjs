@@ -105,11 +105,11 @@ async function waitOffset(app, label, predicate, region = () => true) {
   return thumb(widgets,label,region).state.offset_pixels;
 }
 
-async function clickColumnText(app, text) {
+async function clickColumnText(app, text, action = "click") {
   const isRow = w => w.painted && w.label === text && w.x >= 196 && w.x < 930 && w.y >= 231;
   const widgets = await until(app, w => w.some(isRow));
   const row = widgets.find(isRow);
-  await perform(app,"click",Math.max(197,row.x - 11),row.y + 4);
+  await perform(app,action,Math.max(197,row.x - 11),row.y + 4);
 }
 
 async function horizontalWheel(app, direction, shift = false) {
@@ -122,6 +122,8 @@ async function verifyColumnPan(app, proof) {
   const pan = "Scroll columns horizontally";
   for (const folder of folders) await clickColumnText(app,folder);
   await until(app,w => w.some(x => x.painted && x.label === "deep-leaf.txt"));
+  assert((await rpc(app)).some(w => w.label === "workspace" && w.y === 18 && w.state?.selected),
+    "Clicks on newly revealed columns must not open a folder by accident");
   const end = await waitOffset(app,pan,s => s.offset_pixels === s.limit_pixels && s.limit_pixels > 0);
   proof.columnPanLimit = end;
   const [intermediate] = await Promise.all([
@@ -149,6 +151,12 @@ async function verifyColumnPan(app, proof) {
   await waitOffset(app,pan,s => s.offset_pixels === s.target_pixels && s.offset_pixels > 0);
   assert.equal(thumb(await rpc(app),"Scroll column workspace").state.offset_pixels,0);
   proof.columnPanShiftWheel = true;
+  const track = thumb(await rpc(app),pan);
+  await perform(app,"click",track.x + 2,track.y + 4);
+  await waitOffset(app,pan,s => s.offset_pixels === 0 && s.target_pixels === 0);
+  await clickColumnText(app,folders[0],"double");
+  await until(app,w => w.some(x => x.y === 18 && x.label === folders[0] && x.state?.selected));
+  proof.sameRowDoubleClickStillOpens = true;
 }
 
 const proof = {rowCount};
