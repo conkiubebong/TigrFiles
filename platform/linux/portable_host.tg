@@ -9,6 +9,6 @@ def portable_request(device: str, object_id: str, file: str, skip: int,
     """List MTP volumes or return the selected volume's FUSE path."""
     return int(tigr_portable_linux(device.encode_utf8z(), output, i32(capacity)))
 
-def portable_write(device: str, parent: str, file: str, name: str) -> int:
+def portable_write(device: str, parent: str, file: str, name: str, output: int, capacity: int) -> int:
     """Debian writes use the GVfs mount."""
     return -1

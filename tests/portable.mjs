@@ -35,7 +35,7 @@ assert(devices.rows.every(row => row.kind === "device" && row.id && row.name));
 const rejectedUpload = await worker("upload", "unopened-device", "unopened-folder", "relative.txt", "stop");
 assert(rejectedUpload.error, "A relative local source was accepted");
 if (process.platform === "win32") {
-  assert.equal(rejectedUpload.error, "Choose an absolute path to a local file.");
+  assert.equal(rejectedUpload.error, "Choose an absolute path to a local file or folder.");
   const invalidFolder = await worker("mkdir", "unopened-device", "unopened-folder", "../outside", "stop");
   assert.equal(invalidFolder.error, "The destination name is too long or contains invalid characters.");
   const invalidExport = await worker("save-tree", "unopened-device", "unopened-folder", ".", "valid", "-1", "stop");

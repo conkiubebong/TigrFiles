@@ -6,12 +6,14 @@ from app_locale import tr
 from browser_core import decode_path
 from browser_process import ProcChild, proc_spawn
 from clipboard_data import read_packet
-from file_operations import MAX_DEPTH, alternate_name, clean_stage, held_name, publish, valid_name
+from browser_fs import mount_key
+from file_operations import MAX_DEPTH, alternate_name, clean_stage, copy_tree, held_name, publish, snapshot_walk, valid_name
 from hexcodec import bytes_to_hex
 from portable_host import portable_request, portable_write
 from proc_command import ProcCommand
 from tigr_http._bytes import utf8
 from tigrfs.path import is_abs
+from transfer_progress import TransferProgress
 
 PORTABLE_BYTES = 262144
 PORTABLE_TREE_ENTRIES = 10000
@@ -144,19 +146,18 @@ def save_portable(args: list[str], buffer: int, next: int, tree: bool) -> str:
         raise ValueError(issue + (" " if issue != "" and warning != "" else "") + warning)
     return path
 
-def write_portable(args: list[str], directory: bool) -> str:
-    """Create a folder or send a file under an unoccupied device name."""
-    source: str = "" if directory else args[2].strip()
-    name: str = args[2] if directory else host.path_base(source)
-    if not directory and (not is_abs(source, host.IS_WINDOWS) or not valid_name(name)):
-        raise ValueError(tr("Chọn đường dẫn tuyệt đối đến một tệp trên máy tính."))
+def write_portable_item(device: str, parent: str, source: str, name: str, keep: bool, output: int) -> PortableRow:
+    """Create a device folder or upload a file without replacing an occupied name."""
+    directory: bool = source == ""
     for number in range(1, 1001):
         candidate: str = name if number == 1 else alternate_name(name, directory, number)
         if not valid_name(candidate):
             raise ValueError(tr("Tên đích quá dài hoặc chứa ký tự không hợp lệ."))
-        result: int = portable_write(args[0], args[1], source, candidate)
-        if result == 0:
-            return candidate
+        result: int = portable_write(device, parent, source, candidate, output, PORTABLE_BYTES)
+        if directory and 0 < result < PORTABLE_BYTES:
+            return PortableRow("folder", read_packet(output, result), candidate, -1)
+        if not directory and result == 0:
+            return PortableRow("file", "", candidate, -1)
         if result == -4:
             raise ValueError(tr("Không mở được tệp nguồn để đọc."))
         if result == -3:
@@ -167,9 +168,60 @@ def write_portable(args: list[str], directory: bool) -> str:
             if directory:
                 raise ValueError(tr("Không thể tạo thư mục trên thiết bị. Hãy kiểm tra quyền ghi và kết nối."))
             raise ValueError(tr("Không thể sao chép tệp lên thiết bị. Hãy kiểm tra quyền ghi và kết nối."))
-        if args[3] != "keep":
+        if not keep:
             break
     raise ValueError(tr("Tên đích đã có. Hãy đổi tên hoặc chọn giữ cả hai."))
+
+def upload_portable_children(device: str, parent: str, payload: str, output: int) -> None:
+    """Use the IDs returned at folder creation, never a name lookup on the device."""
+    for item in host.read_dir(payload):
+        path: str = host.path_join(payload, item.name)
+        if host.lstat(path).is_dir():
+            folder: PortableRow = write_portable_item(device, parent, "", item.name, False, output)
+            upload_portable_children(device, folder.id, path, output)
+        else:
+            write_portable_item(device, parent, path, item.name, False, output)
+
+def write_portable(args: list[str], directory: bool, output: int) -> str:
+    """Stage folder uploads before writing the first object to the device."""
+    device: str = args[0]
+    parent: str = args[1]
+    keep: bool = args[3] == "keep"
+    if directory:
+        return write_portable_item(device, parent, "", args[2], keep, output).name
+    source: str = args[2].strip()
+    name: str = host.path_base(source)
+    if not is_abs(source, host.IS_WINDOWS) or not valid_name(name):
+        raise ValueError(tr("Chọn đường dẫn tuyệt đối đến một tệp hoặc thư mục trên máy tính."))
+    info = host.lstat(source)
+    if info.is_file():
+        return write_portable_item(device, parent, source, name, keep, output).name
+    if not info.is_dir():
+        raise ValueError(tr("Chọn đường dẫn tuyệt đối đến một tệp hoặc thư mục trên máy tính."))
+    mount: int = mount_key(source)
+    original: list[str] = []
+    snapshot_walk(source, "", mount, 0, original, True, True, PORTABLE_TREE_ENTRIES + 1)
+    stage: str = host.make_temp_dir("", ".tigr-portable-upload-")
+    saved: str = ""
+    issue: str = ""
+    try:
+        payload: str = host.path_join(stage, "payload")
+        copy_tree(source, payload, 0, mount, TransferProgress(False))
+        current: list[str] = []
+        snapshot_walk(source, "", mount, 0, current, True, True, PORTABLE_TREE_ENTRIES + 1)
+        if current != original:
+            raise ValueError(tr("Nội dung bản sao không còn khớp với mục nguồn."))
+        folder: PortableRow = write_portable_item(device, parent, "", name, keep, output)
+        saved = folder.name
+        upload_portable_children(device, folder.id, payload, output)
+    except Exception as error:
+        issue = str(error)
+        if saved != "":
+            issue = tr("Chỉ chép được một phần thư mục lên thiết bị. Dữ liệu nguồn vẫn còn.") + " " + saved + " — " + issue
+    warning: str = clean_stage(stage)
+    if issue != "" or warning != "":
+        raise ValueError(issue + (" " if issue != "" and warning != "" else "") + warning)
+    return saved
 
 def run_portable(command: str, args: list[str]) -> None:
     """Resolve one device operation and print an encoded result from the worker."""
@@ -187,7 +239,7 @@ def run_portable(command: str, args: list[str]) -> None:
             print("saved")
             print(bytes_to_hex(utf8(path)))
         elif command in ["upload", "mkdir"] and len(args) == 4 and host.IS_WINDOWS and args[0] != "" and args[1] != "":
-            name: str = write_portable(args, command == "mkdir")
+            name: str = write_portable(args, command == "mkdir", block)
             print("created" if command == "mkdir" else "uploaded")
             print(bytes_to_hex(utf8(name)))
         elif command == "mount" and len(args) == 1 and not host.IS_WINDOWS and args[0].startswith("mtp://"):

@@ -423,7 +423,7 @@ def same_info(before: FileInfo, after: FileInfo) -> bool:
     """Detect a changed source file before removing the original of a cross-volume move."""
     return before.kind == after.kind and before.inode == after.inode and before.size == after.size and before.mtime_sec == after.mtime_sec and before.mtime_nsec == after.mtime_nsec
 
-def snapshot_walk(path: str, relative: str, mount: int, depth: int, rows: list[str], record: bool, portable_names: bool = False) -> int:
+def snapshot_walk(path: str, relative: str, mount: int, depth: int, rows: list[str], record: bool, portable_names: bool = False, max_entries: int = 0) -> int:
     """Measure the tree and optionally record metadata for cross-volume retirement."""
     if depth > MAX_DEPTH or mount_key(path) != mount:
         raise ValueError(tr("Cây nguồn quá sâu hoặc chứa điểm gắn ổ đĩa."))
@@ -431,6 +431,8 @@ def snapshot_walk(path: str, relative: str, mount: int, depth: int, rows: list[s
     if not (info.is_dir() or info.is_file()):
         raise ValueError(tr("Không thể chuyển cây nguồn chứa mục đặc biệt."))
     if record:
+        if max_entries > 0 and len(rows) >= max_entries:
+            raise ValueError(tr("Cây nguồn vượt giới hạn 10.000 mục."))
         rows.append(relative + chr(0) + str(info.kind) + ":" + str(info.inode) + ":" + str(info.size) + ":" + str(info.mtime_sec) + ":" + str(info.mtime_nsec))
     if info.is_file():
         return info.size
@@ -439,7 +441,7 @@ def snapshot_walk(path: str, relative: str, mount: int, depth: int, rows: list[s
         if portable_names and not valid_name(item.name):
             raise ValueError(tr("Tên đích quá dài hoặc chứa ký tự không hợp lệ.") + " " + item.name)
         child: str = item.name if relative == "" else relative + "/" + item.name
-        size += snapshot_walk(host.path_join(path, item.name), child, mount, depth + 1, rows, record, portable_names)
+        size += snapshot_walk(host.path_join(path, item.name), child, mount, depth + 1, rows, record, portable_names, max_entries)
     return size
 
 def snapshot(source: str) -> list[str]:
