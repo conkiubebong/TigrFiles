@@ -49,7 +49,8 @@ async function rpc(app) {
   assert.equal(await done,0);
   const response=JSON.parse(reply.trim().split(/\r?\n/).at(-1));
   assert(!response.result.isError,JSON.stringify(response.result));
-  return JSON.parse(response.result.content[0].text).widgets;
+  const snapshot = JSON.parse(response.result.content[0].text);
+  return [...snapshot.widgets, ...snapshot.texts.map(run => ({...run,label:run.text,painted:true}))];
 }
 async function until(app, match) {
   let widgets;
@@ -129,7 +130,7 @@ try {
   await hit(parent, "+");
   await hit(parent, "Outside", w => w.x < 184 && w.y >= 260);
   await move(parent, "Outside", child, unrelated);
-  await until(parent, w => w.some(tab("Outside")) && w.some(x => x.label.includes("The window did not accept the tab.")));
+  await until(parent, w => w.some(tab("Outside")) && w.some(x => x.painted && x.label.includes("The window did not accept the tab.")));
   assert.equal(tabs(await rpc(child)).length, 2);
   proof.outsidePathRefusalLeavesBothWindows = true;
   proof.unrelatedWindowHidden = true;
