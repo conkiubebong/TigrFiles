@@ -222,6 +222,8 @@ Mở **Ảnh phân vùng ext4** từ menu tab hoặc chọn **Duyệt ảnh ext4
 
 Để di chuyển tệp hoặc thư mục trong cùng phân vùng, bật **Allow writes to the image**, chọn mục rồi bấm **Move ext4 item…**. Duyệt đến thư mục đích và bấm **Move here**. Nếu trùng tên, điền tên mới trong **Destination name in image** rồi thử lại.
 
+Để xóa tệp, liên kết tượng trưng hoặc thư mục trống trong ảnh, bật **Allow writes to the image**, chọn **Delete ext4 item…**, kiểm tra đường dẫn rồi bấm **Permanently delete**. Tigr kiểm tra lại ảnh trước khi ghi. Nếu ảnh đã thay đổi, dùng **Reload image** rồi chọn lại mục.
+
 Tigr đóng gói trình trợ giúp [rust-fs-ext4 0.9.0](https://github.com/antimatter-studios/rust-fs-ext4/releases/tag/v0.9.0). Build trên Debian cần thêm Rust 1.95.0 và đích `x86_64-pc-windows-gnu`.
 
 ## Sửa văn bản
@@ -260,7 +262,7 @@ Trình phát dùng libmpv cho video có tiếng, nội dung ngoài giới hạn 
 
 ```powershell
 pwsh -File ./build.ps1
-Get-Content out/dist/SHA256SUMS-0.115.0
+Get-Content out/dist/SHA256SUMS-0.116.0
 ```
 
 Nếu checkout module nằm ở vị trí khác, truyền `-ModuleRoot` và `-HttpRepo`. Script kiểm SHA-256 của nguồn libwebp trước khi biên dịch bộ giải mã CPU đi kèm. Hai gói portable chứa bộ giải mã, tài sản giao diện, font DejaVu và thông báo giấy phép. Mỗi gói ghi phiên bản compiler, commit, target và thời điểm build trong `build.json`.

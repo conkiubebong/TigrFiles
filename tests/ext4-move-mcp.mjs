@@ -91,10 +91,20 @@ const ext = join(resolve(binary,".."),windows ? "rust-fs-ext4.exe" : "rust-fs-ex
 const folder = "/Cây thư mục";
 const sourceName = "Tệp gốc.txt";
 const branch = "Nhánh";
+const testDelete = process.env.TIGR_TEST_EXT4_DELETE === "1";
+const empty = "Thư mục trống";
+const link = "Liên kết";
+const alias = "Bản liên kết cứng.txt";
 const sentinel = join(qa,"sentinel.txt");
 await writeFile(sentinel,"original destination");
 const call = (...args) => exec(ext,["fs",img,...args],{windowsHide:true,timeout:20000});
 await call("import","--verify",sentinel,folder + "/" + branch + "/" + sourceName);
+if (testDelete) {
+  const branchPath = folder + "/" + branch;
+  await call("mkdir", branchPath + "/" + empty);
+  await call("ln", folder + "/" + sourceName, branchPath + "/" + alias);
+  await call("ln", "-s", "raw.bin", branchPath + "/" + link);
+}
 const originalHash = digest(await readFile(img));
 const has = label => w => w.some(x=>x.label===label && x.enabled);
 const proof = {};
@@ -143,6 +153,7 @@ try {
   await click(app,sourceName);
   const readOnly = await until(app,has("Export ext4 file"));
   assert(!readOnly.widgets.some(w => w.label === "Move ext4 item…" && w.enabled));
+  if (testDelete) assert(!readOnly.widgets.some(w => w.label === "Delete ext4 item…" && w.enabled));
   await click(app,"Allow writes to the image");
   await stageMove(app,sourceName);
   await enter(app,branch);
@@ -201,12 +212,61 @@ try {
   await call("export","--verify","/" + branch + "/raw.bin",raw);
   assert.deepEqual(await readFile(raw),Buffer.from([1,0,255,128,2]));
   proof.externalChangeRejectedThenDirectoryMoved = true;
+  if (testDelete) {
+    const prepareDelete = async name => {
+      await click(app, name);
+      await click(app, "Delete ext4 item…");
+      await until(app, has("Permanently delete"));
+    };
+    const confirmDelete = () => click(app, "Permanently delete");
+    const branchPath = "/" + branch;
+    const beforeDelete = digest(await readFile(img));
+    await prepareDelete(branch);
+    await confirmDelete();
+    await visibleText(app, "not empty");
+    assert.equal(digest(await readFile(img)), beforeDelete);
+    proof.nonEmptyDirectoryUnchanged = true;
+
+    await enter(app, branch);
+    await prepareDelete(newName);
+    await click(app, "Cancel");
+    await until(app, has("Delete ext4 item…"));
+    assert.equal(digest(await readFile(img)), beforeDelete);
+    proof.cancelDeleteUnchanged = true;
+
+    await prepareDelete(newName);
+    const stale = new Date(Date.now() - 120000);
+    await utimes(img, stale, stale);
+    await confirmDelete();
+    await visibleText(app, "The ext4 image changed. Reload it and select the item again.");
+    assert.equal(digest(await readFile(img)), beforeDelete);
+    proof.staleDeleteUnchanged = true;
+    await click(app, "Reload image");
+    await until(app, has(newName));
+
+    for (const name of [newName, empty, link]) {
+      await prepareDelete(name);
+      await confirmDelete();
+      await visibleText(app, "Item deleted from the ext4 image.");
+      await until(app, w => !has(name)(w));
+      assert(!(await list(branchPath)).includes(name));
+    }
+    const aliased = join(qa, "aliased.txt");
+    const rawAfter = join(qa, "raw-after.bin");
+    await call("export", "--verify", branchPath + "/" + alias, aliased);
+    await call("export", "--verify", branchPath + "/raw.bin", rawAfter);
+    assert.equal(await readFile(aliased, "utf8"), "Nội dung thử nghiệm.\n");
+    assert.deepEqual(await readFile(rawAfter), Buffer.from([1,0,255,128,2]));
+    proof.deletedFileEmptyDirectoryAndSymlink = true;
+    proof.hardlinkContentAndSymlinkTargetPreserved = true;
+  }
   proof.image = img;
   proof.finalImageSha256 = digest(await readFile(img));
   await click(app,"Close ext4 image");
   await close(app);
   await writeFile(join(output,"ext4-move-mcp.json"),JSON.stringify(proof,null,2));
   console.log("PASS ext4 move, collision refusal, verified bytes, cancel, stale image and intact directory.");
+  if (testDelete) console.log("PASS ext4 deletion, canceled and stale requests, non-empty refusal and link handling.");
 } finally {
   for (const child of children) if (child.exitCode === null) child.kill();
 }
