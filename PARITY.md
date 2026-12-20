@@ -34,6 +34,8 @@ Hộp xung đột tên trong lô nhiều mục cho phép áp dụng **Keep both*
 
 Details, List, Grid, Tiles và Content hỗ trợ điều hướng theo hàng hoặc ô, chọn dải và cuộn theo trang bằng bàn phím. Details và List cũng bung và thu nhánh tại chỗ bằng phím mũi tên. Cột Miller dùng điều hướng bàn phím của DaoMaiUI.
 
+Tab cuối có thể gộp vào cửa sổ tương thích đang mở. Cửa sổ nguồn chỉ đóng khi cửa sổ đích đã hiển thị tab và nguồn đã kết thúc các thao tác hoặc bản nháp đang giữ. Đường dẫn nằm ngoài phạm vi đích vẫn bị từ chối.
+
 Ảnh thu nhỏ native được dùng lại qua các phiên. Cache giới hạn 256 ô, kiểm quyền đọc, định danh ổ và tệp, dung lượng, thời điểm ghi, thời điểm đổi metadata và checksum của ảnh. Giao diện đọc kết quả từ tiến trình nền.
 
 Hai gói 0.115.0 đã xác minh phát FLAC stereo bằng bộ giải mã Tigr của DMIV và đầu ra miniaudio. DaoMaiUI MCP kiểm phát từ tệp thường, ZIP và ảnh ext4 chỉ đọc, tạm dừng, tua, tắt tiếng và việc dọn vùng tạm. Phát MP3 và các định dạng nằm ngoài đường PCM trực tiếp vẫn dùng libmpv.

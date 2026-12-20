@@ -10,6 +10,7 @@ const args=process.argv.slice(2);
 assert.equal(args.length,4,"Pass the packaged binary, native input helper, MCP adapter and evidence directory");
 const [binary,helper,bridge,output]=args.map(x=>resolve(x));
 const windows=process.platform==="win32";
+const testLastTab = process.env.TIGR_TEST_LAST_TAB === "1";
 const qa=await mkdtemp(join(output,"mcp-tab-cross-root-"));
 const root=join(qa,"workspace"), state=join(qa,"state");
 const childRoot=join(root,"Nested workspace");
@@ -62,9 +63,11 @@ async function until(app, match) {
   throw Error("Expected native state: "+JSON.stringify(widgets.filter(x=>x.enabled).map(x=>[x.label,x.role,x.x,x.y,x.state])));
 }
 async function perform(app,action,x=0,y=0,...to) {
-  const args=[String(windows?app.pid:app.xid),action,String(x),String(y),...to.map(String)];
-  if(windows) await exec("powershell.exe",["-NoProfile","-ExecutionPolicy","Bypass","-File",helper,...args],{windowsHide:true,timeout:20000});
-  else await exec(helper,args,{timeout:10000});
+  const args=[String(windows?app.pid:app.xid),action,String(x),String(y),...to.map(value => String(windows ? value & 65535 : value))];
+  const result = windows
+    ? await exec("powershell.exe",["-NoProfile","-ExecutionPolicy","Bypass","-File",helper,...args],{windowsHide:true,timeout:20000})
+    : await exec(helper,args,{timeout:10000});
+  return result.stdout.trim();
 }
 const center=w=>[w.x+Math.floor(w.w/2),w.y+Math.floor(w.h/2)];
 const onStrip=w=>w.y===18 && Object.hasOwn(w.state??{},"selected");
@@ -77,6 +80,9 @@ async function hit(app,label,extra=()=>true,action="click") {
 }
 async function close(app) {
   await perform(app, "close");
+  await exited(app);
+}
+async function exited(app) {
   for (let i = 0; i < 35 && app.child.exitCode === null; ++i) await pause(100);
   assert.equal(app.child.exitCode, 0);
 }
@@ -129,15 +135,56 @@ try {
 
   await hit(parent, "+");
   await hit(parent, "Outside", w => w.x < 184 && w.y >= 260);
+  if (testLastTab) {
+    await hit(parent, "Close tab workspace");
+    await until(parent, w => tabs(w).length === 1 && w.some(tab("Outside")));
+  }
   await move(parent, "Outside", child, unrelated);
   await until(parent, w => w.some(tab("Outside")) && w.some(x => x.painted && x.label.includes("The window did not accept the tab.")));
   assert.equal(tabs(await rpc(child)).length, 2);
   proof.outsidePathRefusalLeavesBothWindows = true;
   proof.unrelatedWindowHidden = true;
 
+  if (testLastTab) {
+    proof.lastTabRefusedLeavesSourceOpen = true;
+
+    await hit(child, "Close tab Nested workspace");
+    await until(child, w => tabs(w).length === 1 && w.some(tab("Notes")));
+    await move(child, "Notes", parent, unrelated);
+    await until(parent, w => tabs(w).length === 2 && tabs(w)[0].label === "Notes" &&
+      tabs(w)[0].state.pinned && bothPanes(w));
+    await exited(child);
+    proof.lastTabMenuMergeClosesSource = true;
+
+    const same = await open(root);
+    const initial = await until(same, w => tabs(w).length === 1 && w.some(tab("workspace")));
+    await perform(parent, "place", windows ? 25 : 0, windows ? 220 : 0);
+    await perform(same, "place", windows ? 40 : 0, windows ? 415 : 205);
+    const [sx, sy] = (await perform(same, "origin")).split(/\s+/).map(Number);
+    const [dx, dy] = (await perform(parent, "origin")).split(/\s+/).map(Number);
+    const hitX = dx + 320;
+    const hitY = dy + 33;
+    if (windows) {
+      await perform(same, "activate");
+      const hit = await perform(same, "inspect-drop", hitX, hitY);
+      assert(hit.includes("pid=" + parent.pid + " ") && hit.includes("marked=True"), hit);
+    }
+    await perform(same, "drag-to", ...center(tabs(initial)[0]), hitX - sx, hitY - sy);
+    await until(parent, w => tabs(w).length === 3 && w.some(tab("workspace")));
+    await exited(same);
+    proof.lastTabDragClosesSourceAtSameRoot = true;
+  }
+
   await close(unrelated);
-  await close(child);
+  if (child.child.exitCode === null) await close(child);
   await close(parent);
+  if (testLastTab) {
+    const reopened = await open();
+    await until(reopened, w => tabs(w).length === 3 && w.some(tab("Notes")) &&
+      w.some(tab("Outside")) && w.some(tab("workspace")));
+    await close(reopened);
+    proof.survivingSessionRestoresAllTabs = true;
+  }
   await writeFile(join(output, "tab-cross-root-mcp.json"), JSON.stringify(proof, null, 2));
   console.log("PASS MCP nested workspace tab transfer in both directions, filesystem boundaries and source retention.");
 } finally {
