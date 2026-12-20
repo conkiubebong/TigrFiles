@@ -54,12 +54,12 @@ def mtp_storage(path: str) -> str:
     return ""
 
 @extern("C", dll="libtigr_shell.so")
-def tigr_mtp_move(source: list[u8], target: list[u8]) -> i32:
+def tigr_mtp_move(source: list[u8], target: list[u8], expected_size: int) -> i32:
     pass
 
-def mtp_move(source: str, target: str) -> int:
+def mtp_move(source: str, target: str, expected_size: int) -> int:
     """Move without copying or replacing objects on the device."""
-    return int(tigr_mtp_move(source.encode_utf8z(), target.encode_utf8z()))
+    return int(tigr_mtp_move(source.encode_utf8z(), target.encode_utf8z(), expected_size))
 
 def rename_unoccupied(source: str, target: str) -> None:
     """Rename only if the destination name is free."""

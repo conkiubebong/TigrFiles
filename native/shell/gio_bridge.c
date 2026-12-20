@@ -118,8 +118,44 @@ int tigr_mtp_transfer(const char *source, const char *target, const char *readba
     return result;
 }
 
+/* A MoveObject reply may leave stale paths in GVfs until the parents are enumerated. */
+static int mtp_moved_item(void *module, void *file, const char *name, int64_t expected_size) {
+    void *(*parent)(void *) = dlsym(module, "g_file_get_parent");
+    void *(*enumerate)(void *, const char *, int, void *, void **) = dlsym(module, "g_file_enumerate_children");
+    int (*iterate)(void *, void **, void **, void *, void **) = dlsym(module, "g_file_enumerator_iterate");
+    const char *(*entry_name)(void *) = dlsym(module, "g_file_info_get_name");
+    int (*type)(void *) = dlsym(module, "g_file_info_get_file_type");
+    int (*has_attribute)(void *, const char *) = dlsym(module, "g_file_info_has_attribute");
+    int64_t (*size)(void *) = dlsym(module, "g_file_info_get_size");
+    void (*unref)(void *) = dlsym(module, "g_object_unref");
+    if (!parent || !enumerate || !iterate || !entry_name || !type || !has_attribute || !size || !unref) return -1;
+    void *directory = parent(file);
+    if (!directory) return -1;
+    void *entries = enumerate(directory, "standard::name,standard::type,standard::size", 1, NULL, NULL);
+    unref(directory);
+    if (!entries) return -1;
+    int found = 0;
+    for (;;) {
+        void *info = NULL;
+        if (!iterate(entries, &info, NULL, NULL, NULL)) {
+            found = -1;
+            break;
+        }
+        if (!info) break;
+        const char *candidate = entry_name(info);
+        if (candidate && !strcmp(candidate, name)) {
+            int kind = type(info);
+            int matches = expected_size < 0 ? kind == 2 :
+                          kind == 1 && has_attribute(info, "standard::size") && size(info) == expected_size;
+            found = !found && matches ? 1 : 2;
+        }
+    }
+    unref(entries);
+    return found;
+}
+
 /* Use the provider's MoveObject operation and preserve the destination on collisions. */
-int tigr_mtp_move(const char *source, const char *target) {
+int tigr_mtp_move(const char *source, const char *target, int64_t expected_size) {
     void *module = dlopen("libgio-2.0.so.0", RTLD_NOW | RTLD_LOCAL);
     if (!module) return 0;
     void *(*new_file)(const char *) = dlsym(module, "g_file_new_for_path");
@@ -141,6 +177,11 @@ int tigr_mtp_move(const char *source, const char *target) {
         result = move(input, output, NO_FALLBACK_FOR_MOVE, NULL, NULL, NULL, &error);
         if (error && matches(error, error_domain(), EXISTS)) result = -2;
         else if (error && matches(error, error_domain(), NOT_SUPPORTED)) result = -3;
+        if (result == 1) {
+            const char *name = strrchr(source, '/');
+            if (!name || mtp_moved_item(module, input, name + 1, expected_size) != 0 ||
+                mtp_moved_item(module, output, name + 1, expected_size) != 1) result = -4;
+        }
     }
     if (error) free_error(error);
     unref(output);

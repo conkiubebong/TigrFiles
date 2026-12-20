@@ -80,7 +80,7 @@ def mtp_storage(path: str) -> str:
     """Windows file paths have no GVfs storage root."""
     return ""
 
-def mtp_move(source: str, target: str) -> int:
+def mtp_move(source: str, target: str, expected_size: int) -> int:
     """Windows portable devices use the WPD worker."""
     return 0
 

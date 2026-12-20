@@ -709,7 +709,7 @@ def move_mtp(source: str, target: str, info: FileInfo, keep_both: bool) -> FileR
         return FileResult("error", "", tr("Chỉ có thể di chuyển tệp và thư mục trong cùng bộ nhớ MTP."))
     if source == target:
         return FileResult("unchanged", source)
-    status: int = -2 if held_name(target) else mtp_move(source, target)
+    status: int = -2 if held_name(target) else mtp_move(source, target, -1 if info.is_dir() else info.size)
     if status == -2:
         if keep_both:
             return FileResult("error", "", tr("Tên đã có ở đích. Thiết bị MTP chỉ di chuyển với tên hiện tại."))
@@ -717,12 +717,8 @@ def move_mtp(source: str, target: str, info: FileInfo, keep_both: bool) -> FileR
     if status == -3:
         return FileResult("error", "", tr("Thiết bị MTP không hỗ trợ di chuyển trực tiếp."))
     if status == 1:
-        try:
-            moved: FileInfo = host.lstat(target)
-            if not held_name(source) and moved.kind == info.kind and (info.is_dir() or moved.size == info.size):
-                return FileResult("done", target)
-        except FsError:
-            pass
+        return FileResult("done", target)
+    if status == -4:
         return FileResult("partial", target, tr("Không xác minh được vị trí mới trên thiết bị MTP. Hãy làm mới danh sách trước khi thử lại."))
     return FileResult("error", "", tr("Không thể di chuyển mục trên thiết bị MTP. Hãy kiểm tra kết nối và quyền ghi."))
 
