@@ -27,7 +27,7 @@ class BatchSmoke:
             "a.md", "shift:c.md", "@range", "ctrl:b.md", "@removed", "ctrl:b.md", "@range",
             "Thao tác ›", "Sao chép đến…", "›  Đích", "Sao chép", "Giữ cả hai", "Bỏ qua", "@copied",
             "Lưới", "d.md", "ctrl:e.md", "@cut", "Đích", "@destination", "@paste", "@moved",
-            "Danh sách", "a.md", "ctrl:b.md", "Thao tác ›", "Sao chép đến…", "Lên một cấp", "Sao chép", "Dừng lô", "@stopped"
+            "Chi tiết", "a.md", "ctrl:b.md", "Thao tác ›", "Sao chép đến…", "Lên một cấp", "Sao chép", "Dừng lô", "@stopped"
         ]
         self.stage = 0
         self.pressed = False

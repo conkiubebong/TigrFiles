@@ -35,7 +35,7 @@ for (let i = 0; i < 240; i++) {
 }
 assert(Buffer.byteLength(longSelection.join(" ")) > 32767);
 
-const options = {windowsHide: true, timeout: 55000};
+const options = {env: {...process.env, TIGR_FILES_LANGUAGE: "vi"}, windowsHide: true, timeout: 55000};
 const root = fixture;
 function create(paths, directory, name, policy = "ask") {
   const args = ["--zip-create", root, directory, name, policy];

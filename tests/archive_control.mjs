@@ -53,7 +53,7 @@ async function stored(path, name, data) {
 await stored(join(source, "large.zip"), "Thư mục/Đầu ra.dat", Buffer.alloc(bytes));
 await stored(join(source, "small.zip"), "thử.txt", Buffer.from("done"));
 
-const options = {windowsHide: true, timeout: 70000};
+const options = {env: {...process.env, TIGR_FILES_LANGUAGE: "vi"}, windowsHide: true, timeout: 70000};
 const root = fixture;
 
 async function worker(args, {input = "", cancel = false, before = false} = {}) {

@@ -18,7 +18,7 @@ for (const name of ["a", "b"]) {
   await writeFile(join(target, name + ".md"), "đích " + name);
 }
 
-const options = {windowsHide: true, timeout: 60000};
+const options = {env: {...process.env, TIGR_FILES_LANGUAGE: "vi"}, windowsHide: true, timeout: 60000};
 const args = [local, "--smoke-batch", join(local, "batch")];
 const {stdout, stderr} = linux
   ? await exec("xvfb-run", ["-a", binary, ...args], options)
