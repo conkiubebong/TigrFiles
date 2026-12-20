@@ -47,47 +47,86 @@ def poster_channel(value: int) -> int:
     """Clamp one converted color component to an octet."""
     return max(0, min(255, value >> 8))
 
-def avc_poster_packet(data: list[int], bound: int) -> list[int]:
-    """Sample the cropped I420 still emitted by DMIV into a BGRA packet."""
-    picture: list[int] = first_avc_picture(data)
-    newline: int = -1
-    for index in range(min(128, len(picture))):
-        if picture[index] == 10:
-            newline = index
-            break
-    if newline < 0:
-        return []
-    fields: list[str] = decode_all(picture[:newline]).split(" ")
-    if len(fields) < 3 or fields[0] != "YUV4MPEG2" or not fields[1].startswith("W") or not fields[2].startswith("H"):
-        return []
-    width: int = int(fields[1][1:])
-    height: int = int(fields[2][1:])
-    if width <= 0 or height <= 0 or width > 4096 or height > 4096:
-        return []
-    offset: int = newline + 7
+class Y4mLayout:
+    """Read DMIV's bounded planar picture stream without copying its samples."""
+
+    width: int
+    height: int
+    next_frame: int
+    stride: int
+
+    def __init__(self, picture: list[int]) -> None:
+        self.width = 0
+        self.height = 0
+        self.next_frame = 0
+        self.stride = 0
+        newline: int = -1
+        for index in range(min(128, len(picture))):
+            if picture[index] == 10:
+                newline = index
+                break
+        if newline < 0:
+            return
+        fields: list[str] = decode_all(picture[:newline]).split(" ")
+        if len(fields) < 3 or fields[0] != "YUV4MPEG2" or not fields[1].startswith("W") or not fields[2].startswith("H"):
+            return
+        width: int = int(fields[1][1:])
+        height: int = int(fields[2][1:])
+        if width < 1 or height < 1 or width > 4096 or height > 4096:
+            return
+        self.width = width
+        self.height = height
+        self.next_frame = newline + 1
+        self.stride = 6 + width * height + 2 * ((width + 1) // 2) * ((height + 1) // 2)
+
+    def valid(self) -> bool:
+        """Return whether this header describes planar image data."""
+        return self.stride > 0
+
+    def length(self, picture: list[int]) -> int:
+        """Count complete frames and reject a truncated payload."""
+        count: int = len(picture) - self.next_frame
+        if not self.valid() or count <= 0 or count % self.stride != 0:
+            return 0
+        return count // self.stride
+
+def avc_pixels(picture: list[int], offset: int, width: int, height: int, target_w: int, target_h: int) -> list[int]:
+    """Convert one cropped I420 picture to the raster image word layout."""
     cwidth: int = (width + 1) // 2
     cheight: int = (height + 1) // 2
     u_at: int = offset + width * height
     v_at: int = u_at + cwidth * cheight
-    if picture[newline + 1:offset] != [70, 82, 65, 77, 69, 10] or len(picture) != v_at + cwidth * cheight:
-        return []
-    edge: int = max(width, height)
-    scale: int = min(edge, bound)
-    target_w: int = max(1, width * scale // edge)
-    target_h: int = max(1, height * scale // edge)
-    result: list[int] = pixel_packet(target_w, target_h)
+    result: list[int] = []
     for y in range(target_h):
         source_y: int = y * height // target_h
         for x in range(target_w):
             source_x: int = x * width // target_w
-            # Y4M contains planar 4:2:0. Use the standard limited-range BT.601
-            # matrix as the poster default when the stream's color metadata is absent.
+            # DMIV's Y4M output carries no source color matrix. Use limited-range BT.601.
             chroma: int = source_y // 2 * cwidth + source_x // 2
             luma: int = max(0, picture[offset + source_y * width + source_x] - 16) * 298 + 128
             u: int = picture[u_at + chroma] - 128
             v: int = picture[v_at + chroma] - 128
-            result.append(poster_channel(luma + 516 * u))
-            result.append(poster_channel(luma - 100 * u - 208 * v))
-            result.append(poster_channel(luma + 409 * v))
-            result.append(255)
+            blue: int = poster_channel(luma + 516 * u)
+            green: int = poster_channel(luma - 100 * u - 208 * v)
+            red: int = poster_channel(luma + 409 * v)
+            result.append(0xff000000 | (red << 16) | (green << 8) | blue)
+    return result
+
+def avc_poster_packet(data: list[int], bound: int) -> list[int]:
+    """Sample the first picture emitted by DMIV into a BGRA packet."""
+    picture: list[int] = first_avc_picture(data)
+    layout: Y4mLayout = Y4mLayout(picture)
+    start: int = layout.next_frame
+    if layout.length(picture) != 1 or picture[start:start + 6] != [70, 82, 65, 77, 69, 10]:
+        return []
+    edge: int = max(layout.width, layout.height)
+    scale: int = min(edge, bound)
+    target_w: int = max(1, layout.width * scale // edge)
+    target_h: int = max(1, layout.height * scale // edge)
+    result: list[int] = pixel_packet(target_w, target_h)
+    for pixel in avc_pixels(picture, start + 6, layout.width, layout.height, target_w, target_h):
+        result.append(pixel & 255)
+        result.append((pixel >> 8) & 255)
+        result.append((pixel >> 16) & 255)
+        result.append(255)
     return result

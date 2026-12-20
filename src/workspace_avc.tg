@@ -1,0 +1,240 @@
+"""Decode bounded silent AVC clips in a worker and present frames on a media clock."""
+
+import browser_host as host
+from browser_core import PREVIEW_LIMIT
+from browser_process import ProcChild, proc_spawn
+from dmiv import mp4_avc_y4m, mp4_track_packets, probe_bytes
+from dmiv._bmff import _Box, _find_child, _required_child, _u32
+from dmiv._mp4 import _select_track
+from preview_avc import Y4mLayout, avc_pixels
+from preview_packet import append_preview_u32, preview_u32
+from preview_pipe import write_preview_packet
+from proc_command import ProcCommand, ProcResult
+
+CLIP_HEADER = 20
+CLIP_BYTES = 12582912
+CLIP_FRAMES = 900
+IDENTITY_MATRIX: list[int] = [65536, 0, 0, 0, 65536, 0, 0, 0, 1073741824]
+
+def simple_matrix(data: list[int], box: _Box, offset: int) -> bool:
+    """Keep transforms outside this path unless they are the identity."""
+    if box.body >= box.end or data[box.body] not in [0, 1]:
+        return False
+    start: int = box.body + offset + (12 if data[box.body] == 1 else 0)
+    if box.end - start < 36:
+        return False
+    for i in range(len(IDENTITY_MATRIX)):
+        if _u32(data, start + i * 4) != IDENTITY_MATRIX[i]:
+            return False
+    return True
+
+def ordinary_timeline(data: list[int], scale: int, ticks: int) -> bool:
+    """Accept an unedited timeline or one full-duration unit-rate edit."""
+    movie: _Box = _required_child(data, _Box(0, 0, 0, len(data)), 0x6d6f6f76)
+    movie_header: _Box = _required_child(data, movie, 0x6d766864)
+    track: _Box = _select_track(data, movie, 0)
+    track_header: _Box = _required_child(data, track, 0x746b6864)
+    if not simple_matrix(data, movie_header, 36) or not simple_matrix(data, track_header, 40):
+        return False
+    edits: _Box = _find_child(data, track, 0x65647473)
+    if edits.kind == 0:
+        return True
+    edit: _Box = _required_child(data, edits, 0x656c7374)
+    at: int = edit.body
+    if edit.end - at != 20 or _u32(data, at) != 0 or _u32(data, at + 4) != 1:
+        return False
+    clock_at: int = movie_header.body + (20 if data[movie_header.body] == 1 else 12)
+    movie_scale: int = _u32(data, clock_at)
+    duration: int = _u32(data, at + 8)
+    if movie_scale <= 0 or movie_scale > 1000000 or duration <= 0 or duration > movie_scale * 30 + 1:
+        return False
+    return _u32(data, at + 12) == 0 and _u32(data, at + 16) == 65536 and abs(duration * scale - ticks * movie_scale) <= scale
+
+def avc_clip_packet(data: list[int]) -> list[int]:
+    """Decode a single silent, constant-rate AVC track within the playback budget."""
+    info = probe_bytes(data)
+    if len(info.tracks) != 1 or info.tracks[0].kind != "video":
+        return []
+    index = mp4_track_packets(data, 0, CLIP_FRAMES)
+    count: int = len(index.packets)
+    rate: int = index.timescale
+    if index.kind != "video" or count == 0 or rate < 1 or rate > 1000000000 or not index.packets[0].sync:
+        return []
+    ticks: int = index.packets[0].duration
+    if ticks < 1 or ticks * 60 < rate or ticks * count > 30 * rate:
+        return []
+    for i in range(count):
+        packet = index.packets[i]
+        if packet.size == 0 or packet.duration != ticks or packet.dts != i * ticks or packet.pts != packet.dts:
+            return []
+    if not ordinary_timeline(data, rate, count * ticks):
+        return []
+    video: list[int] = mp4_avc_y4m(data, 0, rate, ticks, CLIP_BYTES)
+    layout: Y4mLayout = Y4mLayout(video)
+    if not layout.valid() or layout.length(video) != count:
+        return []
+    header: list[int] = []
+    for field in [layout.width, layout.height, rate, ticks, count]:
+        append_preview_u32(header, field)
+    return header + video[layout.next_frame:]
+
+def run_avc_clip(path: str) -> None:
+    """Decode an eligible local file without keeping the frame loop waiting."""
+    try:
+        info = host.lstat(path)
+        if info.is_file() and 0 < info.size <= PREVIEW_LIMIT:
+            data: list[int] = host.read_range(path, 0, PREVIEW_LIMIT + 1)
+            if len(data) == info.size:
+                packet: list[int] = avc_clip_packet(data)
+                if len(packet) != 0:
+                    write_preview_packet(packet)
+    except Exception:
+        pass
+
+class WorkspaceAvc:
+    """Own a bounded silent clip and its wall-clock playback state."""
+
+    child: ProcChild
+    path: str
+    running: bool
+    abandoned: bool
+    failed: bool
+    packet: list[int]
+    width: int
+    height: int
+    rate: int
+    ticks: int
+    frames: int
+    stride: int
+    base_ms: int
+    started: int
+    paused: bool
+    rendered: int
+
+    def __init__(self) -> None:
+        self.child = ProcChild()
+        self.path = ""
+        self.running = False
+        self.abandoned = False
+        self.failed = False
+        self.packet = []
+        self.width = 0
+        self.height = 0
+        self.rate = 1
+        self.ticks = 1
+        self.frames = 0
+        self.stride = 0
+        self.base_ms = 0
+        self.started = 0
+        self.paused = False
+        self.rendered = -1
+
+    def pending(self) -> bool:
+        """Return whether this selection has a clip still being prepared."""
+        return self.path != "" and self.frames == 0 and not self.failed
+
+    def poll(self) -> None:
+        """Reap canceled work or accept the current worker's frames."""
+        if self.running:
+            if self.child.pump(0):
+                return
+            self.running = False
+            if not self.abandoned:
+                result: ProcResult = self.child.result()
+                self.failed = not result.success() or result.stdout_truncated
+                if not self.failed:
+                    self.failed = not self.accept(result.stdout)
+        if self.pending() and not self.running:
+            try:
+                command: ProcCommand = ProcCommand(host.module_path())
+                command.args = ["--avc-clip", self.path]
+                command.timeout_ms = 8000
+                command.max_output = CLIP_BYTES + CLIP_HEADER
+                self.child = proc_spawn(command)
+                self.running = True
+                self.abandoned = False
+            except Exception:
+                self.failed = True
+
+    def accept(self, packet: list[int]) -> bool:
+        """Check frame lengths and timeline counters before accepting clip data."""
+        if len(packet) < CLIP_HEADER:
+            return False
+        width: int = preview_u32(packet, 0)
+        height: int = preview_u32(packet, 4)
+        rate: int = preview_u32(packet, 8)
+        ticks: int = preview_u32(packet, 12)
+        count: int = preview_u32(packet, 16)
+        if width < 1 or height < 1 or width > 4096 or height > 4096:
+            return False
+        if rate < 1 or rate > 1000000000 or ticks < 1 or ticks * 60 < rate or count < 1 or count > CLIP_FRAMES or ticks * count > 30 * rate:
+            return False
+        stride: int = 6 + width * height + 2 * ((width + 1) // 2) * ((height + 1) // 2)
+        if len(packet) != CLIP_HEADER + count * stride:
+            return False
+        for frame in range(count):
+            at: int = CLIP_HEADER + frame * stride
+            if packet[at:at + 6] != [70, 82, 65, 77, 69, 10]:
+                return False
+        self.packet = packet
+        self.width = width
+        self.height = height
+        self.rate = rate
+        self.ticks = ticks
+        self.frames = count
+        self.stride = stride
+        self.started = host.monotonic_millis()
+        return True
+
+    def end_ms(self) -> int:
+        """Return the clip length rounded up to a whole millisecond."""
+        return (self.frames * self.ticks * 1000 + self.rate - 1) // self.rate
+
+    def position_ms(self, now: int) -> int:
+        """Project monotonic time onto the current media position."""
+        elapsed: int = 0 if self.paused else max(0, now - self.started)
+        return min(self.end_ms(), self.base_ms + elapsed)
+
+    def seek_ms(self, target: int, now: int) -> None:
+        """Move the playhead without changing the pause state."""
+        self.base_ms = max(0, min(self.end_ms(), target))
+        self.started = now
+
+    def toggle(self, now: int) -> None:
+        """Pause, resume or restart a finished silent clip."""
+        position: int = self.position_ms(now)
+        if position == self.end_ms():
+            self.seek_ms(0, now)
+            self.paused = False
+        else:
+            self.seek_ms(position, now)
+            self.paused = not self.paused
+
+    def pixels(self, position: int, width: int, height: int) -> list[int]:
+        """Convert only the picture due now and skip already presented frames."""
+        number: int = min(self.frames - 1, position * self.rate // (self.ticks * 1000))
+        if number == self.rendered:
+            return []
+        self.rendered = number
+        offset: int = CLIP_HEADER + 6 + number * self.stride
+        return avc_pixels(self.packet, offset, self.width, self.height, width, height)
+
+    def cancel(self) -> None:
+        """Discard frames and cancel the worker without waiting on the UI."""
+        self.path = ""
+        self.failed = False
+        self.packet = []
+        self.frames = 0
+        self.paused = False
+        self.base_ms = 0
+        self.rendered = -1
+        if self.running and not self.abandoned:
+            self.child.kill()
+            self.abandoned = True
+
+    def stop(self) -> None:
+        """Reap a canceled worker before the workspace closes."""
+        self.cancel()
+        if self.running:
+            self.child.wait()
+            self.running = False

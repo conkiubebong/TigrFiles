@@ -204,7 +204,7 @@ Hỗ trợ video MP4, M4V, MOV, MKV, WebM, AVI, TS, M2TS, OGV, OGG và FLV tùy 
 
 Có thể bung ZIP rồi chọn một tệp âm thanh hoặc video bên trong để phát. Bộ phát chuẩn bị riêng mục được chọn ở thư mục tạm, hỗ trợ tua sau khi kiểm xong CRC và dọn dữ liệu tạm khi dừng. Có thể hủy trong lúc chuẩn bị. Mỗi mục được phép có tối đa 512 MiB sau giải nén.
 
-Tigr Files dùng DMIV để tạo ảnh thu nhỏ và ảnh tĩnh trong khung xem trước cho MP4, M4V và MOV chứa H.264 tương thích, kể cả khi tệp nằm trong ZIP. Tiến trình nền đọc tối đa 8 MiB và giải mã một mẫu đồng bộ. Tệp WAV PCM 16-bit mono hoặc stereo tối đa 8 MiB phát trực tiếp qua đầu ra âm thanh hệ điều hành. DMIV đọc mẫu trong tiến trình nền. Trình phát dùng libmpv cho video và các định dạng âm thanh khác, hoặc khi thiết bị âm thanh không mở được. Trên Debian 13, cài gói `libmpv2`. Trên Windows x64, đặt `libmpv-2.dll` từ bản libmpv LGPL x86-64 cùng thư mục với `tigr-files.exe`. [Gói Debian](https://packages.debian.org/trixie/amd64/libmpv2) · [Bản phát hành libmpv Windows](https://github.com/mpv-player/mpv/releases/tag/v0.42.0)
+Tigr Files dùng DMIV để tạo ảnh thu nhỏ và ảnh tĩnh trong khung xem trước cho MP4, M4V và MOV chứa H.264 tương thích, kể cả khi tệp nằm trong ZIP. Tiến trình nền đọc tối đa 8 MiB và giải mã một mẫu đồng bộ. Tệp WAV PCM 16-bit mono hoặc stereo tối đa 8 MiB phát trực tiếp qua đầu ra âm thanh hệ điều hành. DMIV đọc mẫu trong tiến trình nền. DMIV cũng phát trực tiếp một số video H.264 không có âm thanh trong MP4, M4V và MOV, kể cả trong ZIP. Clip cần có một track hình, tốc độ khung hình cố định và timeline tương thích. Giới hạn là 8 MiB đầu vào, 12 MiB dữ liệu giải mã, 30 giây, 900 khung và 60 fps. Tiến trình nền chuẩn bị toàn bộ khung trước khi phát. Trình phát dùng libmpv cho video có tiếng, video ngoài các giới hạn này và định dạng âm thanh khác, hoặc khi thiết bị âm thanh không mở được. Trên Debian 13, cài gói `libmpv2`. Trên Windows x64, đặt `libmpv-2.dll` từ bản libmpv LGPL x86-64 cùng thư mục với `tigr-files.exe`. [Gói Debian](https://packages.debian.org/trixie/amd64/libmpv2) · [Bản phát hành libmpv Windows](https://github.com/mpv-player/mpv/releases/tag/v0.42.0)
 
 ## Phạm vi hỗ trợ
 
@@ -220,7 +220,7 @@ Tigr Files dùng DMIV để tạo ảnh thu nhỏ và ảnh tĩnh trong khung xe
 
 ```powershell
 pwsh -File ./build.ps1
-Get-Content out/dist/SHA256SUMS-0.87.0
+Get-Content out/dist/SHA256SUMS-0.88.0
 ```
 
 Nếu checkout module nằm ở vị trí khác, truyền `-ModuleRoot` và `-HttpRepo`. Script kiểm SHA-256 của nguồn libwebp trước khi biên dịch bộ giải mã CPU đi kèm. Hai gói portable chứa bộ giải mã, tài sản giao diện, font DejaVu và thông báo giấy phép. Mỗi gói ghi phiên bản compiler, commit, target và thời điểm build trong `build.json`.
@@ -229,7 +229,7 @@ Nếu checkout module nằm ở vị trí khác, truyền `-ModuleRoot` và `-Ht
 
 Khi kiểm một ảnh ext4 dùng riêng cho kiểm thử, đặt `TIGR_TEST_VOLUME` thành đường dẫn tuyệt đối đến điểm gắn. Các bài `operations.mjs`, `media.mjs`, `pdf.mjs` và `video.mjs` sẽ tạo thư mục thử ngay trên ổ đó. Với chế độ chỉ đọc, đặt tệp `tigr-volume-fixture.txt` chứa đúng dòng `Tigr volume fixture` kết thúc bằng LF trước khi gắn lại, rồi chạy `node tests/volume-read-only.mjs`.
 
-`node tests/video.mjs` dùng video và âm thanh tổng hợp để kiểm phát từ ổ đĩa và ZIP, khung hình, tua, tắt tiếng, xử lý ZIP hỏng hoặc quá giới hạn và dọn dẹp khi chuyển mục. Bài kiểm cần libmpv tại vị trí nêu ở phần xem video.
+`node tests/avc-playback.mjs` kiểm dữ liệu khung và điều kiện chọn đường phát DMIV. `node tests/video.mjs` dùng video và âm thanh tổng hợp để kiểm phát từ ổ đĩa và ZIP, khung hình, tua, tắt tiếng, xử lý ZIP hỏng hoặc quá giới hạn và dọn dẹp khi chuyển mục. Bài kiểm cần libmpv tại vị trí nêu ở phần xem video.
 
 Khung xem trước phát GIF và WebP động trên đĩa và trong ZIP theo thời lượng từng khung và số vòng của tệp. Có thể tạm dừng, tiếp tục hoặc phát lại. WebP áp dụng hướng EXIF cho cả chu kỳ và tự giảm kích thước raster để giữ đủ khung trong ngân sách pixel. Thumbnail và ảnh vượt giới hạn giải mã dùng khung đầu. Chạy `node tests/animated-gif.mjs` và `node tests/animated-webp.mjs` để kiểm gói trả về từ bộ giải mã.
 

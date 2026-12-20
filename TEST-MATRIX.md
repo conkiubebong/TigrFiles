@@ -48,6 +48,6 @@ Các bộ kiểm sẵn có nằm trong `tests/`, gồm `machine-tree.mjs`, `oper
 
 ### Kiểm media theo gói
 
-- Chạy `animated-gif.mjs`, `animated-webp.mjs` và `tiff-pages.mjs` để kiểm dữ liệu ảnh, thumbnail và tệp ZIP. Chạy `video-poster.mjs` để kiểm ảnh tĩnh AVC bằng DMIV, dữ liệu trong ZIP và các định dạng ngoài phạm vi. Chạy `video.mjs` để kiểm phát, tua, tắt tiếng, chuyển sang mục khác, tệp lỗi và giới hạn ZIP.
+- Chạy `animated-gif.mjs`, `animated-webp.mjs` và `tiff-pages.mjs` để kiểm dữ liệu ảnh, thumbnail và tệp ZIP. Chạy `video-poster.mjs` để kiểm ảnh tĩnh AVC bằng DMIV, dữ liệu trong ZIP và các định dạng ngoài phạm vi. Chạy `avc-playback.mjs` để kiểm khung H.264, thời lượng và từ chối video có tiếng, có chỉnh timeline hoặc ngoài giới hạn. Kiểm qua MCP việc phát, tạm dừng, tua, phát lại và rời khung xem trước trên cả hai hệ điều hành. Chạy `video.mjs` để kiểm phát, tua, tắt tiếng, chuyển sang mục khác, tệp lỗi và giới hạn ZIP.
 - Trên Windows, đặt `libmpv-2.dll` cạnh executable trong thư mục kiểm riêng. Trên Debian, dùng `libmpv2`. Trong báo cáo, ghi nguồn hoặc phiên bản runtime ngoài gói và đối chiếu binary kiểm với binary trong gói.
 - Chạy `node tests/video-preview-mcp.mjs BINARY INPUT_HELPER MCP_ADAPTER OUTPUT_DIR` từ thư mục repo. Dùng bộ nhập native biết các thao tác `id`, `click`, `close` và adapter hỗ trợ `ui.inspect_tree`. Ca dùng giao diện tiếng Anh, tạm dừng và tua mục ZIP, rồi kiểm tệp tạm khi đổi tab, ẩn preview và đóng cửa sổ đang phát. Trên Debian chạy lệnh trong Xvfb.

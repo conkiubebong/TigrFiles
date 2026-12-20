@@ -8,6 +8,7 @@ from daomaiui.render.images import UiImages
 from tigr_http._bytes import utf8
 from video_native import tigr_pcm_control, tigr_video_close, tigr_video_control, tigr_video_open, tigr_video_poll, tigr_video_seek
 from video_stage import VideoStage
+from workspace_avc import WorkspaceAvc
 from workspace_pcm import WorkspacePcm
 
 VIDEO_WIDTH = 320
@@ -58,6 +59,7 @@ class WorkspaceVideo:
     images: UiImages
     stage: VideoStage
     pcm: WorkspacePcm
+    avc: WorkspaceAvc
     handle: int
     allocation: int
     frame: int
@@ -77,6 +79,7 @@ class WorkspaceVideo:
         self.images = images
         self.stage = VideoStage()
         self.pcm = WorkspacePcm()
+        self.avc = WorkspaceAvc()
         self.handle = 0
         self.allocation = 0
         self.frame = 0
@@ -111,21 +114,30 @@ class WorkspaceVideo:
             self.error = str(error)
 
     def active(self) -> bool:
-        """Tell whether a preview owns either output backend."""
-        return self.handle != 0 or self.pcm.handle != 0
+        """Tell whether a preview owns an active playback backend."""
+        return self.handle != 0 or self.pcm.handle != 0 or self.avc.frames > 0
+
+    def backend(self) -> str:
+        """Expose the active playback path to the preview inspector."""
+        if self.avc.frames > 0:
+            return "avc"
+        return "pcm" if self.pcm.handle != 0 else "mpv"
 
     def preparing(self) -> bool:
         """Report running work that can be canceled."""
-        return (self.stage.running and not self.stage.abandoned) or self.pcm.pending()
+        return (self.stage.running and not self.stage.abandoned) or self.pcm.pending() or self.avc.pending()
 
     def cancel_preparation(self) -> None:
-        """Cancel the current ZIP or PCM preparation request."""
+        """Cancel the current ZIP or media preparation request."""
+        self.avc.cancel()
         self.pcm.cancel()
         self.stage.cancel()
 
     def open_path(self, actual: str, format: int) -> None:
-        """Use the local Tigr WAVE reader first for WAV files."""
-        if format == 6:
+        """Try the bounded Tigr backend for the known local formats."""
+        if format == 0:
+            self.avc.path = actual
+        elif format == 6:
             self.pcm.path = actual
         else:
             self.open_mpv(actual, format)
@@ -167,11 +179,19 @@ class WorkspaceVideo:
         except Exception as error:
             self.stage.cancel()
             self.error = str(error)
+        self.avc.poll()
         self.pcm.poll(self.muted)
+        if self.avc.failed:
+            avc_path: str = self.avc.path
+            self.avc.cancel()
+            self.open_mpv(avc_path, 0)
         if self.pcm.failed:
             original: str = self.pcm.path
             self.pcm.cancel()
             self.open_mpv(original, 6)
+        if self.avc.frames > 0:
+            self.poll_avc()
+            return
         if self.pcm.handle != 0:
             self.read_state(self.pcm.status)
             return
@@ -192,10 +212,30 @@ class WorkspaceVideo:
             pixels: list[int] = []
             for offset in range(0, VIDEO_CAPACITY, 4):
                 pixels.append(int(mem.read_i32(self.frame + offset)) & 0xffffffff)
-            if self.image == 0:
-                self.image = self.images.register(VIDEO_WIDTH, VIDEO_HEIGHT, pixels)
-            else:
-                self.images.update_opaque(self.image, VIDEO_WIDTH, VIDEO_HEIGHT, pixels)
+            self.store_frame(VIDEO_WIDTH, VIDEO_HEIGHT, pixels)
+
+    def poll_avc(self) -> None:
+        """Present the one frame due on the silent clip's media clock."""
+        position: int = self.avc.position_ms(host.monotonic_millis())
+        ended: bool = position == self.avc.end_ms()
+        self.state = 2 if ended else 1
+        self.paused = self.avc.paused
+        self.duration = (self.avc.end_ms() + 999) // 1000
+        self.position = self.duration if ended else position // 1000
+        edge: int = max(self.avc.width, self.avc.height)
+        scale: int = min(edge, VIDEO_WIDTH)
+        width: int = max(1, self.avc.width * scale // edge)
+        height: int = max(1, self.avc.height * scale // edge)
+        pixels: list[int] = self.avc.pixels(position, width, height)
+        if len(pixels) > 0:
+            self.store_frame(width, height, pixels)
+
+    def store_frame(self, width: int, height: int, pixels: list[int]) -> None:
+        """Reuse the same raster slot while a clip plays."""
+        if self.image == 0:
+            self.image = self.images.register(width, height, pixels)
+        else:
+            self.images.update_opaque(self.image, width, height, pixels)
 
     def read_state(self, status: int) -> None:
         """Read the common status layout from either playback backend."""
@@ -207,7 +247,13 @@ class WorkspaceVideo:
 
     def control(self, action: int) -> None:
         """Send a playback command to the decoder."""
-        if self.pcm.handle != 0:
+        if self.avc.frames > 0:
+            now: int = host.monotonic_millis()
+            if action == 0:
+                self.avc.toggle(now)
+            elif action == 2 or action == 3:
+                self.avc.seek_ms(self.avc.position_ms(now) + (-10000 if action == 2 else 10000), now)
+        elif self.pcm.handle != 0:
             tigr_pcm_control(self.pcm.handle, i32(action), i32(0))
         elif self.handle != 0:
             tigr_video_control(self.handle, i32(action))
@@ -216,7 +262,9 @@ class WorkspaceVideo:
         """Seek to an absolute time while preserving play or pause."""
         if self.duration > 0:
             target: i32 = i32(max(0, min(self.duration, seconds)))
-            if self.pcm.handle != 0:
+            if self.avc.frames > 0:
+                self.avc.seek_ms(int(target) * 1000, host.monotonic_millis())
+            elif self.pcm.handle != 0:
                 tigr_pcm_control(self.pcm.handle, i32(4), target)
             elif self.handle != 0:
                 tigr_video_seek(self.handle, target)
@@ -227,6 +275,7 @@ class WorkspaceVideo:
             self.close()
             self.key = ""
         if not self.wanted:
+            self.avc.poll()
             self.pcm.poll(self.muted)
         self.wanted = False
         self.stage.reap()
@@ -236,6 +285,7 @@ class WorkspaceVideo:
         if self.handle != 0:
             tigr_video_close(self.handle)
             self.handle = 0
+        self.avc.cancel()
         self.pcm.cancel()
         self.stage.cancel()
         if self.allocation != 0:
@@ -256,5 +306,6 @@ class WorkspaceVideo:
     def stop(self) -> None:
         """Release playback and wait for canceled staging on window shutdown."""
         self.close()
+        self.avc.stop()
         self.pcm.stop()
         self.stage.stop()
