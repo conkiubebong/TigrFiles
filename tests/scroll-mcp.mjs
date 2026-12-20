@@ -15,6 +15,7 @@ const root=join(qa,"workspace"), state=join(qa,"state");
 const rowCount = process.env.TIGR_SCROLL_LARGE_FIXTURE === "1" ? 5201 : 220;
 const testPan = process.env.TIGR_TEST_COLUMN_PAN === "1";
 const testKeyboard = process.env.TIGR_TEST_KEYBOARD === "1";
+const testTypeahead = process.env.TIGR_TEST_TYPEAHEAD === "1";
 const testPrecision = process.env.TIGR_TEST_PRECISE_SCROLL === "1";
 const wheelEvent = process.env.TIGR_X11_WHEEL_EVENT;
 const folders = Array.from({length:7}, (_, index) => "level-" + (index + 1));
@@ -33,6 +34,11 @@ if (testKeyboard) {
   await mkdir(join(root,"A branch"));
   await writeFile(join(root,"A branch","inside.txt"),"keyboard fixture");
   await writeFile(join(root,"A branch","next.txt"),"keyboard fixture");
+}
+const jumpName = "zqtest-giấy tờ.txt";
+if (testTypeahead) {
+  await writeFile(join(root, "zqa-earlier.txt"), "same initial, different prefix");
+  await writeFile(join(root, jumpName), "selected by prefix");
 }
 const apps=[];
 async function x11id() {
@@ -74,7 +80,7 @@ async function until(app, match) {
     if(match(widgets)) return widgets;
     await pause(125);
   }
-  throw Error("Expected native state: "+JSON.stringify(widgets.filter(x=>x.enabled).map(x=>[x.label,x.role,x.x,x.y,x.state])));
+  throw Error("Expected native state: "+JSON.stringify(widgets.filter(x=>x.enabled).map(x=>[x.label,x.role,x.x,x.y,x.state,x.focused])));
 }
 async function perform(app,action,x=0,y=0,...to) {
   const args=[String(windows?app.pid:app.xid),action,String(x),String(y),...to.map(String)];
@@ -217,6 +223,7 @@ async function verifyKeyboard(app) {
     await hit(app,"View");
     await hit(app,mode);
     await pick("A branch");
+    await until(app,w => w.some(x => file(x) && x.label === "A branch" && x.focused));
     await key(mode === "Tiles" ? "right" : "down");
     await waitSelected(rowName(0));
   }
@@ -242,6 +249,48 @@ async function verifyKeyboard(app) {
   await waitSelected("next.txt");
   return {groupedHome:true, inlineTree:true, shiftRange:true, pagedOffset:bottom, splitIsolation:true,
     listTilesContent:true, filterFocusIsolation:true, gridVertical:true, folderEntryKeptFocus:true};
+}
+
+async function verifyTypeahead(app) {
+  const chosen = (w, name, region = () => true) => w.enabled && w.label === name && region(w) && w.state?.selected;
+  const type = () => perform(app, "query");
+  const selectStart = (region = () => true) => hit(app, rowName(0), region);
+  const waitChosen = (name, region) => until(app, w => w.some(x => chosen(x, name, region)));
+
+  await hit(app, "Sort ▾");
+  await hit(app, "By type");
+  await selectStart();
+  await type();
+  await waitChosen(jumpName);
+  assert((await rpc(app)).find(x => x.label === fileList).state.offset_pixels > 0);
+
+  await hit(app, "Split view");
+  await selectStart(right);
+  await type();
+  await until(app, w => w.some(x => chosen(x, jumpName, left)) && w.some(x => chosen(x, jumpName, right)));
+  await hit(app, "Split view");
+
+  for (const mode of ["List", "Tiles", "Content", "Grid"]) {
+    if (mode !== "Grid") await hit(app, "View");
+    await hit(app, mode);
+    const isFile = x => x.enabled && x.y >= 195 && typeof x.state?.selected === "boolean" && x.label.endsWith(".txt");
+    const visible = (await until(app,w => w.some(isFile))).find(isFile);
+    await perform(app, "click", ...center(visible));
+    await perform(app, "key", windows ? 36 : 0xff50);
+    await waitChosen(rowName(0));
+    await type();
+    await waitChosen(jumpName);
+  }
+
+  await hit(app, "Columns");
+  await clickColumnText(app, rowName(0));
+  await type();
+  await until(app, w => w.some(x => x.painted && x.label === jumpName && x.x >= 950));
+  assert((await rpc(app)).find(x => x.label === "Scroll column workspace").state.offset_pixels > 0);
+  await hit(app, "Filter by name");
+  await type();
+  await until(app, w => w.some(x => x.label === "Filter by name" && x.state?.value === "zqtest"));
+  return {multiCharacterPrefix:true, groupedDetails:true, splitFocus:true, cardAndListViews:true, filterFocus:true, miller:true};
 }
 
 const proof = {rowCount};
@@ -330,7 +379,12 @@ async function verifyScroll(app) {
 try {
   const app = await open();
   await hit(app,"Workspace root");
-  if (testKeyboard) {
+  if (testTypeahead) {
+    const result = await verifyTypeahead(app);
+    await close(app);
+    await writeFile(join(output,"typeahead-mcp.json"),JSON.stringify(result,null,2));
+    console.log("PASS native filename prefix selection, viewport reveal, and focus isolation.");
+  } else if (testKeyboard) {
     const result = await verifyKeyboard(app);
     await close(app);
     await writeFile(join(output,"keyboard-mcp.json"),JSON.stringify(result,null,2));
