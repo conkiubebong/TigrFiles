@@ -228,7 +228,7 @@ Chọn **Sửa văn bản** ở khung xem trước để sửa tệp UTF-8 tối
 
 ## Ảnh thu nhỏ và xem trước
 
-Chế độ Lưới và kết quả tìm kiếm hiện ảnh thu nhỏ PNG, JPEG, WebP, GIF và TIFF ở các mục đang hiển thị. Khung **Xem trước** hỗ trợ JPEG baseline và progressive, tự xoay JPEG và WebP theo EXIF, dùng khung đầu của GIF/WebP động và trang đầu của TIFF. Việc đọc văn bản, ảnh và thành viên ZIP chạy ở một tiến trình riêng. Đổi mục hoặc đóng khung xem trước sẽ hủy lượt tải đang chờ, và giao diện chỉ nhận kết quả khớp với mục đang chọn.
+Chế độ Lưới và kết quả tìm kiếm hiện ảnh thu nhỏ PNG, APNG, JPEG, WebP, GIF và TIFF ở các mục đang hiển thị. Khung **Xem trước** hỗ trợ JPEG baseline và progressive, tự xoay JPEG và WebP theo EXIF, phát ảnh động và mở từng trang TIFF. Việc đọc văn bản, ảnh và thành viên ZIP chạy ở một tiến trình riêng. Đổi mục hoặc đóng khung xem trước sẽ hủy lượt tải đang chờ, và giao diện chỉ nhận kết quả khớp với mục đang chọn.
 
 ### Xem video và nghe âm thanh
 
@@ -243,7 +243,7 @@ Tigr Files dùng DMIV để tạo ảnh thu nhỏ và ảnh tĩnh trong khung xe
 ## Phạm vi hỗ trợ
 
 - Đọc văn bản UTF-8 và duyệt ZIP stored hoặc DEFLATE, kể cả tên tệp UTF-8. Nội dung ZIP được đọc tại chỗ.
-- Native giới hạn nguồn ảnh ở 8 MiB. Giới hạn điểm ảnh là 16.777.216 cho JPEG và WebP tĩnh, 4.194.304 cho WebP động, và 2.000.000 cho PNG, GIF và TIFF. Bản Web hiển thị PNG, JPEG, GIF và WebP qua trình duyệt.
+- Native giới hạn nguồn ảnh ở 8 MiB. Giới hạn điểm ảnh là 16.777.216 cho JPEG và WebP tĩnh, 4.194.304 cho WebP động, và 2.000.000 cho PNG tĩnh, GIF và TIFF. Với APNG, tổng điểm ảnh nguồn của cả chu kỳ tối đa 2.000.000. Bản Web hiển thị PNG, APNG, JPEG, GIF và WebP qua trình duyệt.
 - Khi duyệt tệp, tab và khung được khôi phục chỉ đọc nội dung khi hiển thị. Thư mục đang mở, lối tắt gốc, nhánh bung tại chỗ và cột con được đọc trong tiến trình nền. Danh sách, Lưới và cột đầu dùng chung dữ liệu thư mục. Khi còn mục chưa đọc, nút **Tải thêm** nằm ở chân khung, trên hàng cha hoặc ở đầu cột con. Mỗi lượt đọc native truyền tối đa 32.000 mục hoặc 8,2 MB. Các mục tải thêm được gộp theo cách sắp xếp đang dùng. Nếu thư mục hoặc ZIP thay đổi giữa hai lượt đọc, hãy làm mới để tiếp tục. Bản web có giới hạn 5.000 mục mỗi cấp.
 - Danh sách và nguồn thao tác nằm trong thư mục gốc. Đích ngoài thư mục gốc chỉ được dùng khi bạn nhập đường dẫn tuyệt đối. Không sao chép hoặc di chuyển cây thư mục chứa liên kết hay tệp đặc biệt qua hai ổ đĩa. Tệp ZIP bị giới hạn 10.000 mục và 512 MiB sau giải nén.
 - Native trên Debian 13 x64 cần X11 hoặc XWayland. Thao tác ghi chỉ có ở bản native. 7z và RAR chưa được hỗ trợ. Ổ Linux phải hỗ trợ đổi tên không ghi đè.
@@ -254,7 +254,7 @@ Tigr Files dùng DMIV để tạo ảnh thu nhỏ và ảnh tĩnh trong khung xe
 
 ```powershell
 pwsh -File ./build.ps1
-Get-Content out/dist/SHA256SUMS-0.112.0
+Get-Content out/dist/SHA256SUMS-0.113.0
 ```
 
 Nếu checkout module nằm ở vị trí khác, truyền `-ModuleRoot` và `-HttpRepo`. Script kiểm SHA-256 của nguồn libwebp trước khi biên dịch bộ giải mã CPU đi kèm. Hai gói portable chứa bộ giải mã, tài sản giao diện, font DejaVu và thông báo giấy phép. Mỗi gói ghi phiên bản compiler, commit, target và thời điểm build trong `build.json`.
@@ -265,7 +265,7 @@ Khi kiểm một ảnh ext4 dùng riêng cho kiểm thử, đặt `TIGR_TEST_VOL
 
 `node tests/avc-playback.mjs` kiểm dữ liệu khung và điều kiện chọn đường phát DMIV. `node tests/video.mjs` dùng video và âm thanh tổng hợp để kiểm phát từ ổ đĩa và ZIP, khung hình, tua, tắt tiếng, xử lý ZIP hỏng hoặc quá giới hạn và dọn dẹp khi chuyển mục. Bài kiểm cần libmpv tại vị trí nêu ở phần xem video.
 
-Khung xem trước phát GIF và WebP động trên đĩa và trong ZIP theo thời lượng từng khung và số vòng của tệp. Có thể tạm dừng, tiếp tục hoặc phát lại. WebP áp dụng hướng EXIF cho cả chu kỳ và tự giảm kích thước raster để giữ đủ khung trong ngân sách pixel. Thumbnail và ảnh vượt giới hạn giải mã dùng khung đầu. Chạy `node tests/animated-gif.mjs` và `node tests/animated-webp.mjs` để kiểm gói trả về từ bộ giải mã.
+Khung xem trước phát GIF, WebP động và APNG trên đĩa hoặc trong ZIP theo thời lượng từng khung và số vòng của tệp. Có thể tạm dừng, tiếp tục hoặc phát lại. WebP áp dụng hướng EXIF cho cả chu kỳ. Ảnh thu nhỏ GIF và WebP dùng khung đầu. APNG dùng ảnh PNG mặc định làm thumbnail, hoặc làm bản xem tĩnh nếu chu kỳ vượt giới hạn hay không giải mã được. Cả đuôi `.png` và `.apng` đều được nhận diện. Chạy `node tests/animated-gif.mjs`, `node tests/animated-webp.mjs` và `node tests/animated-png.mjs` để kiểm gói trả về từ bộ giải mã.
 
 TIFF và BigTIFF có thể chuyển trang, phóng, kéo và trở về vừa khung, kể cả khi ảnh nằm trong ZIP. Thumbnail dùng trang đầu. Mỗi trang áp dụng hướng lưu trong tệp. Nếu một trang không giải mã được, khung xem trước vẫn cho phép chọn trang khác. Chạy `node tests/tiff-pages.mjs` để kiểm thứ tự, màu, hướng và lỗi của các trang.
 
