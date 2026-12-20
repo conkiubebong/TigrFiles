@@ -44,7 +44,8 @@ def copy_with_progress(source: str, target: str, mode: int, bytes: int, progress
             raise ValueError(tr("Không thể sao chép tệp từ thiết bị."))
         if host.lstat(target).size != bytes:
             raise ValueError(tr("Dung lượng bản sao không khớp với tệp trên thiết bị."))
-        progress.sample(progress.bytes + bytes)
+        if progress.enabled:
+            progress.sample(progress.bytes + bytes)
         return
     start: int = progress.bytes
     block: int = 0

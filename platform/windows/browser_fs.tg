@@ -43,6 +43,10 @@ def rename_unoccupied(source: str, target: str) -> None:
         code: int = last_error()
         raise FsError(tr("Di chuyển"), source + " → " + target, code, kind_of_win32(code), tr("Lỗi hệ thống tệp Windows"))
 
+def mtp_location(path: str) -> bool:
+    """Windows MTP devices are handled by WPD, outside filesystem paths."""
+    return False
+
 def require_safe_write(path: str) -> None:
     """Windows filesystem paths do not use the GVfs transport."""
     pass

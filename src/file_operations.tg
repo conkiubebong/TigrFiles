@@ -6,7 +6,7 @@ from browser_core import resolve
 from archive_task import ArchiveCancelled, ArchiveTask
 from archive_request import ZIP_BYTES, ZIP_ENTRIES
 from undo_guard import guard_digest, undo_fingerprint
-from browser_fs import begin_undo, end_undo, mount_key, rename_unoccupied, require_safe_write
+from browser_fs import begin_undo, end_undo, mount_key, mtp_location, rename_unoccupied, require_safe_write
 from copy_transfer import copy_with_progress
 from transfer_progress import TransferProgress
 from tigrfs.types import FileInfo, FsError, KIND_CROSS_DEVICE, KIND_EXISTS, KIND_NOT_FOUND, KIND_NOT_EMPTY
@@ -109,10 +109,12 @@ def copy_tree(source: str, target: str, depth: int, mount: int, transfer: Transf
         raise ValueError(tr("Thư mục chứa điểm gắn ổ đĩa."))
     info: FileInfo = host.lstat(source)
     if info.is_file():
-        if transfer.enabled:
+        if transfer.enabled or mtp_location(source):
             copy_with_progress(source, target, info.mode, info.size, transfer)
         else:
             host.copy_file(source, target)
+            if info.size > 0 and host.lstat(target).size < info.size:
+                raise ValueError(tr("Dung lượng bản sao không khớp với tệp nguồn."))
         return
     if not info.is_dir():
         raise ValueError(tr("Thư mục chứa liên kết hoặc tệp đặc biệt."))
