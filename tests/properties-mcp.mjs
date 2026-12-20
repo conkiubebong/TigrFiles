@@ -106,7 +106,7 @@ async function verifyCopiedPath(app, widgets, expected) {
   const lines = widgets.filter(w => w.painted && w.x === caption.x && w.y > caption.y &&
     w.y < kind.y).map(w => w.label);
   assert(lines.length > 1);
-  assert(lines.at(-1).endsWith(expected.split(/[\\/]/).at(-1)),JSON.stringify(lines));
+  assert.equal(lines.join(" "),expected);
   await hit(app,"Copy path");
   await until(app,w => w.some(x => x.painted && x.label === "Path copied."));
   const reply = windows
