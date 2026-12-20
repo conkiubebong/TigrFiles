@@ -54,7 +54,7 @@ await writeFile(join(local, "Báo cáo.pdf.zip"), singleEntryZip("Báo cáo.pdf"
 await writeFile(join(local, "PDF lỗi.pdf"), "%PDF- broken");
 await copyFile("tests/fixtures/media/locked.pdf", join(local, "PDF khóa.pdf"));
 await writeFile(join(local, "oversized.pdf"), Buffer.alloc(8 * 1024 * 1024 + 1));
-const options = {windowsHide: true, encoding: "buffer", timeout: 45000, maxBuffer: 8 * 1024 * 1024};
+const options = {env: {...process.env, TIGR_FILES_LANGUAGE:"vi"}, windowsHide: true, encoding: "buffer", timeout: 45000, maxBuffer: 8 * 1024 * 1024};
 const root = local;
 const native = (args, gui = false) => linux && gui
   ? exec("xvfb-run", ["-a", binary, ...args], options)
