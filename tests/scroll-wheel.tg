@@ -1,43 +1,61 @@
-"""Check that wheel samples keep their own pane, axis, and modifiers."""
+"""A wheel batch must apply each event to its original viewport."""
 
 from daomaiui.core.context import Ui
-from daomaiui.core.types import UiInput, DUI_EV_WHEEL, DUI_MOD_CTRL, DUI_MOD_SHIFT
-from scroll_wheel import ScrollWheel, SCROLL_VERTICAL, SCROLL_HORIZONTAL, SCROLL_ZOOM
+from daomaiui.core.types import UiInput, DUI_MOD_CTRL, DUI_MOD_SHIFT
 
-def main() -> None:
-    ui: Ui = Ui()
-    input: UiInput = UiInput()
-    wheel: ScrollWheel = ScrollWheel()
-    input.pointer_move(100, 200)
-    input.wheel(0, 3)
-    input.pointer_move(500, 200)
-    input.wheel(2, -4)
-    input.push_event(DUI_EV_WHEEL, 0, -48, (120 << 4) | DUI_MOD_CTRL)
-    input.pointer_leave()
-    ui.begin_frame(input)
-    wheel.capture(ui)
-    assert wheel.take(ui, 0, 0, 300, 300, SCROLL_VERTICAL) == 3
-    assert wheel.take(ui, 300, 0, 300, 300, SCROLL_ZOOM) == 120
-    assert wheel.take(ui, 300, 0, 300, 300, SCROLL_HORIZONTAL) == 2
-    assert wheel.take(ui, 300, 0, 300, 300, SCROLL_VERTICAL) == -4
-    assert ui.wheel_y == 0 and ui.wheel_x == 0
-    ui.end_frame()
-    input.frame_done()
 
-    input.pointer_move(100, 200)
-    input.push_event(DUI_EV_WHEEL, 0, 5, (-12 << 4) | DUI_MOD_SHIFT)
-    ui.begin_frame(input)
-    wheel.capture(ui)
-    assert wheel.take(ui, 0, 0, 300, 300, SCROLL_HORIZONTAL) == 5
-    assert wheel.take(ui, 0, 0, 300, 300, SCROLL_VERTICAL) == 0
-    ui.end_frame()
-    input.frame_done()
+def panel(ui: Ui, name: str, x: int, y: int) -> int:
+    ui.begin_at(x, y, 150)
+    ui.begin_scroll(name, 150, 110, True)
+    ui.allocate(140, 420)
+    ui.end_scroll()
+    offset = ui.scroll_offset_y(name)
+    ui.end_at()
+    return offset
 
-    input.wheel(0, -2)
-    ui.begin_frame(input)
-    wheel.capture(ui)
-    assert wheel.take(ui, 0, 0, 300, 300, SCROLL_VERTICAL) == -2
-    ui.end_frame()
-    print("Wheel samples stay at their event positions and preserve both axes")
 
-main()
+ui = Ui()
+inp = UiInput()
+ui.begin_frame(inp)
+panel(ui, "first", 10, 25)
+panel(ui, "second", 180, 25)
+ui.end_frame()
+inp.frame_done()
+
+inp.pointer_move(60, 65)
+inp.wheel(0, 31)
+inp.pointer_move(230, 65)
+inp.wheel(0, 47)
+inp.pointer_leave()
+ui.begin_frame(inp)
+assert panel(ui, "first", 10, 25) == 31
+assert panel(ui, "second", 180, 25) == 47
+assert ui.take_wheel_y() == 0
+ui.end_frame()
+inp.frame_done()
+
+inp.pointer_move(60, 65)
+inp.wheel(4, 3)
+inp.modifiers = DUI_MOD_CTRL
+inp.wheel(0, -48)
+inp.modifiers = DUI_MOD_SHIFT
+inp.pointer_move(230, 65)
+inp.wheel(-6, 8)
+inp.modifiers = 0
+ui.begin_frame(inp)
+assert ui.wheel_at(10, 25, 150, 110, False, False, 0, DUI_MOD_CTRL) == 3
+assert ui.wheel_at(10, 25, 150, 110, False, True, 0, DUI_MOD_CTRL) == 3
+assert ui.wheel_at(10, 25, 150, 110, False, True, DUI_MOD_CTRL) == -48
+assert ui.wheel_at(180, 25, 150, 110, False, True, DUI_MOD_SHIFT) == 8
+assert ui.take_wheel_x() == -2
+assert ui.wheel_at(180, 25, 150, 110, True) == 0
+assert ui.wheel_y == 0
+ui.end_frame()
+inp.frame_done()
+
+# A later frame can receive a wheel message without a new pointer move.
+inp.wheel(0, 12)
+ui.begin_frame(inp)
+assert ui.wheel_at(180, 25, 150, 110) == 12
+ui.end_frame()
+print("POSITIONED WHEEL ROUTING PASSED")

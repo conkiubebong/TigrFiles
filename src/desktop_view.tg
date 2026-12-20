@@ -23,7 +23,7 @@ from tab_links import IncomingTab, TabLinks
 from tab_drag import TabDrop, tab_drop_window
 from tab_strip import TabStrip
 from scroll_motion import ScrollMotion
-from scroll_wheel import ScrollWheel, SCROLL_VERTICAL, SCROLL_HORIZONTAL, SCROLL_ZOOM
+from scroll_wheel import SCROLL_VERTICAL, SCROLL_HORIZONTAL, SCROLL_ZOOM
 from command_shortcuts import COMMANDS, COMMAND_SHORTCUTS, CommandShortcuts, command_chord_from_event, command_chord_from_text, command_chord_label
 from workspace_history import HistoryEntry, WorkspaceHistory
 from workspace_search import WorkspaceSearch
@@ -381,7 +381,6 @@ class DesktopView:
     small: int
     preview_scroll: ScrollMotion
     scroll_animating: bool
-    scroll_wheel: ScrollWheel
     media: WorkspaceMedia
     preview_lines: list[str]
     preview_layout_text: str
@@ -508,7 +507,6 @@ class DesktopView:
         self.shortcuts_ready = False
         self.preview_scroll = ScrollMotion()
         self.scroll_animating = False
-        self.scroll_wheel = ScrollWheel()
         self.media = WorkspaceMedia()
         self.preview_lines = []
         self.preview_layout_text = ""
@@ -4223,7 +4221,12 @@ class DesktopView:
         """Consume inputs delivered to this surface unless a dialog blocks it."""
         if ui.popup_id != 0 or (len(ui.modals) > 0 and not in_modal):
             return 0
-        return self.scroll_wheel.take(ui, x, y, width, height, axis)
+        if axis == SCROLL_ZOOM:
+            return -ui.wheel_at(x, y, width, height, False, True, DUI_MOD_CTRL)
+        if axis == SCROLL_HORIZONTAL:
+            horizontal: int = ui.wheel_at(x, y, width, height, True, True, 0, DUI_MOD_CTRL)
+            return horizontal + ui.wheel_at(x, y, width, height, False, True, DUI_MOD_SHIFT, DUI_MOD_CTRL)
+        return ui.wheel_at(x, y, width, height, False, True, 0, DUI_MOD_CTRL)
 
     def advance_scroll(self, ui: Ui, motion: ScrollMotion, content: int, visible: int, delta: int) -> int:
         """Advance an animated offset and request a fast poll only during scrolling."""
@@ -4437,7 +4440,6 @@ class DesktopView:
         if self.swap_split_tab >= 0:
             self.apply_split_swap()
         self.scroll_animating = False
-        self.scroll_wheel.capture(ui)
         self.media.begin()
         self.folder_sizes.begin()
         self.search.poll()

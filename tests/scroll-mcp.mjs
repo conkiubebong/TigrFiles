@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import {spawn,execFile} from "node:child_process";
 import {mkdtemp,mkdir,writeFile} from "node:fs/promises";
 import {join,resolve} from "node:path";
+import {createInterface} from "node:readline";
 import {setTimeout as pause} from "node:timers/promises";
 import {promisify} from "node:util";
 const exec=promisify(execFile);
@@ -62,23 +63,26 @@ async function open(location = root) {
   throw Error("No inspector for source window");
 }
 async function rpc(app) {
-  const peer=spawn(process.execPath,[bridge,app.port,app.token],{windowsHide:true,stdio:["pipe","pipe","inherit"]});
-  let reply="";
-  peer.stdout.on("data",chunk=>reply+=chunk);
-  const done=new Promise(ok=>peer.on("close",ok));
-  peer.stdin.end(JSON.stringify({jsonrpc:"2.0",id:1,method:"initialize",params:{protocolVersion:"2025-06-18"}})+"\n"+JSON.stringify({jsonrpc:"2.0",id:2,method:"tools/call",params:{name:"ui.inspect_tree",arguments:{}}})+"\n");
-  assert.equal(await done,0);
-  const response=JSON.parse(reply.trim().split(/\r?\n/).at(-1));
+  if (!app.peer) {
+    app.peer = spawn(process.execPath, [bridge, app.port, app.token], {
+      windowsHide:true, stdio:["pipe","pipe","inherit"]
+    });
+    app.replies = createInterface({input:app.peer.stdout})[Symbol.asyncIterator]();
+    app.peer.stdin.write(JSON.stringify({jsonrpc:"2.0",id:1,method:"initialize",params:{protocolVersion:"2025-06-18"}})+"\n");
+    assert.equal(JSON.parse((await app.replies.next()).value).id,1);
+  }
+  app.peer.stdin.write(JSON.stringify({jsonrpc:"2.0",id:2,method:"tools/call",params:{name:"ui.inspect_tree",arguments:{}}})+"\n");
+  const response = JSON.parse((await app.replies.next()).value);
   assert(!response.result.isError,JSON.stringify(response.result));
   const snapshot = JSON.parse(response.result.content[0].text);
   return [...snapshot.widgets, ...snapshot.texts.map(run => ({...run,label:run.text,painted:true}))];
 }
-async function until(app, match) {
+async function until(app, match, interval = 125) {
   let widgets;
   for(let i=0;i<28;i++) {
     widgets=await rpc(app);
     if(match(widgets)) return widgets;
-    await pause(125);
+    await pause(interval);
   }
   throw Error("Expected native state: "+JSON.stringify(widgets.filter(x=>x.enabled).map(x=>[x.label,x.role,x.x,x.y,x.state,x.focused])));
 }
@@ -115,7 +119,7 @@ async function waitOffset(app, label, predicate, region = () => true) {
   const widgets = await until(app, w => {
     const bar = thumb(w,label,region);
     return bar && predicate(bar.state);
-  });
+  }, 16);
   return thumb(widgets,label,region).state.offset_pixels;
 }
 
@@ -396,5 +400,8 @@ try {
     console.log("PASS MCP native scroll direction, intermediate positions, split pane isolation, zoom, and Miller scrolling.");
   }
 } finally {
-  for (const app of apps) if (app.child.exitCode === null) app.child.kill();
+  for (const app of apps) {
+    if (app.peer) app.peer.stdin.end();
+    if (app.child.exitCode === null) app.child.kill();
+  }
 }

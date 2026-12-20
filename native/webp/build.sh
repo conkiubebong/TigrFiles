@@ -6,7 +6,7 @@ version=$2
 target=$3
 destination=$4
 project=$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd)
-scratch=$(mktemp -d /tmp/tigr-webp.XXXXXXXX)
+scratch=$(mktemp -d "${TMPDIR:-/tmp}/tigr-webp.XXXXXXXX")
 trap 'rm -rf -- "$scratch"' EXIT
 
 tar -xzf "$archive" -C "$scratch"
