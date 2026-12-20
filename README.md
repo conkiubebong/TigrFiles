@@ -64,7 +64,7 @@ Khi có từ hai tab, kéo một tab ra khỏi dải tab hoặc chọn **Move ta
 
 Chọn **Details**, **Grid** hoặc **Columns** ở đầu khung tệp. Menu **View** có thêm **List**, **Tiles** và **Content**. Details và List đều bung thư mục tại chỗ. List dành nhiều chỗ cho tên và dùng hàng thấp hơn. Tiles đặt tên và dung lượng cạnh hình thu nhỏ, còn Content thêm ngày sửa trong một cột. Chế độ Cột mở từng cấp sang bên phải. Khi các cột vượt chiều rộng khung, vuốt ngang, Shift+cuộn hoặc kéo thanh cuộn dưới các cột để quay lại nhánh trước. Phiên native lưu đường đang duyệt trong Cột của từng tab và từng khung, kể cả mục trong ZIP. Khi mở lại, Tigr Files dừng ở cấp gần nhất còn tồn tại nếu một mục trên đường đã đổi tên hoặc bị xóa. Grid dùng hình thu nhỏ khi có và biểu tượng theo loại cho các mục còn lại. **Trang chủ** mở thư mục gốc và các vị trí ghim. Có thể thu thanh vị trí thành dải hẹp, hoặc chọn nền sáng/tối trong menu tab. Bản Web dùng giao diện dự phòng chỉ đọc.
 
-Mỗi khung native tự tải lại danh sách thư mục đang mở khi hệ điều hành báo tệp được thêm, xóa, đổi tên hoặc chỉnh sửa. Tigr giữ vị trí cuộn dọc và lựa chọn còn trong phần danh sách đã tải. Có thể bấm **↻** để làm mới khi ổ đĩa không gửi thông báo.
+Mỗi khung native tự tải lại danh sách thư mục đang mở khi hệ điều hành báo tệp được thêm, xóa, đổi tên hoặc chỉnh sửa. Tigr giữ danh sách cũ trong khi đọc lại đủ số mục đã tải, kể cả sau khi bấm **Load more**. Khi cập nhật xong, khung giữ vị trí cuộn dọc trong giới hạn danh sách mới và giữ những mục được chọn còn nằm trong phần đã đọc. Có thể bấm **↻** để làm mới khi ổ đĩa không gửi thông báo.
 
 `--smoke-layout OUTPUT_PREFIX` kiểm điều hướng ba cấp bằng cột Miller, giữ cột khi chuyển tab, đóng và khôi phục tab, Lưới, Trang chủ, thao tác tệp từ chế độ Cột kéo đổi thứ tự tab, tìm kiếm theo tên Unicode và sao chép qua clipboard nội bộ. Chạy trên bản sao fixture vì kiểm thử tạo một bản sao tệp.
 ## Tìm nhanh bằng bàn phím
@@ -250,7 +250,7 @@ Tigr Files dùng DMIV để tạo ảnh thu nhỏ và ảnh tĩnh trong khung xe
 
 ```powershell
 pwsh -File ./build.ps1
-Get-Content out/dist/SHA256SUMS-0.106.0
+Get-Content out/dist/SHA256SUMS-0.107.0
 ```
 
 Nếu checkout module nằm ở vị trí khác, truyền `-ModuleRoot` và `-HttpRepo`. Script kiểm SHA-256 của nguồn libwebp trước khi biên dịch bộ giải mã CPU đi kèm. Hai gói portable chứa bộ giải mã, tài sản giao diện, font DejaVu và thông báo giấy phép. Mỗi gói ghi phiên bản compiler, commit, target và thời điểm build trong `build.json`.

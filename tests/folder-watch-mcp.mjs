@@ -9,6 +9,8 @@ import {promisify} from "node:util";
 
 const exec=promisify(execFile);
 const args=process.argv.slice(2);
+const paged = args.at(-1) === "--paged";
+if (paged) args.pop();
 assert.equal(args.length,4,"Pass the packaged binary, native input helper, MCP adapter and evidence directory");
 const [binary,helper,bridge,output]=args.map(x=>resolve(x));
 const windows=process.platform==="win32";
@@ -30,6 +32,10 @@ async function open(location = root) {
     const auth=app.log.match(/Inspector port (\d+) token ([a-f0-9]+)/);
     if(auth) {
       [app.port,app.token]=auth.slice(1);
+      if (paged && !windows) {
+        const window = await exec(helper,["0","id","0","0"],{timeout:5000});
+        app.xid = window.stdout.trim();
+      }
       return app;
     }
     await pause(65);
@@ -58,7 +64,7 @@ async function until(app, match) {
   throw Error("Expected native state: "+JSON.stringify(widgets.filter(x=>x.enabled).map(x=>[x.label,x.role,x.x,x.y,x.state])));
 }
 async function perform(app,action,x=0,y=0,...to) {
-  const args=[String(app.pid),action,String(x),String(y),...to.map(String)];
+  const args=[String(app.xid ?? app.pid),action,String(x),String(y),...to.map(String)];
   if(windows) await exec("powershell.exe",["-NoProfile","-ExecutionPolicy","Bypass","-File",helper,...args],{windowsHide:true,timeout:20000});
   else await exec(helper,args,{timeout:10000});
 }
@@ -79,7 +85,49 @@ const visible = (widgets,name) => widgets.some(w => w.enabled && w.label===name 
 const selected = (widgets,name) => widgets.some(w => w.enabled && w.label===name && main(w) && w.state?.selected);
 const scrollBar = widgets => widgets.find(w => w.label==="Scroll file list");
 const proof = {};
-try {
+
+async function verifyPagedRefresh() {
+  const folder = join(qa,"paged");
+  const fileCount = 32100;
+  await mkdir(folder);
+  for (let start = 0; start < fileCount; start += 128) {
+    await Promise.all(Array.from({length:Math.min(128,fileCount-start)},(_,i) =>
+      writeFile(join(folder,`row-${String(start+i).padStart(5,"0")}.txt`),"")));
+  }
+  const app = await open(folder);
+  await hit(app,"Workspace root");
+  const firstPage = await until(app,w => w.some(x => x.enabled && x.label === "Load more") && scrollBar(w));
+  const bar = scrollBar(firstPage);
+  await perform(app,"drag-to",bar.x+4,bar.y+5,bar.x+4,bar.y+bar.h-2);
+  const firstBottom = await until(app,w => scrollBar(w)?.state.offset_pixels > 300000);
+  const firstOffset = scrollBar(firstBottom).state.offset_pixels;
+  await hit(app,"Load more");
+  await until(app,w => !w.some(x => x.enabled && x.label === "Load more"));
+  await perform(app,"drag-to",bar.x+4,bar.y+bar.h-13,bar.x+4,bar.y+bar.h-2);
+  const deep = await until(app,w => scrollBar(w)?.state.offset_pixels > firstOffset);
+  const offset = scrollBar(deep).state.offset_pixels;
+  const row = deep.find(w => w.enabled && main(w) && /^row-\d{5}\.txt$/.test(w.label) && w.y > 285 && w.y < 520);
+  assert(row,"A visible row on the second page is required");
+  await hit(app,row.label,main);
+  await until(app,w => selected(w,row.label));
+
+  const changedAt = Date.now();
+  await writeFile(join(folder,"added-while-scrolled.txt"),"");
+  await writeFile(join(folder,row.label),Buffer.alloc(7168,65));
+  let framesChecked = 0;
+  await until(app,w => {
+    framesChecked++;
+    assert.equal(scrollBar(w)?.state.offset_pixels,offset,"Refresh must not jump back to the first page");
+    assert(selected(w,row.label),"Refresh must keep the selected row visible");
+    const name = w.find(x => x.painted && x.label === row.label && main(x));
+    return name && w.some(x => x.painted && x.label === "7 KB" && x.y === name.y);
+  });
+  const refreshMs = Date.now()-changedAt;
+  await close(app);
+  return {fileCount,firstOffset,offset,selected:row.label,refreshMs,framesChecked};
+}
+
+async function verifyVisibleRefresh() {
   const listing = await exec(binary,["--folder-worker",root,"","listing",""],{windowsHide:true,timeout:10000});
   const [type,stamp] = listing.stdout.split(/\r?\n/,1)[0].split("|");
   assert.equal(type,"listing");
@@ -142,6 +190,16 @@ try {
   await close(app);
   await writeFile(join(output,"folder-watch-mcp.json"),JSON.stringify(proof,null,2));
   console.log("PASS watched visible file list with retained scroll, selections and open branches.");
+}
+
+try {
+  if (paged) {
+    const report = await verifyPagedRefresh();
+    await writeFile(join(output,"folder-watch-paged-mcp.json"),JSON.stringify(report,null,2));
+    console.log("PASS refreshed a 32,100-file folder with the second page and scroll position retained.");
+  } else {
+    await verifyVisibleRefresh();
+  }
 } finally {
   for (const app of apps) if (app.child.exitCode === null) app.child.kill();
 }
