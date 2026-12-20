@@ -2447,7 +2447,7 @@ class DesktopView:
                 self.browse_zip(pane, item, secondary)
             elif shell_action == "context":
                 self.files.notice = ""
-                self.shell.start(self.root, item, "context", str(self.tab_native_handle) + "/" + str(ui.pointer_x) + "/" + str(ui.pointer_y))
+                self.shell.start(self.root, item, "context", str(int(self.tab_native_handle)) + "/" + str(ui.pointer_x) + "/" + str(ui.pointer_y))
             elif shell_action != "":
                 self.desktop_action(ui, item, shell_action)
             elif clipboard_action == 1 or clipboard_action == 2:
