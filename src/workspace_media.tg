@@ -43,7 +43,7 @@ class MediaJob:
             command: ProcCommand = ProcCommand(host.module_path())
             selected: str = member if member != "" else path
             ext: str = host.path_ext(selected).lower()
-            animated: bool = not thumb and ext in [".gif", ".webp"]
+            animated: bool = not thumb and ext in [".gif", ".webp", ".png", ".apng"]
             mode: str = "cached-thumb" if thumb else ("animation" if animated else "preview")
             if not thumb and ext in [".tif", ".tiff"]:
                 mode = "pages"

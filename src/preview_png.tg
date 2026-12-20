@@ -1,0 +1,79 @@
+"""Render a bounded PNG poster or a complete APNG preview cycle."""
+
+from image import IDAT_CODE, IEND_CODE, PngImage, code4, decode_png_bounded, read_u32be
+from image.png_animation import ApngAnimation, decode_apng
+from preview_orientation import RasterFit
+from preview_packet import ANIMATION_EDGE, ANIMATION_FRAMES, ANIMATION_MAX_DELAY, ANIMATION_PIXELS, PACKET_ANIMATION, append_preview_u32, pixel_packet
+
+APNG_CONTROL: int = code4(97, 99, 84, 76)
+
+def png_still(data: list[int], bound: int, max_pixels: int) -> list[int]:
+    """Sample a read-only PNG raster into the shared BGRA packet format."""
+    png: PngImage = decode_png_bounded(data, max_pixels)
+    if png.error != 0 or png.width < 1 or png.height < 1:
+        raise ValueError("Invalid PNG")
+    fit: RasterFit = RasterFit(png.width, png.height, 1, bound)
+    result: list[int] = pixel_packet(fit.width, fit.height)
+    shift: int = 8 if png.sample_depth == 16 else 0
+    for y in range(fit.height):
+        sy: int = y * png.height // fit.height
+        for x in range(fit.width):
+            sx: int = x * png.width // fit.width
+            result.append(png.pixel_b(sx, sy) >> shift)
+            result.append(png.pixel_g(sx, sy) >> shift)
+            result.append(png.pixel_r(sx, sy) >> shift)
+            result.append(png.pixel_a(sx, sy) >> shift)
+    return result
+
+def apng_frame_count(data: list[int]) -> int:
+    """Read the declared count before IDAT, without decoding a static PNG twice."""
+    if len(data) < 33 or data[:8] != [137, 80, 78, 71, 13, 10, 26, 10]:
+        return 0
+    offset: int = 33
+    while offset + 12 <= len(data):
+        size: int = read_u32be(data, offset)
+        kind: int = read_u32be(data, offset + 4)
+        if size > len(data) - offset - 12 or kind in [IDAT_CODE, IEND_CODE]:
+            break
+        if kind == APNG_CONTROL:
+            return read_u32be(data, offset + 8) if size == 8 else 0
+        offset += size + 12
+    return 0
+
+def append_apng_frame(result: list[int], frame: list[int], fit: RasterFit, shift: int) -> None:
+    """Sample one composited straight-alpha canvas in BGRA byte order."""
+    for y in range(fit.height):
+        for x in range(fit.width):
+            offset: int = fit.index(x, y) * 4
+            result.append(frame[offset + 2] >> shift)
+            result.append(frame[offset + 1] >> shift)
+            result.append(frame[offset] >> shift)
+            result.append(frame[offset + 3] >> shift)
+
+def apng_cycle(data: list[int], bound: int, count: int) -> list[int]:
+    """Decode one cycle within the source and rendered pixel budgets."""
+    animation: ApngAnimation = decode_apng(data, ANIMATION_PIXELS)
+    fit: RasterFit = RasterFit(animation.width, animation.height, 1, min(bound, ANIMATION_EDGE) if count > 1 else bound)
+    shift: int = 8 if animation.sample_depth == 16 else 0
+    if count == 1:
+        still: list[int] = pixel_packet(fit.width, fit.height)
+        append_apng_frame(still, animation.frames[0].pixels, fit, shift)
+        return still
+    result: list[int] = [PACKET_ANIMATION, fit.width & 255, fit.width >> 8, fit.height & 255, fit.height >> 8, count & 255, count >> 8]
+    append_preview_u32(result, min(animation.plays, 65536))
+    for frame in animation.frames:
+        delay: int = (1000 * frame.delay_num + frame.delay_den // 2) // frame.delay_den
+        append_preview_u32(result, max(20, min(ANIMATION_MAX_DELAY, delay)))
+        append_apng_frame(result, frame.pixels, fit, shift)
+    return result
+
+def png_packet(data: list[int], bound: int, max_pixels: int, animate: bool) -> list[int]:
+    """Play a bounded animation and retain the static PNG fallback on failure."""
+    if animate:
+        count: int = apng_frame_count(data)
+        if 0 < count and count <= ANIMATION_FRAMES:
+            try:
+                return apng_cycle(data, bound, count)
+            except ValueError:
+                pass
+    return png_still(data, bound, max_pixels)

@@ -3,7 +3,7 @@
 from app_locale import tr
 import browser_host as host
 from browser_core import TEXT_LIMIT, preview_data, preview_type, resolve
-from image import PngImage, decode_png_bounded
+from preview_png import png_packet
 from image.gif import GifDecoder
 from jpeg import JpegImage, jpeg_decode
 from preview_orientation import RasterFit, jpeg_orientation
@@ -26,7 +26,7 @@ def native_preview_type(name: str) -> str:
         return "video/mp4"
     if extension == ".pdf":
         return "application/pdf"
-    if extension == ".png":
+    if extension in [".png", ".apng"]:
         return "image/png"
     if extension in [".jpg", ".jpeg"]:
         return "image/jpeg"
@@ -44,24 +44,6 @@ def scaled_size(width: int, height: int, bound: int) -> list[int]:
     if edge <= bound:
         return [width, height]
     return [max(1, width * bound // edge), max(1, height * bound // edge)]
-
-def png_packet(data: list[int], bound: int) -> list[int]:
-    """Sample the decoded PNG directly into a bounded BGRA packet."""
-    png: PngImage = decode_png_bounded(data, MAX_SOURCE_PIXELS)
-    if png.error != 0 or png.width < 1 or png.height < 1:
-        raise ValueError("Invalid PNG")
-    size: list[int] = scaled_size(png.width, png.height, bound)
-    result: list[int] = pixel_packet(size[0], size[1])
-    shift: int = 8 if png.sample_depth == 16 else 0
-    for y in range(size[1]):
-        sy: int = y * png.height // size[1]
-        for x in range(size[0]):
-            sx: int = x * png.width // size[0]
-            result.append(png.pixel_b(sx, sy) >> shift)
-            result.append(png.pixel_g(sx, sy) >> shift)
-            result.append(png.pixel_r(sx, sy) >> shift)
-            result.append(png.pixel_a(sx, sy) >> shift)
-    return result
 
 def append_gif_pixels(result: list[int], gif: GifDecoder, pixels: bytearray, size: list[int]) -> None:
     """Sample a full composited GIF canvas as BGRA."""
@@ -152,7 +134,7 @@ def load_preview(actual: str, member: str, thumb: bool, page: int = 0, edge: int
         if image_type == "video/mp4":
             return avc_poster_packet(data, bound)
         if image_type == "image/png":
-            return png_packet(data, bound)
+            return png_packet(data, bound, MAX_SOURCE_PIXELS, animate and not thumb)
         if image_type == "image/jpeg":
             return jpeg_packet(data, bound)
         if image_type == "image/webp":

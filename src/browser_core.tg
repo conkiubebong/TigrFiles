@@ -206,6 +206,8 @@ def preview_type(name: str) -> str:
     ext: str = host.path_ext(name).lower()
     if ext == ".png":
         return "image/png"
+    if ext == ".apng":
+        return "image/apng"
     if ext == ".jpg" or ext == ".jpeg":
         return "image/jpeg"
     if ext == ".gif":
