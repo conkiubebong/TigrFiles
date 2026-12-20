@@ -12,7 +12,11 @@
 #define EXPORT __declspec(dllexport)
 typedef HANDLE OutputThread;
 #else
+#include <fcntl.h>
 #include <pthread.h>
+#include <sys/mman.h>
+#include <sys/stat.h>
+#include <unistd.h>
 #define EXPORT __attribute__((visibility("default")))
 typedef pthread_t OutputThread;
 #endif
@@ -37,6 +41,7 @@ typedef struct {
     ma_device device;
     OutputThread startup;
     const uint8_t *samples;
+    size_t mapped_size;
     uint32_t frames;
     uint32_t rate;
     uint32_t channels;
@@ -111,6 +116,53 @@ EXPORT PcmOutput *tigr_pcm_open(const uint8_t *samples, uint32_t frames, uint32_
     return NULL;
 }
 
+static void release_mapping(const void *samples, size_t size) {
+#ifdef _WIN32
+    (void)size;
+    UnmapViewOfFile(samples);
+#else
+    munmap((void *)samples, size);
+#endif
+}
+
+#ifdef _WIN32
+EXPORT PcmOutput *tigr_pcm_open_file(const wchar_t *path, uint32_t frames, uint32_t rate, uint32_t channels, int muted) {
+#else
+EXPORT PcmOutput *tigr_pcm_open_file(const char *path, uint32_t frames, uint32_t rate, uint32_t channels, int muted) {
+#endif
+    size_t size = (size_t)frames * channels * sizeof(int16_t);
+    if (!path || !frames || (channels != 1 && channels != 2) || size > 128u * 1024u * 1024u) return NULL;
+    const uint8_t *samples = NULL;
+#ifdef _WIN32
+    HANDLE file = CreateFileW(path, GENERIC_READ, FILE_SHARE_READ, NULL, OPEN_EXISTING, FILE_FLAG_OPEN_REPARSE_POINT, NULL);
+    if (file == INVALID_HANDLE_VALUE) return NULL;
+    BY_HANDLE_FILE_INFORMATION info;
+    if (GetFileType(file) == FILE_TYPE_DISK && GetFileInformationByHandle(file, &info) &&
+        !(info.dwFileAttributes & FILE_ATTRIBUTE_REPARSE_POINT) && !info.nFileSizeHigh && info.nFileSizeLow == size) {
+        HANDLE mapping = CreateFileMappingW(file, NULL, PAGE_READONLY, 0, 0, NULL);
+        if (mapping) {
+            samples = MapViewOfFile(mapping, FILE_MAP_READ, 0, 0, size);
+            CloseHandle(mapping);
+        }
+    }
+    CloseHandle(file);
+#else
+    int file = open(path, O_RDONLY | O_CLOEXEC | O_NOFOLLOW | O_NONBLOCK);
+    if (file < 0) return NULL;
+    struct stat info;
+    if (fstat(file, &info) == 0 && S_ISREG(info.st_mode) && info.st_size == (off_t)size) {
+        void *mapping = mmap(NULL, size, PROT_READ, MAP_PRIVATE, file, 0);
+        if (mapping != MAP_FAILED) samples = mapping;
+    }
+    close(file);
+#endif
+    if (!samples) return NULL;
+    PcmOutput *pcm = tigr_pcm_open(samples, frames, rate, channels, muted);
+    if (pcm) pcm->mapped_size = size;
+    else release_mapping(samples, size);
+    return pcm;
+}
+
 EXPORT void tigr_pcm_close(PcmOutput *pcm) {
     if (!pcm) return;
 #ifdef _WIN32
@@ -120,6 +172,7 @@ EXPORT void tigr_pcm_close(PcmOutput *pcm) {
     pthread_join(pcm->startup, NULL);
 #endif
     if (atomic_load(&pcm->ready) == 1) ma_device_uninit(&pcm->device);
+    if (pcm->mapped_size) release_mapping(pcm->samples, pcm->mapped_size);
     free(pcm);
 }
 

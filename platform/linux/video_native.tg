@@ -23,6 +23,14 @@ def tigr_pcm_open(samples: int, frames: i32, rate: i32, channels: i32, mute: i32
     pass
 
 @extern("C", dll="libtigr_video.so")
+def tigr_pcm_open_file(path: list[u8], frames: i32, rate: i32, channels: i32, mute: i32) -> int:
+    pass
+
+def pcm_open_file(path: str, frames: int, rate: int, channels: int, muted: bool) -> int:
+    """Map a checked PCM stage into the native audio player."""
+    return tigr_pcm_open_file(path.encode_utf8z(), i32(frames), i32(rate), i32(channels), i32(int(muted)))
+
+@extern("C", dll="libtigr_video.so")
 def tigr_pcm_close(player: int) -> None:
     pass
 

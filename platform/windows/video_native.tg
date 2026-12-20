@@ -1,3 +1,5 @@
+from tigrfs_windows import _w
+
 @extern("C", dll="tigr_video.dll")
 def tigr_video_open(path: int, format: i32, mute: i32) -> int:
     pass
@@ -21,6 +23,14 @@ def tigr_video_poll(player: int, pixels: int, capacity: i32, state: int) -> i32:
 @extern("C", dll="tigr_video.dll")
 def tigr_pcm_open(samples: int, frames: i32, rate: i32, channels: i32, mute: i32) -> int:
     pass
+
+@extern("C", dll="tigr_video.dll")
+def tigr_pcm_open_file(path: list[u16], frames: i32, rate: i32, channels: i32, mute: i32) -> int:
+    pass
+
+def pcm_open_file(path: str, frames: int, rate: int, channels: int, muted: bool) -> int:
+    """Map a checked PCM stage into the native audio player using a Unicode path."""
+    return tigr_pcm_open_file(_w(path), i32(frames), i32(rate), i32(channels), i32(int(muted)))
 
 @extern("C", dll="tigr_video.dll")
 def tigr_pcm_close(player: int) -> None:

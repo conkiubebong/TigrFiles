@@ -1,0 +1,101 @@
+"""Decode a checked FLAC into bounded, file-backed PCM for native playback."""
+
+import browser_host as host
+import mem
+from dmiv._flac_meta import FlacInfo, _probe_native_flac
+from dmiv._flac_wave import _WaveSink, _decode_flac_wave
+from dmiv._media_stream import _PagedMediaInput
+from dmiv._pcm_wave import _WaveLayout
+from file_operations import same_info
+from zip_sys import sys_close, sys_create, sys_open_read, sys_read_at, sys_size, sys_write
+
+PCM_STAGE_PREFIX = ".tigr-files-pcm-"
+FLAC_INPUT_BYTES = 67108864
+FLAC_PCM_BYTES = 134217728
+FLAC_PAGE_BYTES = 65536
+
+class FlacPlaybackSink(_WaveSink):
+    """Send interleaved little-endian PCM16 to the stage one verified block at a time."""
+
+    output: int
+    frames: int
+
+    def __init__(self, output: int) -> None:
+        super().__init__(FLAC_PCM_BYTES)
+        self.output = output
+        self.frames = 0
+
+    def validate(self, layout: _WaveLayout, frames: int) -> None:
+        if frames > self.budget // (layout.channels * 2):
+            raise ValueError("FLAC playback exceeds the decoded audio budget")
+
+    def begin(self, layout: _WaveLayout) -> None:
+        pass
+
+    def emit(self, layout: _WaveLayout, samples: list[int], frames: int) -> None:
+        block: list[int] = []
+        shift: int = 16 - layout.depth
+        for index in range(frames):
+            for channel in range(layout.channels):
+                sample: int = samples[channel * frames + index]
+                word: int = sample << shift if shift >= 0 else sample >> -shift
+                block.append(word & 255)
+                block.append((word >> 8) & 255)
+        if not sys_write(self.output, block):
+            raise ValueError("Could not write the decoded audio block")
+
+    def finish(self, layout: _WaveLayout, frames: int) -> None:
+        self.frames = frames
+
+def flac_read_page(handle: int, buffer: int, offset: int, count: int) -> None:
+    """Supply one exact source page to the DMIV decoder."""
+    page: list[int] = sys_read_at(handle, offset, count)
+    if len(page) != count:
+        raise ValueError("FLAC source changed while decoding")
+    mem.write_u8s(buffer, page, 0, count)
+
+def run_pcm_flac(path: str, directory: str) -> None:
+    """Publish a stage filename only after DMIV has validated the complete FLAC."""
+    target: str = ""
+    try:
+        if not host.path_base(directory).startswith(PCM_STAGE_PREFIX) or host.lstat(directory).kind != host.FILE_DIR:
+            return
+        original = host.lstat(path)
+        if not original.is_file() or original.size < 1 or original.size > FLAC_INPUT_BYTES:
+            return
+        source: int = sys_open_read(path)
+        if source == -1:
+            return
+        page: int = mem.alloc(FLAC_PAGE_BYTES)
+        try:
+            if page == 0 or sys_size(source) != original.size:
+                return
+            input: _PagedMediaInput = _PagedMediaInput(source, original.size, page, flac_read_page, FLAC_PAGE_BYTES)
+            empty: list[int] = []
+            info: FlacInfo = _probe_native_flac(input, empty)
+            if info.channels not in [1, 2] or info.sample_rate < 4000 or info.sample_rate > 192000:
+                return
+            layout: _WaveLayout = _WaveLayout(info.sample_rate, info.channels, info.bit_depth, info.channel_mask, info.explicit_mask)
+            target = host.make_temp_file(directory, "audio-")
+            output: int = sys_create(target)
+            if output == -1:
+                raise ValueError("Could not open the decoded audio output")
+            sink: FlacPlaybackSink = FlacPlaybackSink(output)
+            try:
+                _decode_flac_wave(input, empty, info, layout, sink)
+            finally:
+                sys_close(output)
+            if not same_info(original, host.lstat(path)) or host.lstat(target).size != sink.frames * info.channels * 2:
+                raise ValueError("FLAC source or output changed")
+            print("pcm|" + str(info.sample_rate) + "|" + str(info.channels) + "|" + str(sink.frames) + "|" + host.path_base(target))
+            target = ""
+        finally:
+            if page != 0:
+                mem.free(page)
+            sys_close(source)
+    except Exception:
+        if target != "":
+            try:
+                host.remove_file(target)
+            except Exception:
+                pass

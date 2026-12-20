@@ -9,7 +9,7 @@ from tigr_http._bytes import utf8
 from video_native import tigr_pcm_control, tigr_video_close, tigr_video_control, tigr_video_open, tigr_video_poll, tigr_video_seek
 from video_stage import VideoStage
 from workspace_avc import WorkspaceAvc
-from workspace_pcm import WorkspacePcm
+from workspace_pcm import PCM_FLAC_FORMAT, PCM_WAVE_FORMAT, WorkspacePcm
 
 VIDEO_WIDTH = 320
 VIDEO_HEIGHT = 180
@@ -32,11 +32,11 @@ def video_format(path: str) -> int:
     if suffix == ".flv":
         return 5
     if suffix == ".wav":
-        return 6
+        return PCM_WAVE_FORMAT
     if suffix == ".mp3":
         return 7
     if suffix == ".flac":
-        return 8
+        return PCM_FLAC_FORMAT
     if suffix == ".aac":
         return 9
     if suffix == ".m4a":
@@ -137,8 +137,9 @@ class WorkspaceVideo:
         """Try the bounded Tigr backend for the known local formats."""
         if format == 0:
             self.avc.path = actual
-        elif format == 6:
+        elif format in [PCM_WAVE_FORMAT, PCM_FLAC_FORMAT]:
             self.pcm.path = actual
+            self.pcm.format = format
         else:
             self.open_mpv(actual, format)
 
@@ -187,8 +188,9 @@ class WorkspaceVideo:
             self.open_mpv(avc_path, 0)
         if self.pcm.failed:
             original: str = self.pcm.path
+            audio_format: int = self.pcm.format
             self.pcm.cancel()
-            self.open_mpv(original, 6)
+            self.open_mpv(original, audio_format)
         if self.avc.frames > 0:
             self.poll_avc()
             return

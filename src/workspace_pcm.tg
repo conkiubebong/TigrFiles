@@ -1,4 +1,4 @@
-"""Prepare bounded PCM WAVE samples off the UI thread using the pinned DMIV parser."""
+"""Prepare WAVE or FLAC off the UI thread and lend PCM to the audio device."""
 
 import browser_host as host
 import mem
@@ -8,10 +8,14 @@ from dmiv._wave_input import _read_wave_clip
 from preview_packet import append_preview_u32, preview_u32
 from preview_pipe import write_preview_packet
 from proc_command import ProcCommand, ProcResult
-from video_native import tigr_pcm_close, tigr_pcm_open, tigr_pcm_poll
+from pcm_flac import FLAC_PCM_BYTES, PCM_STAGE_PREFIX
+from tigr_http._bytes import decode_all, utf8_valid
+from video_native import pcm_open_file, tigr_pcm_close, tigr_pcm_open, tigr_pcm_poll
 
 PCM_BYTES = 8388608
 PCM_HEADER = 12
+PCM_WAVE_FORMAT = 6
+PCM_FLAC_FORMAT = 8
 
 def wave_packet(data: list[int]) -> list[int]:
     """Carry 16-bit mono or stereo samples with their rate and frame count."""
@@ -41,10 +45,12 @@ def run_pcm_wave(path: str) -> None:
         pass
 
 class WorkspacePcm:
-    """Own asynchronous WAVE preparation and the PCM buffer used by the output device."""
+    """Own asynchronous preparation and the audio device's borrowed data."""
 
     child: ProcChild
     path: str
+    format: int
+    directory: str
     running: bool
     abandoned: bool
     failed: bool
@@ -55,6 +61,8 @@ class WorkspacePcm:
     def __init__(self) -> None:
         self.child = ProcChild()
         self.path = ""
+        self.format = -1
+        self.directory = ""
         self.running = False
         self.abandoned = False
         self.failed = False
@@ -72,17 +80,27 @@ class WorkspacePcm:
             if self.child.pump(0):
                 return
             self.running = False
-            if not self.abandoned:
+            if self.abandoned:
+                self.clean_stage()
+            else:
                 result: ProcResult = self.child.result()
                 self.failed = not result.success() or result.stdout_truncated
                 if not self.failed:
-                    self.failed = not self.accept(result.stdout, muted)
+                    try:
+                        self.failed = not (self.accept_file(result.stdout, muted) if self.format == PCM_FLAC_FORMAT else self.accept(result.stdout, muted))
+                    except Exception:
+                        self.failed = True
         if self.pending() and not self.running:
             try:
                 command: ProcCommand = ProcCommand(host.module_path())
                 command.args = ["--pcm-wave", self.path]
                 command.timeout_ms = 10000
                 command.max_output = PCM_BYTES + PCM_HEADER
+                if self.format == PCM_FLAC_FORMAT:
+                    self.directory = host.real_path(host.make_temp_dir("", PCM_STAGE_PREFIX))
+                    command.args = ["--pcm-flac", self.path, self.directory]
+                    command.timeout_ms = 30000
+                    command.max_output = 1024
                 self.child = proc_spawn(command)
                 self.running = True
                 self.abandoned = False
@@ -113,9 +131,45 @@ class WorkspacePcm:
         self.handle = tigr_pcm_open(self.buffer, i32(frames), i32(rate), i32(channels), i32(1 if muted else 0))
         return self.handle != 0
 
+    def accept_file(self, packet: list[int], muted: bool) -> bool:
+        """Check worker metadata and map the PCM stage without copying decoded samples."""
+        if not utf8_valid(packet, 0, len(packet)):
+            return False
+        fields: list[str] = decode_all(packet).strip().split("|")
+        if len(fields) != 5 or fields[0] != "pcm":
+            return False
+        rate: int = int(fields[1])
+        channels: int = int(fields[2])
+        frames: int = int(fields[3])
+        name: str = fields[4]
+        if rate < 4000 or rate > 192000 or channels not in [1, 2] or frames <= 0 or frames > FLAC_PCM_BYTES // (channels * 2):
+            return False
+        if not name.startswith("audio-") or "/" in name or "\\" in name or ":" in name or chr(0) in name:
+            return False
+        path: str = host.path_join(self.directory, name)
+        info = host.lstat(path)
+        if not info.is_file() or info.size != frames * channels * 2:
+            return False
+        self.buffer = mem.alloc(20)
+        if self.buffer == 0:
+            return False
+        self.status = self.buffer
+        self.handle = pcm_open_file(path, frames, rate, channels, muted)
+        return self.handle != 0
+
+    def clean_stage(self) -> None:
+        """Release private decoded samples after the worker and device are done."""
+        if self.directory != "":
+            try:
+                host.remove_all(self.directory)
+            except Exception:
+                pass
+            self.directory = ""
+
     def cancel(self) -> None:
         """Stop audio before releasing its borrowed buffer."""
         self.path = ""
+        self.format = -1
         self.failed = False
         if self.running and not self.abandoned:
             self.child.kill()
@@ -127,6 +181,8 @@ class WorkspacePcm:
             mem.free(self.buffer)
             self.buffer = 0
             self.status = 0
+        if not self.running:
+            self.clean_stage()
 
     def stop(self) -> None:
         """Reap the worker when the workspace closes."""
@@ -134,3 +190,4 @@ class WorkspacePcm:
         if self.running:
             self.child.wait()
             self.running = False
+            self.clean_stage()

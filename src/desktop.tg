@@ -34,6 +34,7 @@ from desktop_ops_smoke import OperationSmoke, locate
 from workspace_smoke import WorkspaceSmoke
 from workspace_avc import run_avc_clip
 from workspace_pcm import run_pcm_wave
+from pcm_flac import run_pcm_flac
 from workspace_session import SessionStore, workspace_state_directory
 from session_smoke import prepare_session_smoke
 from media_smoke import MediaSmoke
@@ -90,6 +91,9 @@ def main() -> None:
         return
     if len(args) == 2 and args[0] == "--pcm-wave":
         run_pcm_wave(args[1])
+        return
+    if len(args) == 3 and args[0] == "--pcm-flac":
+        run_pcm_flac(args[1], args[2])
         return
     if len(args) in [5, 6, 7] and args[0] == "--preview-worker":
         page: int = int(args[5]) if len(args) >= 6 else 0
