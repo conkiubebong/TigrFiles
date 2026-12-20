@@ -37,8 +37,12 @@ Truyền đường dẫn tệp cho chương trình native để mở thư mục 
 
 ```sh
 sh ./register-launcher.sh install
+sh ./register-launcher.sh set-default
+sh ./register-launcher.sh restore-default
 sh ./register-launcher.sh remove
 ```
+
+`set-default` là tùy chọn trên Debian. Chạy sau `install` trong phiên desktop có `xdg-mime` để dùng Tigr Files mở thư mục theo liên kết `inode/directory`. `restore-default` gỡ ưu tiên Tigr và giữ thứ tự các trình mở còn lại. `remove` cũng thực hiện bước này khi gỡ mục ứng dụng. Nếu desktop có thiết lập ưu tiên riêng, lệnh báo lỗi và khôi phục cấu hình trước lần thử. Liên kết ZIP giữ nguyên. [Đặc tả ứng dụng mặc định XDG](https://specifications.freedesktop.org/mime-apps/latest/default.html)
 
 Cả hai lệnh đăng ký chỉ áp dụng cho tài khoản đang dùng. Hãy đăng ký lại nếu chuyển gói sang đường dẫn mới. Bộ kiểm thử `node tests/launch.mjs` chạy qua các đối số thật của chương trình và kiểm hàng đích trên cửa sổ native.
 
@@ -220,7 +224,7 @@ Tigr Files dùng DMIV để tạo ảnh thu nhỏ và ảnh tĩnh trong khung xe
 
 ```powershell
 pwsh -File ./build.ps1
-Get-Content out/dist/SHA256SUMS-0.88.0
+Get-Content out/dist/SHA256SUMS-0.89.0
 ```
 
 Nếu checkout module nằm ở vị trí khác, truyền `-ModuleRoot` và `-HttpRepo`. Script kiểm SHA-256 của nguồn libwebp trước khi biên dịch bộ giải mã CPU đi kèm. Hai gói portable chứa bộ giải mã, tài sản giao diện, font DejaVu và thông báo giấy phép. Mỗi gói ghi phiên bản compiler, commit, target và thời điểm build trong `build.json`.
