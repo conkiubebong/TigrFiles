@@ -13,11 +13,18 @@ const windows=process.platform==="win32";
 const qa=await mkdtemp(join(output,"mcp-scroll-"));
 const root=join(qa,"workspace"), state=join(qa,"state");
 const rowCount = process.env.TIGR_SCROLL_LARGE_FIXTURE === "1" ? 5201 : 220;
+const testPan = process.env.TIGR_TEST_COLUMN_PAN === "1";
+const folders = Array.from({length:7}, (_, index) => "level-" + (index + 1));
 const rowName = index => "row-" + String(index).padStart(String(rowCount - 1).length,"0") + ".txt";
 await mkdir(root);
 for (let start = 0; start < rowCount; start += 100) {
   await Promise.all(Array.from({length:Math.min(100,rowCount-start)}, (_, index) =>
     writeFile(join(root,rowName(start+index)),"scroll fixture")));
+}
+if (testPan) {
+  const deep = join(root,...folders);
+  await mkdir(deep,{recursive:true});
+  await writeFile(join(deep,"deep-leaf.txt"),"horizontal scrolling fixture");
 }
 const apps=[];
 async function x11id() {
@@ -98,6 +105,52 @@ async function waitOffset(app, label, predicate, region = () => true) {
   return thumb(widgets,label,region).state.offset_pixels;
 }
 
+async function clickColumnText(app, text) {
+  const isRow = w => w.painted && w.label === text && w.x >= 196 && w.x < 930 && w.y >= 231;
+  const widgets = await until(app, w => w.some(isRow));
+  const row = widgets.find(isRow);
+  await perform(app,"click",Math.max(197,row.x - 11),row.y + 4);
+}
+
+async function horizontalWheel(app, direction, shift = false) {
+  const amount = direction * 480;
+  if (windows) await perform(app,shift ? "wheel-shift" : "wheel-x",300,380,(shift ? -amount : amount) & 0xffff);
+  else await perform(app,shift ? "wheel-shift" : direction < 0 ? "pan-left" : "pan-right",300,380);
+}
+
+async function verifyColumnPan(app, proof) {
+  const pan = "Scroll columns horizontally";
+  for (const folder of folders) await clickColumnText(app,folder);
+  await until(app,w => w.some(x => x.painted && x.label === "deep-leaf.txt"));
+  const end = await waitOffset(app,pan,s => s.offset_pixels === s.limit_pixels && s.limit_pixels > 0);
+  proof.columnPanLimit = end;
+  const [intermediate] = await Promise.all([
+    waitOffset(app,pan,s => s.target_pixels < s.offset_pixels && s.offset_pixels < end),
+    horizontalWheel(app,-1),
+  ]);
+  proof.columnPanIntermediate = intermediate;
+  const leftward = await waitOffset(app,pan,s => s.offset_pixels < end && s.offset_pixels === s.target_pixels);
+  await hit(app,"+");
+  await until(app,w => w.filter(x => x.label === "workspace" && x.y === 18).length === 2);
+  await hit(app,"workspace",w => w.y === 18 && w.x < 200);
+  assert.equal(await waitOffset(app,pan,s => s.offset_pixels === s.target_pixels),leftward);
+  proof.columnPanRetainedOnTabSwitch = true;
+
+  await horizontalWheel(app,1);
+  await waitOffset(app,pan,s => s.offset_pixels === s.target_pixels && s.offset_pixels === end);
+  const bar = thumb(await rpc(app),pan);
+  const grip = Math.max(16,Math.floor(bar.w * bar.w / (bar.w + end)));
+  await perform(app,"drag-to",bar.x + bar.w - Math.floor(grip / 2),bar.y + 4,bar.x + 2,bar.y + 4);
+  await waitOffset(app,pan,s => s.offset_pixels === 0 && s.target_pixels === 0);
+  await until(app,w => w.some(x => x.painted && x.label === folders[0] && x.y >= 231));
+  proof.columnPanDraggedToStart = true;
+
+  await horizontalWheel(app,1,true);
+  await waitOffset(app,pan,s => s.offset_pixels === s.target_pixels && s.offset_pixels > 0);
+  assert.equal(thumb(await rpc(app),"Scroll column workspace").state.offset_pixels,0);
+  proof.columnPanShiftWheel = true;
+}
+
 const proof = {rowCount};
 try {
   const app = await open();
@@ -147,6 +200,7 @@ try {
   await wheel(app,280,390,480);
   await waitOffset(app,"Scroll column workspace",s => s.offset_pixels === 0);
   proof.millerBothDirections = true;
+  if (testPan) await verifyColumnPan(app,proof);
 
   await close(app);
   await writeFile(join(output,"scroll-mcp.json"),JSON.stringify(proof,null,2));
