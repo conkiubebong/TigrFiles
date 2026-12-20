@@ -62,6 +62,13 @@ class PortablePanel:
             self.scan()
         ui.open_modal(tr(PORTABLE_DEVICES))
 
+    def open_device(self, ui: Ui, root: str, row: PortableRow) -> None:
+        """Open the selected sidebar device without rescanning the inventory."""
+        self.folder = root
+        if not self.job.running:
+            self.select_device(row)
+        ui.open_modal(tr(PORTABLE_DEVICES))
+
     def read_folder(self, route: list[PortableRow], more: bool = False) -> None:
         parent: str = route[-1].id if len(route) > 0 else ""
         if self.job.start("folder", [self.device.id, parent, str(self.next if more else 0)]):
@@ -71,6 +78,13 @@ class PortablePanel:
 
     def select_device(self, row: PortableRow) -> None:
         self.device = row
+        self.rows = []
+        self.trail = []
+        self.requested = []
+        self.page = 0
+        self.next = 0
+        self.selected = -1
+        self.write_form = ""
         if host.IS_WINDOWS:
             self.read_folder([])
         elif self.job.start("mount", [row.id]):

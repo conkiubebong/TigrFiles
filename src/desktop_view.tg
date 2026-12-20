@@ -20,6 +20,7 @@ from launcher_preferences import LauncherEntry, LauncherPreferences
 from machine_places import MachinePlace, MachinePlaces, MachineTreeRow
 from network_panel import NETWORK, NetworkPanel
 from portable_panel import PORTABLE_DEVICES, PortablePanel
+from portable_worker import PortableRow
 from file_drag import FileDrag
 from native_clipboard import NativeClipboard
 from native_drop import NativeDrop
@@ -1398,7 +1399,7 @@ class DesktopView:
         place: MachinePlace = row.place
         indent: int = min(row.level * 13, max(0, width - 124))
         x: int = 13 + indent
-        title: str = tr(place.name) if row.level == 0 else place.name
+        title: str = tr(place.name) if row.relative == "" and (place.kind == "folder" or place.name == "Hệ thống tệp") else place.name
         tree = self.machine_places.tree
         expanded: bool = place.path in tree.branches and tree.branches[place.path].open
         pending: bool = expanded and tree.branches[place.path].request != 0
@@ -1423,25 +1424,33 @@ class DesktopView:
         if ui.last.clicked:
             self.open_machine_place(pane, row, ui.mod_ctrl())
 
+    def machine_group(self, ui: Ui, key: str, title: str, x: int, y: int, width: int, opened: bool) -> bool:
+        """Allow the section name and its disclosure to toggle the branch."""
+        toggle: bool = branch_disclosure(ui, "expand-" + key, x, y + 1, title, opened, False)
+        clicked: bool = action(ui, key, title, x + 36, y, width - x - 50, 26, self.small, opened)
+        if key == "machine-network":
+            outlined(ui, x + 25, y + 5, 14, 10, 2, SURFACE, ACCENT)
+            rect(ui, x + 28, y + 17, 8, 2, 1, ACCENT)
+        else:
+            outlined(ui, x + 25, y + 5, 14, 14, 3, SURFACE, ACCENT)
+            label(ui, x + 27, y + 5, 12, "›", self.small, ACCENT)
+        return toggle or clicked
+
     def draw_machine_places(self, ui: Ui, pane: DesktopPane, width: int, height: int, top: int) -> int:
         """Keep volume enumeration outside the draw loop and scroll only the expanded list."""
         places: MachinePlaces = self.machine_places
         title: str = tr("Máy tính này")
         if action(ui, "machine-places", ("⌄ " if places.opened else "› ") + title, 12, top, width - 53, 29, self.small, places.opened, access_name=title):
             places.opened = not places.opened
-        if not places.opened:
-            places.tree.job.poll("", "", "", "tree")
-            return top + 34
-        if action(ui, "machine-refresh", "↻", width - 38, top, 25, 29, self.small, access_name=tr("Cập nhật ổ đĩa")):
+            places.scroll = 0
+            places.tree.dirty = True
+        if places.opened and action(ui, "machine-refresh", "↻", width - 38, top, 25, 29, self.small, access_name=tr("Cập nhật ổ đĩa")):
             places.request(True)
-        if not places.ready:
-            status: str = tr("Không đọc được danh sách ổ đĩa.") if places.inventory.failed else tr("Đang đọc ổ đĩa…")
-            label(ui, 21, top + 40, width - 37, status, self.small, MUTED)
-            return top + 63
-        places.tree.poll(places.locations, places.shares, self.settings.show_hidden)
+        places.tree.poll(places.locations, places.shares, places.devices, places.opened, self.settings.show_hidden)
         start: int = top + 34
-        if places.inventory.failed:
-            label(ui, 21, start + 4, width - 37, tr("Không đọc được danh sách ổ đĩa."), self.small, MUTED)
+        if places.opened and (places.inventory.failed or not places.ready):
+            status: str = tr("Không đọc được danh sách ổ đĩa.") if places.inventory.failed else tr("Đang đọc ổ đĩa…")
+            label(ui, 21, start + 4, width - 37, status, self.small, MUTED)
             start += 22
         total: int = len(places.tree.rows) * 27
         visible: int = min(total, min(310, max(54, height - start - 112)))
@@ -1462,13 +1471,26 @@ class DesktopView:
             kind: str = row.place.kind
             x: int = 13 + min(row.level * 13, max(0, width - 124))
             if kind == "network-header":
-                if action(ui, "machine-network", tr("Mạng"), x, y, width - x - 14, 26, self.small):
+                if self.machine_group(ui, "machine-network", tr("Mạng"), x, y, width, places.tree.network_open):
+                    places.tree.network_open = not places.tree.network_open
+                    places.tree.dirty = True
+            elif kind == "browse-network":
+                if action(ui, "machine-browse-network", tr(row.place.name), x + 24, y, width - x - 38, 26, self.small):
                     self.network.open(ui)
+            elif kind == "linux-header":
+                if self.machine_group(ui, "machine-linux", row.place.name, x, y, width, places.tree.linux_open):
+                    places.tree.linux_open = not places.tree.linux_open
+                    places.tree.dirty = True
             elif kind == "portable":
-                if action(ui, "machine-portable", tr(PORTABLE_DEVICES), x, y, width - x - 14, 26, self.small):
+                if action(ui, "machine-portable", tr(PORTABLE_DEVICES), x + 24, y, width - x - 38, 26, self.small):
                     self.portable.open(ui, self.root)
+            elif kind == "device":
+                if action(ui, "machine-" + row.key, row.place.name, x + 36, y, width - x - 50, 26, self.small):
+                    self.portable.open_device(ui, self.root, PortableRow("device", row.place.path, row.place.name, -1))
+                outlined(ui, x + 29, y + 5, 9, 15, 2, SURFACE, ACCENT)
+                rect(ui, x + 32, y + 17, 3, 1, 0, ACCENT)
             elif kind == "ext4":
-                if action(ui, "machine-ext4", tr("Linux · Ảnh ext4"), x, y, width - x - 14, 26, self.small):
+                if action(ui, "machine-ext4", tr(row.place.name), x + 24, y, width - x - 38, 26, self.small):
                     self.ext4.open(ui)
             elif kind == "more" or kind == "retry":
                 if action(ui, row.key, tr(row.place.name), x, y, width - x - 14, 26, self.small):
@@ -3141,7 +3163,7 @@ class DesktopView:
         if pane.mode != 3 and not ui.modal_is_open(LAUNCHER):
             self.search.leave()
         sidebar: int = min(self.side_width, width * 27 // 100) if self.sidebar_open and width >= 620 else 45 if width >= 450 else 0
-        self.machine_places.tick(sidebar >= 100 and self.machine_places.opened)
+        self.machine_places.tick(sidebar >= 100)
         preview: int = min(self.preview_width, width * 35 // 100) if self.show_preview and width >= 720 else 0
         if sidebar > 0:
             self.draw_places(ui, pane, height, sidebar)

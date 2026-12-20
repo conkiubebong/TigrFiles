@@ -8,6 +8,7 @@ from browser_process import ProcChild, proc_spawn
 from file_operations import nested_path
 from folder_worker import FolderJob
 from hexcodec import bytes_to_hex
+from portable_worker import PortableJob, PortableRow
 from proc_command import ProcCommand
 from tigr_http._bytes import utf8
 
@@ -193,6 +194,8 @@ class MachineTree:
     dirty: bool
     hidden: bool
     sequence: int
+    network_open: bool
+    linux_open: bool
 
     def __init__(self) -> None:
         self.branches = {}
@@ -201,6 +204,8 @@ class MachineTree:
         self.dirty = True
         self.hidden = False
         self.sequence = 0
+        self.network_open = False
+        self.linux_open = False
 
     def schedule(self, branch: MachineBranch, more: bool = False) -> None:
         """Supersede any previous request for this branch."""
@@ -273,25 +278,38 @@ class MachineTree:
     def append_message(self, row: MachineTreeRow, kind: str, name: str) -> None:
         self.rows.append(MachineTreeRow(MachinePlace(row.place.path, name, kind), row.root, row.relative, row.key + "#" + kind, row.level + 1))
 
-    def rebuild(self, locations: list[MachinePlace], shares: list[MachinePlace]) -> None:
+    def append_location(self, place: MachinePlace, key: str) -> None:
+        self.append_place(MachineTreeRow(place, place.path, "", key + chr(0) + place.path, 1))
+
+    def rebuild(self, locations: list[MachinePlace], shares: list[MachinePlace], devices: list[PortableRow], opened: bool) -> None:
         self.rows = []
-        for place in locations:
-            key: str = (place.name if place.kind == "folder" else place.kind) + chr(0) + place.path
-            self.append_place(MachineTreeRow(place, place.path, "", key, 0))
+        if opened:
+            for place in locations:
+                if place.kind == "folder":
+                    self.append_location(place, place.name)
+            for device in devices:
+                self.rows.append(MachineTreeRow(MachinePlace(device.id, device.name, "device"), "", "", "device" + chr(0) + device.id, 1))
+            for place in locations:
+                if place.kind != "folder":
+                    self.append_location(place, place.kind)
+            self.rows.append(MachineTreeRow(MachinePlace("", "Thiết bị di động", "portable"), "", "", "portable", 1))
         self.rows.append(MachineTreeRow(MachinePlace("", "Mạng", "network-header"), "", "", "network", 0))
-        for share in shares:
-            self.append_place(MachineTreeRow(share, share.path, "", share.kind + chr(0) + share.path, 0))
-        self.rows.append(MachineTreeRow(MachinePlace("", "Thiết bị di động", "portable"), "", "", "portable", 0))
-        self.rows.append(MachineTreeRow(MachinePlace("", "Linux · Ảnh ext4", "ext4"), "", "", "ext4", 0))
+        if self.network_open:
+            for share in shares:
+                self.append_location(share, "share")
+            self.rows.append(MachineTreeRow(MachinePlace("", "Duyệt mạng…", "browse-network"), "", "", "browse-network", 1))
+        self.rows.append(MachineTreeRow(MachinePlace("", "Linux", "linux-header"), "", "", "linux", 0))
+        if self.linux_open:
+            self.rows.append(MachineTreeRow(MachinePlace("", "Ảnh và thiết bị ext4…", "ext4"), "", "", "ext4", 1))
         self.dirty = False
 
-    def poll(self, locations: list[MachinePlace], shares: list[MachinePlace], show_hidden: bool) -> None:
+    def poll(self, locations: list[MachinePlace], shares: list[MachinePlace], devices: list[PortableRow], opened: bool, show_hidden: bool) -> None:
         """Refresh the visible outline and advance a single nonblocking read."""
         if self.hidden != show_hidden:
             self.hidden = show_hidden
             self.dirty = True
         if self.dirty:
-            self.rebuild(locations, shares)
+            self.rebuild(locations, shares, devices, opened)
         for row in self.rows:
             if row.place.kind not in ["folder", "drive", "network"] or row.place.path not in self.branches:
                 continue
@@ -310,7 +328,7 @@ class MachineTree:
                     branch.entries = branch.entries + listing.entries if branch.next_page else listing.entries
                     branch.stamp = listing.stamp
                     branch.cursor = listing.cursor
-                self.rebuild(locations, shares)
+                self.rebuild(locations, shares, devices, opened)
             return
         self.job.poll("", "", "", "tree")
 
@@ -326,6 +344,9 @@ class MachinePlaces:
     inventory: MachineInventory
     due: int
     full_refresh: bool
+    device_scan: PortableJob
+    devices: list[PortableRow]
+    device_due: int
 
     def __init__(self) -> None:
         self.opened = False
@@ -337,6 +358,9 @@ class MachinePlaces:
         self.inventory = MachineInventory()
         self.due = 0
         self.full_refresh = True
+        self.device_scan = PortableJob()
+        self.devices = []
+        self.device_due = 0
 
     def request(self, known: bool, delay: int = 0) -> None:
         """Coalesce device bursts while keeping a pending manual refresh."""
@@ -345,15 +369,22 @@ class MachinePlaces:
         elif known:
             self.due = host.monotonic_millis()
         self.full_refresh = self.full_refresh or known
+        self.device_due = host.monotonic_millis() + delay
 
     def tick(self, visible: bool) -> None:
         now: int = host.monotonic_millis()
         if self.inventory.poll(now):
             self.accept()
-        if visible and not self.inventory.active and self.due >= 0 and now >= self.due:
+        if self.device_scan.poll() and self.device_scan.outcome == "rows":
+            self.devices = self.device_scan.rows
+            self.tree.dirty = True
+        if visible and (self.opened or self.tree.network_open) and not self.inventory.active and self.due >= 0 and now >= self.due:
             self.inventory.start(self.full_refresh, now)
             self.due = -1
             self.full_refresh = False
+        if visible and self.opened and not self.device_scan.running and now >= self.device_due:
+            self.device_scan.start("devices", [])
+            self.device_due = now + 15000
 
     def accept(self) -> None:
         """Replace the mount snapshot and retain unchanged tree expansion state."""
@@ -367,7 +398,7 @@ class MachinePlaces:
         for place in self.inventory.entries:
             if place.kind == "network":
                 shares.append(place)
-            else:
+            if place.kind != "network" or host.IS_WINDOWS:
                 locations.append(place)
             if place.kind != "folder":
                 current_drives[place.path.lower() if host.IS_WINDOWS else place.path] = True

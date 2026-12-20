@@ -133,7 +133,7 @@ Khi kéo trong cùng cửa sổ, thả để **di chuyển**, giữ **Ctrl** đ�
 
 ### Máy tính này
 
-Bung **This PC** ở thanh bên để mở các thư mục chuẩn, ổ đĩa đã gắn và các điểm gắn thư mục mạng. Windows dùng đường dẫn thư mục do Shell cấu hình và hiển thị nhãn của ổ cố định khi có. Debian dùng cấu hình XDG và bảng điểm gắn ổ hiện hành. Danh sách cập nhật khi cắm, tháo hoặc đổi điểm gắn ổ, đồng thời giữ các nhánh của ổ còn truy cập được. Nút **↻** làm mới danh sách thủ công. Mục **Linux · ext4 images** mở trình duyệt ảnh phân vùng trên cả hai hệ điều hành.
+Bung **This PC** ở thanh bên để mở các thư mục chuẩn, ổ đĩa đã gắn và thiết bị di động theo tên. Windows dùng đường dẫn thư mục do Shell cấu hình và hiển thị nhãn của ổ cố định khi có. Debian dùng cấu hình XDG và bảng điểm gắn ổ hiện hành. Danh sách cập nhật khi cắm, tháo hoặc đổi điểm gắn ổ, đồng thời giữ các nhánh của ổ còn truy cập được. Nút **↻** làm mới danh sách thủ công. Nhóm **Network** và **Linux** ngang cấp với **This PC**. Bung **Network** để xem điểm gắn mạng hoặc mở **Browse network…**. Bung **Linux** rồi chọn **ext4 images and devices…** để mở công cụ ext4 trên Windows hoặc Debian.
 
 Bấm mũi tên cạnh từng vị trí để bung thư mục con ngay trong thanh bên. Bấm tên để mở thư mục, hoặc **Ctrl+bấm** để mở tab mới nếu thư mục nằm trong không gian hiện tại. Cây chỉ đọc nhánh đã bung, dùng lại các trang đã tải nếu dấu phiên bản thư mục còn khớp, và áp dụng tùy chọn **Show hidden items**. Dùng **Load more** khi một nhánh có nhiều thư mục con.
 
@@ -141,7 +141,7 @@ Mở **Network** để tìm máy chủ SMB từ phiên desktop hoặc nhập tê
 
 ### Thiết bị di động
 
-Chọn **Portable devices** trong **This PC** hoặc trong menu tab. Mở khóa điện thoại và bật **File transfer** trước khi chọn thiết bị. Trên Windows, Tigr Files dùng Windows Portable Devices để duyệt bộ nhớ và lưu bản sao từng tệp vào một thư mục trên máy tính. **Save this folder…** sao chép thư mục đang mở và các mục con, tối đa 10.000 mục và 64 cấp. Tigr Files kiểm tra dung lượng từng tệp và danh sách trên thiết bị trước khi đưa bản sao vào đích. Trong bộ nhớ hoặc thư mục thiết bị, **Copy a file or folder…** nhận đường dẫn tuyệt đối tới tệp hoặc thư mục trên máy tính. Tigr Files chụp bản sao tạm của cây nguồn, rồi đọc lại từng tệp từ thiết bị để đối chiếu nội dung. **New folder…** tạo thư mục ngay tại vị trí đang mở. **Keep both** thêm hậu tố số khi tên tệp hoặc thư mục đã có. Trên Debian, Tigr Files mở bộ nhớ MTP qua phiên GVfs và chuyển tới điểm gắn FUSE để duyệt bằng giao diện tệp thông thường. Trên Debian, dùng **Copy to…** để sao chép tệp hoặc thư mục từ MTP về máy. Tigr Files tải dữ liệu qua GIO và đối chiếu dung lượng. Dùng thao tác **Copy** để chép tệp và cây thư mục từ máy tính lên MTP và **New folder…** để tạo thư mục. Tigr Files dùng GIO để tránh ghi đè và đọc lại bản sao lên thiết bị để so từng byte. Nếu bị gián đoạn khi chép cây thư mục, phần đã chép vẫn nằm trong thư mục đích và nguồn được giữ nguyên. Đổi tên và di chuyển trên MTP Debian vẫn chưa được hỗ trợ. Luồng Debian cần các gói `gvfs-backends` và `gvfs-fuse`.
+Chọn tên thiết bị trong **This PC** để mở trực tiếp. **Portable devices** trong **This PC** và menu tab mở danh sách thiết bị và cho phép quét lại. Mở khóa điện thoại và bật **File transfer** trước khi chọn thiết bị. Trên Windows, Tigr Files dùng Windows Portable Devices để duyệt bộ nhớ và lưu bản sao từng tệp vào một thư mục trên máy tính. **Save this folder…** sao chép thư mục đang mở và các mục con, tối đa 10.000 mục và 64 cấp. Tigr Files kiểm tra dung lượng từng tệp và danh sách trên thiết bị trước khi đưa bản sao vào đích. Trong bộ nhớ hoặc thư mục thiết bị, **Copy a file or folder…** nhận đường dẫn tuyệt đối tới tệp hoặc thư mục trên máy tính. Tigr Files chụp bản sao tạm của cây nguồn, rồi đọc lại từng tệp từ thiết bị để đối chiếu nội dung. **New folder…** tạo thư mục ngay tại vị trí đang mở. **Keep both** thêm hậu tố số khi tên tệp hoặc thư mục đã có. Trên Debian, Tigr Files mở bộ nhớ MTP qua phiên GVfs và chuyển tới điểm gắn FUSE để duyệt bằng giao diện tệp thông thường. Trên Debian, dùng **Copy to…** để sao chép tệp hoặc thư mục từ MTP về máy. Tigr Files tải dữ liệu qua GIO và đối chiếu dung lượng. Dùng thao tác **Copy** để chép tệp và cây thư mục từ máy tính lên MTP và **New folder…** để tạo thư mục. Tigr Files dùng GIO để tránh ghi đè và đọc lại bản sao lên thiết bị để so từng byte. Nếu bị gián đoạn khi chép cây thư mục, phần đã chép vẫn nằm trong thư mục đích và nguồn được giữ nguyên. Đổi tên và di chuyển trên MTP Debian vẫn chưa được hỗ trợ. Luồng Debian cần các gói `gvfs-backends` và `gvfs-fuse`.
 
 ### Xem PDF
 
@@ -210,7 +210,7 @@ Bộ phát sử dụng libmpv nạp khi cần. Trên Debian 13, cài gói `libmp
 
 ```powershell
 pwsh -File ./build.ps1
-Get-Content out/dist/SHA256SUMS-0.72.0
+Get-Content out/dist/SHA256SUMS-0.73.0
 ```
 
 Nếu checkout module nằm ở vị trí khác, truyền `-ModuleRoot` và `-HttpRepo`. Script kiểm SHA-256 của nguồn libwebp trước khi biên dịch bộ giải mã CPU đi kèm. Hai gói portable chứa bộ giải mã, tài sản giao diện, font DejaVu và thông báo giấy phép. Mỗi gói ghi phiên bản compiler, commit, target và thời điểm build trong `build.json`.

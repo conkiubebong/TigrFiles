@@ -394,6 +394,7 @@ def main() -> None:
     app.close_folder_workers()
     app.machine_places.tree.job.close()
     app.machine_places.inventory.close()
+    app.machine_places.device_scan.close(False)
     app.network.job.close()
     app.portable.close()
     app.launcher_apps.close()
