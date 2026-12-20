@@ -36,7 +36,7 @@ Details, List, Grid, Tiles và Content hỗ trợ điều hướng theo hàng ho
 
 Tab cuối có thể gộp vào cửa sổ tương thích đang mở. Cửa sổ nguồn chỉ đóng khi cửa sổ đích đã hiển thị tab và nguồn đã kết thúc các thao tác hoặc bản nháp đang giữ. Đường dẫn nằm ngoài phạm vi đích vẫn bị từ chối.
 
-Chế độ hai khung có bố cục cạnh nhau và trên/dưới. Mỗi tab giữ riêng vị trí vách cho hai bố cục. Nhân bản tab và khôi phục phiên giữ bố cục cùng vị trí đã lưu. Đổi chỗ hai khung vẫn là một luồng riêng cần đối chiếu. [Công bố Split Pane của tác giả Filesmash](https://www.teapawt.org/chonsshaman)
+Chế độ hai khung có bố cục cạnh nhau và trên/dưới. Mỗi tab giữ riêng vị trí vách cho hai bố cục. Nhân bản tab và khôi phục phiên giữ bố cục cùng vị trí đã lưu. **Swap panes** đổi chỗ hai khung và giữ chế độ xem, lựa chọn, lịch sử của mỗi khung cùng trạng thái ghim của tab. [Công bố Split Pane của tác giả Filesmash](https://www.teapawt.org/chonsshaman)
 
 Ảnh thu nhỏ native được dùng lại qua các phiên. Cache giới hạn 256 ô, kiểm quyền đọc, định danh ổ và tệp, dung lượng, thời điểm ghi, thời điểm đổi metadata và checksum của ảnh. Giao diện đọc kết quả từ tiến trình nền.
 

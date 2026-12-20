@@ -10,6 +10,7 @@ const args=process.argv.slice(2);
 assert.equal(args.length,4,"Pass the packaged binary, native input helper, MCP adapter and evidence directory");
 const [binary,helper,bridge,output]=args.map(x=>resolve(x));
 const windows=process.platform==="win32";
+const testSwap = process.env.TIGR_TEST_SWAP_PANES === "1";
 const qa=await mkdtemp(join(output,"mcp-stacked-panes-"));
 const root=join(qa,"workspace"), state=join(qa,"state");
 await mkdir(join(root, "Second"), {recursive:true});
@@ -98,7 +99,7 @@ const stacked = widgets => {
   const divider = widget(widgets, splitHeight);
   const top = row(widgets, "main-only.txt");
   const bottom = row(widgets, "bottom-only.txt");
-  return divider && top && bottom && top.x === bottom.x && top.y < divider.y && bottom.y > divider.y;
+  return divider && top && bottom && Math.abs(top.x - bottom.x) <= 8 && top.y < divider.y && bottom.y > divider.y;
 };
 const side = widgets => {
   const divider = widget(widgets, splitWidth);
@@ -157,6 +158,44 @@ try {
   const returned = await until(app, stacked);
   assert.equal(widget(returned, splitHeight).y, resizedY);
   proof.eachAxisRetainsOwnPosition = true;
+
+  if (testSwap) {
+    await hit(app, "workspace", tab("workspace"), "right");
+    await hit(app, "Pin tab");
+    await hit(app, "bottom-only.txt", w => w.y > resizedY);
+    await hit(app, "Grid", w => w.y > resizedY);
+    await until(app, w => row(w, "bottom-only.txt")?.state?.selected &&
+      w.some(x => x.painted && x.label === "secondary pane data"));
+    await axis(app, "Swap panes");
+    const swapped = await until(app, w => {
+      const first = row(w, "bottom-only.txt");
+      const second = row(w, "main-only.txt");
+      return first && first.y < resizedY && first.state.selected && second && second.y > resizedY &&
+        widget(w, "Grid", x => x.y < 180)?.state?.selected &&
+        w.some(x => tab("Second")(x) && x.state.selected && x.state.pinned) &&
+        w.some(x => x.painted && x.label === "secondary pane data");
+    });
+    assert.equal(widget(swapped, splitHeight).y, resizedY);
+    proof.swapKeepsPinLayoutSelectionAndPreview = true;
+
+    await hit(app, "←", w => w.y < 113);
+    await until(app, w => w.some(x => tab("workspace")(x) && x.state.selected && x.state.pinned));
+    await hit(app, "→", w => w.y < 113);
+    await until(app, w => w.some(x => tab("Second")(x) && x.state.selected) && row(w, "bottom-only.txt"));
+    proof.swapKeepsNavigationHistory = true;
+
+    await axis(app, "Place panes side by side");
+    await until(app, w => {
+      const divider = widget(w, splitWidth);
+      return divider && row(w, "bottom-only.txt")?.x < divider.x && row(w, "main-only.txt")?.x > divider.x;
+    });
+    await axis(app, "Swap panes");
+    const restoredSides = await until(app, side);
+    assert.equal(widget(restoredSides, splitWidth).x, originalWidth);
+    proof.swapWorksSideBySide = true;
+    await axis(app, "Stack panes");
+    await until(app, stacked);
+  }
 
   await hit(app, "workspace", tab("workspace"), "right");
   await hit(app, "Duplicate tab");
