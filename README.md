@@ -72,7 +72,7 @@ Chọn **Details**, **Grid** hoặc **Columns** ở đầu khung tệp. Menu **V
 
 Khi một mục tệp có tiêu điểm, dùng **↑** và **↓** để duyệt hoặc thêm **Shift** để chọn một dải. **Home**, **End**, **Page Up** và **Page Down** chuyển tới đầu, cuối hoặc cuộn theo trang trong phần đã tải. Trong Details và List, **→** bung thư mục hoặc đi vào hàng con, còn **←** thu nhánh hoặc chọn hàng cha. Trong Grid, Tiles và Content, các mũi tên di chuyển theo bố trí ô. **Enter** mở mục đang có tiêu điểm. Khi mở thư mục, tiêu điểm chuyển sang mục đầu để bạn tiếp tục duyệt bằng bàn phím.
 
-Con lăn và thao tác vuốt hai ngón cuộn khung dưới con trỏ. Danh sách, lưới và các cột chuyển dần tới vị trí mới. Trên Windows, các chuyển động nhỏ hơn một pixel được cộng dồn. Trên Debian X11, trình điều khiển quyết định độ mịn của sự kiện cuộn.
+Con lăn và thao tác vuốt hai ngón cuộn khung dưới con trỏ tại thời điểm phát sinh từng sự kiện. Danh sách, lưới và các cột chuyển dần tới vị trí mới. Trên Windows, các chuyển động nhỏ hơn một pixel được cộng dồn. Trên Debian X11, độ mịn của đầu vào phụ thuộc cách trình điều khiển gửi sự kiện nút cuộn.
 
 Mỗi khung native tự tải lại danh sách thư mục đang mở khi hệ điều hành báo tệp được thêm, xóa, đổi tên hoặc chỉnh sửa. Tigr giữ danh sách cũ trong khi đọc lại đủ số mục đã tải, kể cả sau khi bấm **Load more**. Khi cập nhật xong, khung giữ vị trí cuộn dọc trong giới hạn danh sách mới và giữ những mục được chọn còn nằm trong phần đã đọc. Có thể bấm **↻** để làm mới khi ổ đĩa không gửi thông báo.
 
@@ -136,6 +136,8 @@ Dữ liệu phiên nằm trong bộ nhớ cục bộ của tài khoản, ở %LO
 ## Tìm kiếm và clipboard nội bộ
 
 Từ **Trang chủ**, nhập một phần tên tệp hoặc thư mục. Tiến trình nền lập chỉ mục tên và dùng lại chỉ mục khi bạn đổi truy vấn. Tên trùng khớp hoàn toàn và tên bắt đầu bằng cụm tìm xuất hiện trước. Bấm kết quả trong thư mục gốc để xem trước hoặc bấm đúp để mở thư mục chứa.
+
+Trong **Trang chủ** và phần tệp của **Tìm nhanh**, dùng `report, invoice` hoặc `report | invoice` để tìm tên chứa một trong các cụm. Mẫu `IMG_????.jpg` và `*.pdf` khớp toàn bộ tên, với `?` thay một ký tự Unicode và `*` thay một chuỗi ký tự. Dùng `re:` hoặc `regex:` trước mẫu regex, ví dụ `re:^(report|invoice)-[0-9]+\.pdf$`. Regex mặc định bỏ qua hoa thường. Dùng `literal:Budget, revised` khi dấu phẩy là một phần của tên.
 
 Mở **Vị trí trên máy** để nhập đường dẫn tuyệt đối, chọn lối tắt hệ thống hoặc thêm tối đa bốn thư mục vào tìm kiếm. Windows gợi ý thư mục người dùng và các ổ có ký tự. Debian gợi ý thư mục người dùng, gốc hệ thống và các điểm gắn ổ lưu trữ đang hiện diện. Nhấn **Cập nhật ổ đĩa** nếu vừa gắn hoặc tháo ổ. Dùng **Gồm vị trí đã thêm** trên Trang chủ để bật hoặc tắt tìm kiếm mở rộng. Các vị trí thêm và lựa chọn phạm vi được lưu theo từng thư mục gốc.
 
@@ -270,7 +272,7 @@ Trình phát dùng libmpv cho video có tiếng, nội dung ngoài giới hạn 
 
 ```powershell
 pwsh -File ./build.ps1
-Get-Content out/dist/SHA256SUMS-0.120.0
+Get-Content out/dist/SHA256SUMS-0.121.0
 ```
 
 Nếu checkout module nằm ở vị trí khác, truyền `-ModuleRoot` và `-HttpRepo`. Script kiểm SHA-256 của nguồn libwebp trước khi biên dịch bộ giải mã CPU đi kèm. Hai gói portable chứa bộ giải mã, tài sản giao diện, font DejaVu và thông báo giấy phép. Mỗi gói ghi phiên bản compiler, commit, target và thời điểm build trong `build.json`.

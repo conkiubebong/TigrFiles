@@ -12,6 +12,7 @@ const args=process.argv.slice(2);
 assert.equal(args.length,4,"Pass the packaged binary, native input helper, MCP adapter and evidence directory");
 const [binary,helper,bridge,output]=args.map(x=>resolve(x));
 const windows=process.platform==="win32";
+const patterns = process.env.TIGR_TEST_SEARCH_PATTERNS === "1";
 const qa=await mkdtemp(join(output,"mcp-search-watch-"));
 const root=join(qa,"workspace"), state=join(qa,"state");
 const cache=join(root,"private-index");
@@ -24,6 +25,11 @@ const newName="zqtest-sau.txt";
 const nestedName="zqtest-mới.txt";
 const nestedRenamed="zqtest-đổi tên.txt";
 await writeFile(join(deep,oldName),"before");
+if (patterns) {
+  for (const name of ["IMG_é001.jpg", "IMG_é0001.jpg", "DOC12.txt", "DOC1.txt"]) {
+    await writeFile(join(deep, name), "indexed");
+  }
+}
 const apps=[];
 async function x11id() {
   const reply=await exec(helper,["0","id","0","0"],{timeout:5000});
@@ -38,7 +44,7 @@ async function open(location = root) {
     const auth=app.log.match(/Inspector port (\d+) token ([a-f0-9]+)/);
     if(auth) {
       [app.port,app.token]=auth.slice(1);
-      if(!windows) app.xid=await x11id();
+      if(!windows && !patterns) app.xid=await x11id();
       return app;
     }
     await pause(65);
@@ -67,7 +73,7 @@ async function until(app, match) {
   throw Error("Expected native state: "+JSON.stringify(widgets.filter(x=>x.enabled).map(x=>[x.label,x.role,x.x,x.y,x.state])));
 }
 async function perform(app,action,x=0,y=0,...to) {
-  const args=[String(windows?app.pid:app.xid),action,String(x),String(y),...to.map(String)];
+  const args=[String(windows || patterns ? app.pid : app.xid),action,String(x),String(y),...to.map(String)];
   if(windows) await exec("powershell.exe",["-NoProfile","-ExecutionPolicy","Bypass","-File",helper,...args],{windowsHide:true,timeout:20000});
   else await exec(helper,args,{timeout:10000});
 }
@@ -81,6 +87,13 @@ async function close(app) {
   await perform(app, "close");
   for (let i = 0; i < 35 && app.child.exitCode === null; ++i) await pause(100);
   assert.equal(app.child.exitCode, 0);
+}
+async function typeQuery(app, label, value) {
+  const match = w => w.enabled && w.label === label && typeof w.state?.value === "string";
+  const input = (await until(app, w => w.some(match))).find(match);
+  await hit(app, label, w => typeof w.state?.value === "string");
+  await perform(app, "type", input.state.value.length, 0, windows ? Buffer.from(value).toString("base64") : value);
+  await until(app, w => w.some(x => match(x) && x.state.value === value));
 }
 
 async function waitFor(predicate, limit, label) {
@@ -150,6 +163,26 @@ try {
   await until(app,w => resultIs(w,newName) && !resultIs(w,nestedRenamed));
   proof.deletedResultMs = Date.now() - deletedAt;
   assert(proof.deletedResultMs < 10000);
+  if (patterns) {
+    const home = "Search workspace files";
+    await typeQuery(app, home, "IMG_????.jpg | DOC12.txt");
+    await until(app, w => resultIs(w, "IMG_é001.jpg") && resultIs(w, "DOC12.txt") &&
+      !resultIs(w,"IMG_é0001.jpg") && !resultIs(w,newName));
+    await typeQuery(app, home, "re:[");
+    await until(app, w => w.some(x => x.painted && x.label === "The search pattern is invalid or too long.") &&
+      !resultIs(w,"DOC12.txt"));
+    proof.homePatternSearchAndError = true;
+    await hit(app, "Quick search", w => w.y < 60);
+    const launcher = "Find an app, file, or folder";
+    await typeQuery(app, launcher, "regex:^DOC[0-9]{2}[.]txt$");
+    await until(app, w => w.some(x => x.enabled && x.label === "DOC12.txt" && x.state?.application === false) &&
+      !w.some(x => x.enabled && x.label === "DOC1.txt" && x.state?.application === false));
+    await typeQuery(app, launcher, "re:[");
+    await until(app, w => w.some(x => x.painted && x.label === "The search pattern is invalid or too long.") &&
+      !w.some(x => x.enabled && x.label === "DOC12.txt" && x.state?.application === false));
+    proof.launcherPatternSearchAndError = true;
+    await perform(app,"escape");
+  }
   await close(app);
   await writeFile(join(output,"search-watch-mcp.json"),JSON.stringify(proof,null,2));
   console.log("PASS external directory notifications and automatic native Home search refresh.");

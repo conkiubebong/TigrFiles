@@ -1,0 +1,43 @@
+"""Check that wheel samples keep their own pane, axis, and modifiers."""
+
+from daomaiui.core.context import Ui
+from daomaiui.core.types import UiInput, DUI_EV_WHEEL, DUI_MOD_CTRL, DUI_MOD_SHIFT
+from scroll_wheel import ScrollWheel, SCROLL_VERTICAL, SCROLL_HORIZONTAL, SCROLL_ZOOM
+
+def main() -> None:
+    ui: Ui = Ui()
+    input: UiInput = UiInput()
+    wheel: ScrollWheel = ScrollWheel()
+    input.pointer_move(100, 200)
+    input.wheel(0, 3)
+    input.pointer_move(500, 200)
+    input.wheel(2, -4)
+    input.push_event(DUI_EV_WHEEL, 0, -48, (120 << 4) | DUI_MOD_CTRL)
+    input.pointer_leave()
+    ui.begin_frame(input)
+    wheel.capture(ui)
+    assert wheel.take(ui, 0, 0, 300, 300, SCROLL_VERTICAL) == 3
+    assert wheel.take(ui, 300, 0, 300, 300, SCROLL_ZOOM) == 120
+    assert wheel.take(ui, 300, 0, 300, 300, SCROLL_HORIZONTAL) == 2
+    assert wheel.take(ui, 300, 0, 300, 300, SCROLL_VERTICAL) == -4
+    assert ui.wheel_y == 0 and ui.wheel_x == 0
+    ui.end_frame()
+    input.frame_done()
+
+    input.pointer_move(100, 200)
+    input.push_event(DUI_EV_WHEEL, 0, 5, (-12 << 4) | DUI_MOD_SHIFT)
+    ui.begin_frame(input)
+    wheel.capture(ui)
+    assert wheel.take(ui, 0, 0, 300, 300, SCROLL_HORIZONTAL) == 5
+    assert wheel.take(ui, 0, 0, 300, 300, SCROLL_VERTICAL) == 0
+    ui.end_frame()
+    input.frame_done()
+
+    input.wheel(0, -2)
+    ui.begin_frame(input)
+    wheel.capture(ui)
+    assert wheel.take(ui, 0, 0, 300, 300, SCROLL_VERTICAL) == -2
+    ui.end_frame()
+    print("Wheel samples stay at their event positions and preserve both axes")
+
+main()

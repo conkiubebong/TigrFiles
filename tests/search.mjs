@@ -64,3 +64,21 @@ assert.deepEqual(await query("1", "ẢNH.TXT", places), [
 await rename(external, join(temporary, "Đã ngắt kết nối mô phỏng"));
 assert.deepEqual(await query("1", "ẢNH.TXT", places), [["Ảnh.txt", 0], ["Thư mục con/Ảnh.txt", 0]]);
 console.log((linux ? "Debian" : "Windows") + ": snapshot reuse, Unicode matching, ranking, live results, refresh, multiple roots, overlapping roots and live location loss passed.");
+
+if (process.env.TIGR_TEST_SEARCH_PATTERNS === "1") {
+  for (const name of ["IMG_é001.jpg", "IMG_é0001.jpg", "DOC12.txt", "doc99.txt", "doc123.txt", "DOC1.txt", "Budget, revised.txt"]) {
+    await writeFile(join(localRoot, name), "indexed");
+  }
+  await build("0");
+  const wildcard = await query("0", "IMG_????.jpg | DOC12.txt, DOC1.txt");
+  assert.deepEqual(wildcard.slice(0, 2).sort(), ["DOC1.txt", "DOC12.txt"]);
+  assert.deepEqual(wildcard.slice(2), ["IMG_é001.jpg"]);
+  assert.deepEqual((await query("0", "regex:^(doc|misc)[0-9]{2,3}[.]txt$")).sort(), ["DOC12.txt", "doc99.txt", "doc123.txt"].sort());
+  assert.deepEqual(await query("0", "re:(?-i:^[A-Z]+[0-9]{2}[.]txt$)"), ["DOC12.txt"]);
+  assert.deepEqual(await query("0", "literal:Budget, revised"), ["Budget, revised.txt"]);
+  assert.deepEqual(await query("0", "DOC12.txt | *.txt").then(results => results.filter(name => name === "DOC12.txt")), ["DOC12.txt"]);
+  for (const pattern of ["re:[", "regex:  ", "a".repeat(1025)]) {
+    assert.deepEqual(await run(["--search-index-query", root, index, "0", pattern]), ["invalid-query", "0"]);
+  }
+  console.log("Filename alternatives, Unicode wildcard, regex modifiers, literal punctuation, deduplication and invalid input passed.");
+}

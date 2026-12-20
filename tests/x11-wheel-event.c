@@ -3,7 +3,7 @@
 #include <stdlib.h>
 
 int main(int argc, char **argv) {
-    if (argc != 4) return 2;
+    if (argc < 4 || argc % 2 != 0) return 2;
     Display *display = XOpenDisplay(NULL);
     if (!display) return 3;
 
@@ -14,11 +14,14 @@ int main(int argc, char **argv) {
     event.xbutton.window = window;
     event.xbutton.root = DefaultRootWindow(display);
     event.xbutton.same_screen = True;
-    event.xbutton.x = atoi(argv[2]);
-    event.xbutton.y = atoi(argv[3]);
     event.xbutton.button = Button5;
 
-    int sent = XSendEvent(display, window, False, ButtonPressMask, &event);
+    int sent = 1;
+    for (int i = 2; i < argc; i += 2) {
+        event.xbutton.x = atoi(argv[i]);
+        event.xbutton.y = atoi(argv[i + 1]);
+        sent &= XSendEvent(display, window, False, ButtonPressMask, &event);
+    }
     XSync(display, False);
     XCloseDisplay(display);
     return sent ? 0 : 4;

@@ -292,6 +292,18 @@ async function verifyScroll(app) {
   await waitOffset(app,fileList,s => s.offset_pixels >= 100 && s.offset_pixels === s.target_pixels,right);
   assert.equal(thumb(await rpc(app),fileList,left).state.offset_pixels,beforeLeft);
   proof.independentPane = true;
+  if (!windows && wheelEvent) {
+    const beforeRight = await waitOffset(app,fileList,s => s.offset_pixels === s.target_pixels,right);
+    await exec(wheelEvent,[app.xid,"300","390","650","390"],{timeout:5000});
+    const both = await until(app,w => {
+      const a = thumb(w,fileList,left)?.state;
+      const b = thumb(w,fileList,right)?.state;
+      return a?.offset_pixels === beforeLeft + 48 && a.offset_pixels === a.target_pixels &&
+        b?.offset_pixels === beforeRight + 48 && b.offset_pixels === b.target_pixels;
+    });
+    proof.batchedPaneDeltas = [thumb(both,fileList,left).state.offset_pixels - beforeLeft,
+      thumb(both,fileList,right).state.offset_pixels - beforeRight];
+  }
 
   await hit(app,"Split view");
   await hit(app,"Grid");
