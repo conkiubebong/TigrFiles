@@ -1036,17 +1036,23 @@ class DesktopView:
             absolute: list[str] = []
             for item in paths:
                 absolute.append(resolve(root, item))
-            separator: str = "\r\n" if host.IS_WINDOWS else "\n"
-            if not self.clipboard.publish_text(separator.join(absolute)):
-                raise ValueError(tr("Không thể sao chép đường dẫn vào clipboard."))
-            self.clipboard_offer = []
-            self.clipboard_paths = []
-            self.clipboard_mode = ""
-            self.clipboard_pasting = 0
-            self.clipboard_revision += 1
-            self.files.notice = tr("Đã sao chép đường dẫn.") if len(absolute) == 1 else tr("Đã sao chép ") + str(len(absolute)) + tr(" đường dẫn.")
+            self.files.notice = self.publish_path_text(absolute)
         except Exception as error:
             self.files.notice = str(error)
+
+    def publish_path_text(self, absolute: list[str]) -> str:
+        """Replace the clipboard with verified absolute paths and report the outcome."""
+        separator: str = "\r\n" if host.IS_WINDOWS else "\n"
+        if not self.clipboard.publish_text(separator.join(absolute)):
+            return tr("Không thể sao chép đường dẫn vào clipboard.")
+        self.clipboard_offer = []
+        self.clipboard_paths = []
+        self.clipboard_mode = ""
+        self.clipboard_pasting = 0
+        self.clipboard_revision += 1
+        if len(absolute) == 1:
+            return tr("Đã sao chép đường dẫn.")
+        return tr("Đã sao chép ") + str(len(absolute)) + tr(" đường dẫn.")
 
     def paste_selection(self, ui: Ui, pane: DesktopPane) -> None:
         """Request the desktop's current file list, then reuse the transfer queue."""
@@ -4134,7 +4140,9 @@ class DesktopView:
             self.portable.saved = False
             self.file_dirty = True
         self.draw_history(ui)
-        self.shell.draw_properties(ui)
+        copied_path: str = self.shell.draw_properties(ui, self.clipboard_native)
+        if copied_path != "":
+            self.shell.notice = self.publish_path_text([copied_path])
         self.shell.draw_chooser(ui, self.root)
         self.shell.draw_trash(ui, self.root)
         self.files.draw(ui)

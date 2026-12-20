@@ -6,6 +6,7 @@ from browser_core import decode_path
 from browser_calendar import calendar_parts
 from browser_process import ProcChild, proc_spawn
 from daomaiui.core.context import Ui
+from daomaiui.text.labels import dui_text_width
 from proc_command import ProcCommand, ProcResult
 
 PROPERTIES = "Thuộc tính"
@@ -206,15 +207,24 @@ class ShellActions:
         if restore >= 0:
             self.start(root, self.trash[restore * 3], "trash-restore", self.trash[restore * 3 + 1])
 
-    def draw_properties(self, ui: Ui) -> None:
-        """Render verified on-disk metadata with a platform-appropriate mode."""
+    def draw_properties(self, ui: Ui, clipboard_available: bool) -> str:
+        """Render on-disk metadata and return the absolute path when requested."""
         if not ui.begin_modal(PROPERTIES, 574):
-            return
+            return ""
+        copy: str = ""
         ui.label(tr("Thuộc tính"))
         ui.separator()
         if len(self.info) == 5:
             property_row(ui, "Tên", host.path_base(self.info[0]))
-            property_row(ui, "Đường dẫn", self.info[0])
+            path: str = tr("Đường dẫn") + "  ·  " + self.info[0]
+            if dui_text_width(path, ui.font) <= ui.available_width():
+                ui.label_fit(path, 0)
+            else:
+                ui.push_id_str(self.info[0])
+                ui.begin_scroll("property-path", 0, 60)
+                ui.label_wrap(path, 0)
+                ui.end_scroll()
+                ui.pop_id()
             folder: bool = self.info[1] == "folder"
             extension: str = host.path_ext(self.info[0])
             kind: str = tr("Thư mục") if folder else extension.upper()[1:] if extension != "" else tr("Tệp")
@@ -248,11 +258,16 @@ class ShellActions:
                     property_row(ui, "Chủ sở hữu (UID / GID)", str(self.metadata["owner"]) + " / " + str(self.metadata["group"]))
             if not folder and "links" in self.metadata:
                 property_row(ui, "Liên kết cứng", str(self.metadata["links"]))
-        else:
+        if self.notice != "":
             ui.label_wrap(self.notice, 0)
+        ui.begin_row()
+        if len(self.info) == 5 and clipboard_available and ui.button(tr("Sao chép đường dẫn")):
+            copy = self.info[0]
         if ui.button(tr("Đóng")):
             ui.close_modal()
+        ui.end_row()
         ui.end_modal()
+        return copy
 
     def draw_chooser(self, ui: Ui, root: str) -> None:
         """Use the desktop's registered Linux apps without editing associations."""

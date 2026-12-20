@@ -11,7 +11,7 @@ assert.equal(args.length,4,"Pass the packaged binary, native input helper, MCP a
 const [binary,helper,bridge,output]=args.map(x=>resolve(x));
 const windows=process.platform==="win32";
 const qa=await mkdtemp(join(output,"mcp-properties-"));
-const root=join(qa,"workspace"), state=join(qa,"state");
+const root=join(qa,"workspace thử nghiệm đường dẫn dài với khoảng trắng và tên Unicode để xuống dòng"), state=join(qa,"state");
 const name = "Tài liệu thử.txt";
 const folder = "Thư mục mẫu";
 const path = join(root,name);
@@ -98,6 +98,26 @@ async function openProperties(app,name) {
   return until(app,w => text(w,"Name",name));
 }
 
+async function verifyCopiedPath(app, widgets, expected) {
+  const pathArea = widgets.find(w => w.role === "scroll_area" &&
+    widgets.some(run => run.painted && run.label.startsWith("Path  ·  ") &&
+      run.y >= w.y && run.y < w.y + w.h));
+  assert(pathArea, "Long path should wrap inside a bounded scroll area");
+  const lines = widgets.filter(w => w.painted && w.y >= pathArea.y &&
+    w.y < pathArea.y + pathArea.h).map(w => w.label);
+  assert(lines.length > 1);
+  assert(lines.at(-1).endsWith(expected.split(/[\\/]/).at(-1)),JSON.stringify(lines));
+  await hit(app,"Copy path");
+  await until(app,w => w.some(x => x.painted && x.label === "Path copied."));
+  const reply = windows
+    ? await exec("powershell.exe",["-NoProfile","-STA","-Command",
+      "[Console]::OutputEncoding = [Text.UTF8Encoding]::new($false); [Console]::Write((Get-Clipboard -Raw))"],
+      {windowsHide:true,timeout:10000})
+    : await exec("xclip",["-selection","clipboard","-out","-target","UTF8_STRING"],{timeout:5000});
+  assert.equal(reply.stdout,expected);
+  return {lines,clipboard:reply.stdout};
+}
+
 const proof = {};
 try {
   const app = await open();
@@ -118,16 +138,18 @@ try {
     assert(text(file,"Owner (UID / GID)",item.uid + " / " + item.gid));
   }
   proof.file = file.filter(w=>w.painted && w.label.includes("  ·  ")).map(w=>w.label);
+  proof.filePath = await verifyCopiedPath(app,file,path);
   await hit(app,"Close");
   const directory = await openProperties(app,folder);
   assert(text(directory,"Type","Folder"));
   assert(text(directory,"Metadata last changed"));
   assert(!text(directory,"Size") && !text(directory,"Allocated size") && !text(directory,"Hard links"));
   proof.folder = directory.filter(w=>w.painted && w.label.includes("  ·  ")).map(w=>w.label);
+  proof.folderPath = await verifyCopiedPath(app,directory,join(root,folder));
   await hit(app,"Close");
   await close(app);
   await writeFile(join(output,"properties-mcp.json"),JSON.stringify(proof,null,2));
-  console.log("PASS MCP file and folder properties, precise timestamps, allocated size and native attributes.");
+  console.log("PASS MCP file and folder properties, native metadata, wrapped Unicode paths and exact OS clipboard text.");
 } finally {
   for (const app of apps) if (app.child.exitCode === null) app.child.kill();
   if (windows) await exec("attrib.exe",["-R",path]);
