@@ -7,7 +7,7 @@ from archive_origin import ArchiveOrigin
 from archive_task import ArchiveCancelled, ArchiveTask
 from archive_request import ZIP_BYTES, ZIP_ENTRIES
 from undo_guard import guard_digest, undo_fingerprint
-from browser_fs import archive_zone, begin_undo, end_undo, mount_key, mtp_location, mtp_write, rename_unoccupied, require_safe_write, write_archive_zone
+from browser_fs import archive_zone, begin_undo, end_undo, mount_key, mtp_location, mtp_move, mtp_storage, mtp_write, rename_unoccupied, require_safe_write, write_archive_zone
 from copy_transfer import copy_with_progress
 from transfer_progress import TransferProgress
 from tigrfs.types import FileInfo, FsError, KIND_CROSS_DEVICE, KIND_EXISTS, KIND_NOT_FOUND, KIND_NOT_EMPTY
@@ -702,6 +702,30 @@ def upload_mtp_children(payload: str, parent: str, readback: str, transfer: Tran
             if transfer.enabled:
                 transfer.sample(transfer.bytes + info.size)
 
+def move_mtp(source: str, target: str, info: FileInfo, keep_both: bool) -> FileResult:
+    """Use a single provider operation within one storage, with the original name."""
+    storage: str = mtp_storage(source)
+    if storage == "" or storage == source or mtp_storage(target) != storage or not (info.is_file() or info.is_dir()):
+        return FileResult("error", "", tr("Chỉ có thể di chuyển tệp và thư mục trong cùng bộ nhớ MTP."))
+    if source == target:
+        return FileResult("unchanged", source)
+    status: int = -2 if held_name(target) else mtp_move(source, target)
+    if status == -2:
+        if keep_both:
+            return FileResult("error", "", tr("Tên đã có ở đích. Thiết bị MTP chỉ di chuyển với tên hiện tại."))
+        return FileResult("conflict", target)
+    if status == -3:
+        return FileResult("error", "", tr("Thiết bị MTP không hỗ trợ di chuyển trực tiếp."))
+    if status == 1:
+        try:
+            moved: FileInfo = host.lstat(target)
+            if not held_name(source) and moved.kind == info.kind and (info.is_dir() or moved.size == info.size):
+                return FileResult("done", target)
+        except FsError:
+            pass
+        return FileResult("partial", target, tr("Không xác minh được vị trí mới trên thiết bị MTP. Hãy làm mới danh sách trước khi thử lại."))
+    return FileResult("error", "", tr("Không thể di chuyển mục trên thiết bị MTP. Hãy kiểm tra kết nối và quyền ghi."))
+
 def perform(root: str, verb: str, relative: str, to_folder: str, new_name: str, keep_both: bool, capture_undo: bool = False, report_transfer: bool = False, fast: bool = False) -> FileResult:
     """Apply one desktop operation within the chosen root without overwriting."""
     if capture_undo and (verb == "undo" or (verb == "undo-output" and to_folder == "")):
@@ -756,8 +780,10 @@ def perform(root: str, verb: str, relative: str, to_folder: str, new_name: str, 
         raise ValueError(tr("Tên không hợp lệ. Hãy nhập một tên tệp hoặc thư mục hợp lệ."))
     if mtp_location(destination) and verb == "copy" and not mtp_location(source):
         return upload_mtp(source, destination, name, info, keep_both, report_transfer)
-    require_safe_write(destination)
     target: str = host.path_join(destination, name)
+    if verb == "move" and (mtp_location(source) or mtp_location(destination)):
+        return move_mtp(source, target, info, keep_both)
+    require_safe_write(destination)
     if verb in ["move", "rename"]:
         if source == target:
             return FileResult("unchanged", source)

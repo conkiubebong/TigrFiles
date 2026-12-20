@@ -42,6 +42,25 @@ def mtp_write(source: str, target: str, readback: str) -> int:
     """Create a folder or copy one staged file through GIO without overwriting."""
     return int(tigr_mtp_transfer(source.encode_utf8z(), target.encode_utf8z(), readback.encode_utf8z(), i32(1)))
 
+def mtp_storage(path: str) -> str:
+    """Return the storage directly beneath a recognized GVfs device mount."""
+    if not mtp_location(path):
+        return ""
+    while mtp_location(path):
+        parent: str = host.path_dir(path)
+        if host.path_base(parent).startswith("mtp:") and not mtp_location(host.path_dir(parent)):
+            return path
+        path = parent
+    return ""
+
+@extern("C", dll="libtigr_shell.so")
+def tigr_mtp_move(source: list[u8], target: list[u8]) -> i32:
+    pass
+
+def mtp_move(source: str, target: str) -> int:
+    """Move without copying or replacing objects on the device."""
+    return int(tigr_mtp_move(source.encode_utf8z(), target.encode_utf8z()))
+
 def rename_unoccupied(source: str, target: str) -> None:
     """Rename only if the destination name is free."""
     require_safe_write(source)

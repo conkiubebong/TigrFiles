@@ -76,6 +76,14 @@ def mtp_write(source: str, target: str, readback: str) -> int:
     """Windows portable devices use the WPD worker."""
     return 0
 
+def mtp_storage(path: str) -> str:
+    """Windows file paths have no GVfs storage root."""
+    return ""
+
+def mtp_move(source: str, target: str) -> int:
+    """Windows portable devices use the WPD worker."""
+    return 0
+
 def require_safe_write(path: str) -> None:
     """Windows filesystem paths do not use the GVfs transport."""
     pass

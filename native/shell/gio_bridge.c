@@ -118,6 +118,36 @@ int tigr_mtp_transfer(const char *source, const char *target, const char *readba
     return result;
 }
 
+/* Use the provider's MoveObject operation and preserve the destination on collisions. */
+int tigr_mtp_move(const char *source, const char *target) {
+    void *module = dlopen("libgio-2.0.so.0", RTLD_NOW | RTLD_LOCAL);
+    if (!module) return 0;
+    void *(*new_file)(const char *) = dlsym(module, "g_file_new_for_path");
+    int (*has_scheme)(void *, const char *) = dlsym(module, "g_file_has_uri_scheme");
+    int (*move)(void *, void *, int, void *, MtpProgress, void *, void **) = dlsym(module, "g_file_move");
+    unsigned (*error_domain)(void) = dlsym(module, "g_io_error_quark");
+    int (*matches)(const void *, unsigned, int) = dlsym(module, "g_error_matches");
+    void (*free_error)(void *) = dlsym(module, "g_error_free");
+    void (*unref)(void *) = dlsym(module, "g_object_unref");
+    if (!new_file || !has_scheme || !move || !error_domain || !matches || !free_error || !unref) {
+        dlclose(module);
+        return 0;
+    }
+    enum { EXISTS = 2, NOT_SUPPORTED = 15, NO_FALLBACK_FOR_MOVE = 1 << 4 };
+    void *input = new_file(source), *output = new_file(target);
+    void *error = NULL;
+    int result = 0;
+    if (has_scheme(input, "mtp") && has_scheme(output, "mtp")) {
+        result = move(input, output, NO_FALLBACK_FOR_MOVE, NULL, NULL, NULL, &error);
+        if (error && matches(error, error_domain(), EXISTS)) result = -2;
+        else if (error && matches(error, error_domain(), NOT_SUPPORTED)) result = -3;
+    }
+    if (error) free_error(error);
+    unref(output);
+    unref(input);
+    return result;
+}
+
 /* Public GIO/GLib ABI types used while loading the installed desktop service. */
 typedef struct List {
     void *data;
