@@ -145,6 +145,8 @@ Giữ **Ctrl** khi bấm để thêm hoặc bỏ từng mục. Giữ **Shift** k
 
 Hộp thoại hiển thị số thứ tự mục đang xử lý. Tên bị trùng có thể giữ cả hai, bỏ qua hoặc dừng lô. Nút **Dừng sau mục này** để mục đang chạy kết thúc trước khi dừng. Những mục được xử lý thành công vẫn nằm tại đích. Khi chọn nhiều ZIP, lệnh **Giải nén ZIP…** đưa từng tệp vào cùng hàng đợi, nên có thể tiếp tục sau một ZIP lỗi. Trong lúc nén hoặc giải nén, **Hủy tác vụ ZIP** dừng mục đang chạy, dọn kết quả tạm và dừng các mục còn lại trong lô. Mục đã đến bước xuất bản sẽ hoàn tất. Giải nén báo byte đã xử lý và tổng byte đầu ra. Lệnh đổi tên xử lý từng mục.
 
+Trên Windows, Tigr giữ luồng `Zone.Identifier` của ZIP trên từng tệp được giải nén. Nếu đích không ghi được dấu này, Tigr báo lỗi trước khi đưa thư mục kết quả ra đích. [Luồng dữ liệu trên Windows](https://learn.microsoft.com/en-us/windows/win32/fileio/file-streams) · [Thông tin vùng nguồn trên Windows](https://learn.microsoft.com/en-us/previous-versions/windows/internet-explorer/ie-developer/platform-apis/ms537029%28v%3Dvs.85%29)
+
 ## Mở bằng ứng dụng hệ thống và xem thuộc tính
 
 Chọn một mục vật lý rồi mở menu **Thao tác**. **Mở** dùng ứng dụng mặc định của Windows hoặc Debian. Bấm đúp tệp thường trong các chế độ xem để mở. Bấm đúp thư mục vẫn điều hướng trong Tigr Files.
@@ -242,7 +244,7 @@ Tigr Files dùng DMIV để tạo ảnh thu nhỏ và ảnh tĩnh trong khung xe
 
 ```powershell
 pwsh -File ./build.ps1
-Get-Content out/dist/SHA256SUMS-0.102.0
+Get-Content out/dist/SHA256SUMS-0.103.0
 ```
 
 Nếu checkout module nằm ở vị trí khác, truyền `-ModuleRoot` và `-HttpRepo`. Script kiểm SHA-256 của nguồn libwebp trước khi biên dịch bộ giải mã CPU đi kèm. Hai gói portable chứa bộ giải mã, tài sản giao diện, font DejaVu và thông báo giấy phép. Mỗi gói ghi phiên bản compiler, commit, target và thời điểm build trong `build.json`.

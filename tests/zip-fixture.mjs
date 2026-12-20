@@ -1,10 +1,23 @@
-import {crc32, deflateRawSync} from "node:zlib";
+import * as zlib from "node:zlib";
+
+export function fixtureCrc32(data) {
+  if (zlib.crc32) return zlib.crc32(data);
+  let checksum = 0xffffffff;
+  for (const byte of data) {
+    checksum ^= byte;
+    for (let bit = 0; bit < 8; ++bit) {
+      const polynomial = (checksum & 1) ? 0xedb88320 : 0;
+      checksum = (checksum >>> 1) ^ polynomial;
+    }
+  }
+  return (checksum ^ 0xffffffff) >>> 0;
+}
 
 export function singleEntryZip(name, body, {deflate = false, badCrc = false, size} = {}) {
   const filename = Buffer.from(name);
   const data = Buffer.from(body);
-  const payload = deflate ? deflateRawSync(data) : data;
-  const checksum = crc32(data);
+  const payload = deflate ? zlib.deflateRawSync(data) : data;
+  const checksum = fixtureCrc32(data);
   const local = Buffer.alloc(30);
   const central = Buffer.alloc(46);
   const end = Buffer.alloc(22);

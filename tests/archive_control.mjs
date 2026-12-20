@@ -4,7 +4,7 @@ import {mkdirSync} from "node:fs";
 import {mkdir, mkdtemp, open, readdir, truncate, writeFile, readFile} from "node:fs/promises";
 import {join, resolve} from "node:path";
 import {promisify} from "node:util";
-import {crc32} from "node:zlib";
+import {fixtureCrc32} from "./zip-fixture.mjs";
 
 const exec = promisify(execFile);
 const linux = process.platform === "linux";
@@ -30,7 +30,7 @@ async function stored(path, name, data) {
   central.writeUInt32LE(0x02014b50);
   end.writeUInt32LE(0x06054b50);
   central.writeUInt16LE(20, 4);
-  const crc = crc32(data);
+  const crc = fixtureCrc32(data);
   for (const [block, offset] of [[header, 4], [central, 6]]) {
     block.writeUInt16LE(20, offset);
     block.writeUInt16LE(0x800, offset + 2);
