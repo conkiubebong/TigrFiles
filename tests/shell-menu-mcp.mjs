@@ -124,7 +124,7 @@ async function actionsFor(app,item) {
 
 async function findPin(app) {
   for (let page=0; page<20; page++) {
-    const widgets = await until(app,w => w.some(x => x.enabled && x.role &&
+    const widgets = await until(app,w => w.some(x => x.enabled &&
       (x.label === menuLabel || x.label === "Next page")));
     if (widgets.some(w => w.enabled && w.label === menuLabel)) return;
     if (!widgets.some(w => w.enabled && w.label === "Next page")) break;
