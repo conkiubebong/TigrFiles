@@ -133,9 +133,28 @@ if (match) {
         const moveFolder = await operate(created.path, "mkdir", "", "", "Move target");
         assert.equal(moveFolder.state, "done", moveFolder.message);
         const moved = await operate(created.path, "move", uploadName, "absolute:" + moveFolder.path, "");
+        const expectedMove = process.env.TIGR_MTP_EXPECT_MOVE;
+        if (expectedMove) assert.equal(moved.state, expectedMove, moved.message);
         if (moved.state === "done") {
           assert.deepEqual(await readFile(join(remote,"Move target",uploadName)), first);
           assert(!(await readdir(remote)).includes(uploadName));
+          const downloadedMove = await operate(moveFolder.path,"copy",uploadName,"absolute:"+roundTrip,"");
+          assert.equal(downloadedMove.state,"done",downloadedMove.message);
+          assert.deepEqual(await readFile(downloadedMove.path),first);
+
+          const secondUpload = await operate(local,"copy",uploadName,"absolute:"+created.path,"");
+          assert.equal(secondUpload.state,"done",secondUpload.message);
+          const collision = await operate(created.path,"move",uploadName,"absolute:"+moveFolder.path,"");
+          assert.equal(collision.state,"conflict",collision.message);
+          assert.deepEqual(await readFile(join(remote,uploadName)),second);
+          assert.deepEqual(await readFile(join(remote,"Move target",uploadName)),first);
+
+          const movedTree = await operate(created.path,"move",treeName,"absolute:"+moveFolder.path,"");
+          assert.equal(movedTree.state,"done",movedTree.message);
+          assert(!(await readdir(remote)).includes(treeName));
+          const newTree = join(remote,"Move target",treeName);
+          assert.deepEqual(await readFile(join(newTree,nested,"Bản ghi.txt")),second);
+          assert.deepEqual(await readdir(join(newTree,nested,empty)),[]);
         } else {
           assert.equal(moved.state, "error", moved.message);
           assert.match(moved.message, /does not support direct moves/);
