@@ -282,6 +282,7 @@ class DesktopView:
     active: int
     tab_first: int
     next_tab_id: int
+    swap_split_tab: int
     tab_windows: TabWindows
     tab_menu_id: int
     tab_links: TabLinks
@@ -401,6 +402,7 @@ class DesktopView:
         self.active = 0
         self.tab_first = 0
         self.next_tab_id = 1
+        self.swap_split_tab = -1
         self.tab_windows = TabWindows()
         self.tab_menu_id = -1
         self.tab_links = TabLinks()
@@ -758,6 +760,38 @@ class DesktopView:
         self.address_edit = False
         self.preview_second = False
         self.preview_scroll.jump(0)
+
+    def apply_split_swap(self) -> None:
+        """Move each pane as a unit while keeping the outer tab's identity."""
+        primary: DesktopPane = self.tabs[self.active]
+        tab_id: int = self.swap_split_tab
+        self.swap_split_tab = -1
+        if tab_id != primary.tab_id or tab_id not in self.splits or not self.splits[tab_id].enabled:
+            return
+        split: TabSplit = self.splits[tab_id]
+        secondary: DesktopPane = split.pane
+        primary.tab_id = secondary.tab_id
+        secondary.tab_id = tab_id
+        secondary.pinned = primary.pinned
+        primary.pinned = False
+        self.tabs[self.active] = secondary
+        split.pane = primary
+
+        # Keep running reads and directory watches with their paths.
+        folder: FolderJob = self.folder_primary
+        self.folder_primary = self.folder_secondary
+        self.folder_secondary = folder
+        branch: FolderJob = self.branch_primary
+        self.branch_primary = self.branch_secondary
+        self.branch_secondary = branch
+        watch: FolderWatch = self.watch_primary
+        self.watch_primary = self.watch_secondary
+        self.watch_secondary = watch
+        seen: str = self.seen_primary
+        self.seen_primary = self.seen_secondary
+        self.seen_secondary = seen
+        self.preview_second = not self.preview_second
+        self.address_edit = False
 
     def add_tab(self, path: str) -> None:
         """Open an independent view in a new tab."""
@@ -3179,6 +3213,9 @@ class DesktopView:
                 caption: str = tr("Đặt hai khung cạnh nhau") if split.stacked else tr("Đặt hai khung trên dưới")
                 if ui.menu_item(caption):
                     split.stacked = not split.stacked
+                if ui.menu_item(tr("Đổi chỗ hai khung")):
+                    self.swap_split_tab = active_id
+                    ui.out.request_repaint(0)
             ui.end_popup()
 
     def draw_grid(self, ui: Ui, pane: DesktopPane, x: int, width: int, height: int, secondary: bool, grid_size: int, show_extensions: bool, dy: int) -> int:
@@ -4279,6 +4316,8 @@ class DesktopView:
 
     def draw(self, ui: Ui, drop: NativeDrop) -> None:
         """Render one desktop frame for either native back end."""
+        if self.swap_split_tab >= 0:
+            self.apply_split_swap()
         self.scroll_animating = False
         self.media.begin()
         self.folder_sizes.begin()
