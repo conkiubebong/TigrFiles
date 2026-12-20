@@ -4322,6 +4322,7 @@ class DesktopView:
             self.files.notice = tr("Đã lưu văn bản.")
             self.file_dirty = True
         self.ext4.draw(ui)
+        self.ext4.draw_delete(ui)
         self.draw_ext4_preview(ui)
         self.ext4.draw_editor(ui)
         self.draw_settings(ui)

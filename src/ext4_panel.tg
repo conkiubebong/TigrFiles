@@ -15,6 +15,7 @@ from tigr_json import JsonObject, parse_object
 from tigrfs.path import is_abs
 
 EXT4 = "Ảnh phân vùng ext4"
+EXT4_DELETE = "Xóa khỏi ảnh ext4"
 EXT4_PAGE = 7
 
 class Ext4Panel:
@@ -44,6 +45,9 @@ class Ext4Panel:
     move_source: str
     move_name: str
     move_identity: str
+    delete_path: str
+    delete_verb: str
+    delete_identity: str
 
     def __init__(self) -> None:
         self.job = Ext4Job()
@@ -70,6 +74,9 @@ class Ext4Panel:
         self.move_source = ""
         self.move_name = ""
         self.move_identity = ""
+        self.delete_path = ""
+        self.delete_verb = ""
+        self.delete_identity = ""
 
     def cancel_move(self) -> None:
         """Discard only the pending selection, before any image write."""
@@ -172,6 +179,8 @@ class Ext4Panel:
         elif self.operation == "move":
             self.cancel_move()
             self.list_folder(self.folder, tr("Đã di chuyển mục trong ảnh ext4."))
+        elif self.operation == "delete":
+            self.list_folder(self.folder, tr("Đã xóa mục khỏi ảnh ext4."))
         elif self.operation == "ls":
             try:
                 self.rows = parse_image_listing(reply)
@@ -268,6 +277,27 @@ class Ext4Panel:
         if self.editor.draw(ui, self.writing and not self.job.running):
             self.list_folder(self.folder)
 
+    def draw_delete(self, ui: Ui) -> None:
+        """Confirm one remembered path and protect the listing's image revision."""
+        if not ui.begin_modal(EXT4_DELETE, 440):
+            self.delete_path = ""
+            self.delete_verb = ""
+            self.delete_identity = ""
+            return
+        ui.label_wrap(self.delete_path, 0)
+        ui.label_wrap(tr("Mục sẽ bị xóa vĩnh viễn khỏi ảnh ext4. Chỉ có thể xóa thư mục trống."), 0)
+        ui.begin_row()
+        if ui.button(tr("Hủy")):
+            ui.close_modal()
+        elif ui.button(tr("Xóa vĩnh viễn")):
+            if self.writing and self.opened and self.active_partition == self.partition_choice and self.delete_path != "" and self.delete_identity != "" and self.editor.image == "":
+                partition: ImagePartition = self.partitions[self.active_partition]
+                if self.job.start(self.image, partition, self.delete_verb, [self.delete_path], True, EXT4_OUTPUT, self.delete_identity):
+                    self.operation = "delete"
+            ui.close_modal()
+        ui.end_row()
+        ui.end_modal()
+
     def draw_files(self, ui: Ui) -> None:
         """Browse bounded pages and offer actions relevant to the selection."""
         ui.separator()
@@ -326,9 +356,16 @@ class Ext4Panel:
             if ui.button(tr("Nhập thư mục vào ảnh")):
                 self.run("import-tree")
             ui.end_row()
+            ui.begin_row()
             if picked in ["file", "dir"] and self.editor.image == "" and ui.button(tr("Di chuyển mục ext4…")):
                 self.move_name = self.rows[self.selected].name
                 self.move_source = image_child(self.folder, self.move_name)
                 self.move_identity = self.listed_identity
                 self.job.notice = tr("Duyệt tới thư mục đích trong ảnh ext4.")
+            if picked in ["file", "dir", "symlink"] and self.editor.image == "" and ui.button(tr("Xóa mục ext4…")):
+                self.delete_path = image_child(self.folder, self.rows[self.selected].name)
+                self.delete_verb = "rmdir" if picked == "dir" else "rm"
+                self.delete_identity = self.listed_identity
+                ui.open_modal(EXT4_DELETE)
+            ui.end_row()
         ui.end_disabled()

@@ -101,7 +101,7 @@ class Ext4Job:
             self.target = target
             self.baseline = identity(host.lstat(target))
             if expected != "" and self.baseline != expected:
-                raise ValueError(tr("Ảnh ext4 đã thay đổi. Hãy tải lại và chọn mục cần di chuyển."))
+                raise ValueError(tr("Ảnh ext4 đã thay đổi. Hãy tải lại và chọn lại mục."))
             self.offset = partition.start
             self.extent = partition.length
             if not partition_available(target, partition):
