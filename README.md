@@ -54,6 +54,8 @@ Cả hai lệnh đăng ký chỉ áp dụng cho tài khoản đang dùng. Hãy �
 
 Thanh trên cùng có tab với nút mở, đóng, kéo đổi thứ tự và danh sách tab thu gọn. Dùng Ctrl+T để mở tab, Ctrl+W để đóng, Ctrl+Shift+T để khôi phục và Ctrl+Tab để chuyển tab. Ctrl+L mở ô nhập đường dẫn trong thư mục gốc.
 
+Bấm chuột phải vào một tab để nhân bản nó ngay bên phải, đóng các tab khác hoặc đóng các tab bên phải. Tab nhân bản giữ đường dẫn, chế độ xem, lịch sử điều hướng và bố cục hai khung. Trong chế độ Cột, bản sao mở lại cả đường đang duyệt trong ZIP. Tigr giữ lịch sử tám tab vừa đóng trong cửa sổ và mở lại gần vị trí cũ.
+
 Khi có từ hai tab, kéo một tab ra khỏi dải tab hoặc chọn **Move tab to new window** từ menu chuột phải của tab. Cửa sổ mới giữ thư mục, chế độ xem, hai khung, đường Cột và lịch sử điều hướng gần đây của tab. Tigr Files chỉ gỡ tab khỏi cửa sổ cũ sau khi cửa sổ mới hiển thị. Cửa sổ mới dùng chung lịch sử thao tác tệp và giữ bố cục riêng trong phiên đang mở.
 
 Để gộp vào cửa sổ Tigr Files đang mở cùng thư mục gốc, thả tab lên dải tab của cửa sổ đó. Tab được chèn gần vị trí thả. Bạn cũng có thể chọn **Move tab to open window…** rồi chọn cửa sổ theo tên tab hiện tại và mã tiến trình. Tab nguồn chỉ được gỡ sau khi đích nhận và hiển thị tab. Nếu đích đóng, đầy tab hoặc thư mục nguồn đã biến mất, tab ở cửa sổ nguồn vẫn còn.
@@ -228,7 +230,7 @@ Tigr Files dùng DMIV để tạo ảnh thu nhỏ và ảnh tĩnh trong khung xe
 
 ```powershell
 pwsh -File ./build.ps1
-Get-Content out/dist/SHA256SUMS-0.90.0
+Get-Content out/dist/SHA256SUMS-0.91.0
 ```
 
 Nếu checkout module nằm ở vị trí khác, truyền `-ModuleRoot` và `-HttpRepo`. Script kiểm SHA-256 của nguồn libwebp trước khi biên dịch bộ giải mã CPU đi kèm. Hai gói portable chứa bộ giải mã, tài sản giao diện, font DejaVu và thông báo giấy phép. Mỗi gói ghi phiên bản compiler, commit, target và thời điểm build trong `build.json`.

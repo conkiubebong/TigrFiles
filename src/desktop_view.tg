@@ -236,6 +236,16 @@ class TabSplit:
         self.enabled = False
         self.shift = 0
 
+class ClosedTab:
+    """Remember a pane and where it sat before closing."""
+
+    pane: DesktopPane
+    index: int
+
+    def __init__(self, pane: DesktopPane, index: int) -> None:
+        self.pane = pane
+        self.index = index
+
 class DesktopView:
     """Tabs, bookmark locations, main and secondary listings, and preview."""
 
@@ -257,7 +267,7 @@ class DesktopView:
     tab_offer_id: int
     tab_peer_page: int
     tab_receipt: str
-    restore_tabs: list[DesktopPane]
+    restore_tabs: list[ClosedTab]
     sidebar_open: bool
     side_width: int
     preview_width: int
@@ -726,13 +736,64 @@ class DesktopView:
 
     def close_tab(self, index: int) -> None:
         """Close a tab and remember it for the reopen shortcut."""
-        self.restore_tabs.append(self.tabs[index])
+        self.remember_closed_tab(index)
+        self.remove_tab(index)
+
+    def remember_closed_tab(self, index: int) -> None:
+        """Retain recent closed tabs, including their secondary panes."""
+        self.restore_tabs.append(ClosedTab(self.tabs[index], index))
         if len(self.restore_tabs) > 8:
-            expired: int = self.restore_tabs[0].tab_id
+            expired: int = self.restore_tabs[0].pane.tab_id
             if expired in self.splits:
                 del self.splits[expired]
             self.restore_tabs = self.restore_tabs[1:]
-        self.remove_tab(index)
+
+    def duplicate_tab(self, index: int) -> None:
+        """Insert an independent copy directly after the tab from the menu."""
+        if len(self.tabs) >= MAX_TABS:
+            return
+        source: DesktopPane = self.tabs[index]
+        copy: DesktopPane = source.duplicate()
+        copy.tab_id = self.next_tab_id
+        self.next_tab_id += 1
+        focus_second: bool = index == self.active and self.preview_second
+        if source.tab_id in self.splits:
+            split: TabSplit = self.splits[source.tab_id]
+            other: TabSplit = TabSplit(self.root, split.pane.location)
+            other.pane = split.pane.duplicate()
+            other.enabled = split.enabled
+            other.shift = split.shift
+            self.splits[copy.tab_id] = other
+        self.tabs = self.tabs[:index + 1] + [copy] + self.tabs[index + 1:]
+        self.activate(index + 1)
+        self.preview_second = focus_second
+
+    def can_close_tab_group(self, keep: int, right_only: bool) -> bool:
+        """Keep a group intact while any affected tab is moving to another window."""
+        start: int = keep + 1 if right_only else 0
+        if start >= len(self.tabs) or len(self.tabs) == 1:
+            return False
+        for index in range(start, len(self.tabs)):
+            if index != keep:
+                id: int = self.tabs[index].tab_id
+                if self.tab_windows.pending(id) or self.tab_links.pending(id):
+                    return False
+        return True
+
+    def close_tab_group(self, keep: int, right_only: bool) -> None:
+        """Close the chosen group and leave its anchor selected."""
+        start: int = keep + 1 if right_only else 0
+        index: int = len(self.tabs) - 1
+        while index >= start:
+            if index != keep:
+                self.remember_closed_tab(index)
+            index -= 1
+        self.tabs = self.tabs[:keep + 1] if right_only else [self.tabs[keep]]
+        index = keep if right_only else 0
+        if self.active == keep:
+            self.active = index
+        else:
+            self.activate(index)
 
     def remove_tab(self, index: int) -> None:
         """Remove a tab after closing it or handing it to another window."""
@@ -886,8 +947,10 @@ class DesktopView:
     def reopen_tab(self) -> None:
         """Restore the last closed tab with its path and view state."""
         if len(self.restore_tabs) > 0 and len(self.tabs) < MAX_TABS:
-            self.tabs.append(self.restore_tabs.pop())
-            self.activate(len(self.tabs) - 1)
+            closed: ClosedTab = self.restore_tabs.pop()
+            index: int = min(closed.index, len(self.tabs))
+            self.tabs = self.tabs[:index] + [closed.pane] + self.tabs[index:]
+            self.activate(index)
 
     def copy_selection(self, pane: DesktopPane, cut: bool) -> None:
         """Stage covered on-disk selections in the workspace clipboard."""
@@ -1243,6 +1306,32 @@ class DesktopView:
             return
         self.submit_transfer(ui, TransferBatch("copy", paths, self.files_drag.destination, self.settings.transfer_mode, False, True))
 
+    def draw_tab_actions(self, ui: Ui) -> None:
+        """Apply context commands to the tab that opened the popup."""
+        if not ui.begin_popup("tab-actions"):
+            return
+        for index in range(len(self.tabs)):
+            if self.tabs[index].tab_id != self.tab_menu_id:
+                continue
+            if ui.menu_item_enabled(tr("Nhân bản tab"), len(self.tabs) < MAX_TABS):
+                self.duplicate_tab(index)
+            ui.menu_separator()
+            if ui.menu_item_enabled(tr("Chuyển tab sang cửa sổ mới"), self.can_detach_tab(index)):
+                self.detach_tab(index)
+            if ui.menu_item_enabled(tr("Chuyển tab sang cửa sổ đang mở…"), self.can_detach_tab(index) and self.tab_links.own != ""):
+                self.choose_tab_destination(ui, index)
+            ui.menu_separator()
+            if ui.menu_item(tr("Đóng tab")):
+                self.close_tab(index)
+            elif ui.menu_item_enabled(tr("Đóng các tab khác"), self.can_close_tab_group(index, False)):
+                self.close_tab_group(index, False)
+            elif ui.menu_item_enabled(tr("Đóng các tab bên phải"), self.can_close_tab_group(index, True)):
+                self.close_tab_group(index, True)
+            elif ui.menu_item_enabled(tr("Mở lại tab vừa đóng"), len(self.restore_tabs) > 0 and len(self.tabs) < MAX_TABS):
+                self.reopen_tab()
+            break
+        ui.end_popup()
+
     def draw_tabs(self, ui: Ui, width: int) -> None:
         """Draw a compact browser-style strip with responsive widths and overflow."""
         self.tab_keys(ui)
@@ -1316,15 +1405,7 @@ class DesktopView:
             self.open_launcher(ui)
         if action(ui, "tab-overflow", "⌄", width - 44, 17, 33, 33, self.font, len(self.tabs) > slots):
             ui.open_popup("tabs")
-        if ui.begin_popup("tab-actions"):
-            for index in range(len(self.tabs)):
-                if self.tabs[index].tab_id == self.tab_menu_id:
-                    if ui.menu_item_enabled(tr("Chuyển tab sang cửa sổ mới"), self.can_detach_tab(index)):
-                        self.detach_tab(index)
-                    if ui.menu_item_enabled(tr("Chuyển tab sang cửa sổ đang mở…"), self.can_detach_tab(index) and self.tab_links.own != ""):
-                        self.choose_tab_destination(ui, index)
-                    break
-            ui.end_popup()
+        self.draw_tab_actions(ui)
         if ui.begin_popup("tabs"):
             for index in range(len(self.tabs)):
                 ui.push_id_int(self.tabs[index].tab_id)
@@ -2069,7 +2150,7 @@ class DesktopView:
             for id in self.splits:
                 self.splits[id].pane.recover_location(old)
             for closed in self.restore_tabs:
-                closed.recover_location(old)
+                closed.pane.recover_location(old)
         if new != "":
             self.files.relocated = ""
             updated_orders: dict[str, FolderOrder] = {}
@@ -2081,7 +2162,7 @@ class DesktopView:
             for id in self.splits:
                 self.splits[id].pane.rebase(old, new)
             for closed in self.restore_tabs:
-                closed.rebase(old, new)
+                closed.pane.rebase(old, new)
             for i in range(len(self.recent)):
                 self.recent[i] = rebase_path(self.recent[i], old, new)
             for i in range(len(self.pins)):

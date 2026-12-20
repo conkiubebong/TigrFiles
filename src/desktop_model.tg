@@ -221,6 +221,23 @@ class DesktopPane:
             return host.path_base(self.root)
         return self.location.split("/")[-1]
 
+    def duplicate(self) -> DesktopPane:
+        """Copy live navigation into a fresh pane with independent file loads."""
+        pane: DesktopPane = DesktopPane(self.root, self.location)
+        pane.mode = self.mode
+        pane.filter = self.filter
+        pane.column_filter = self.filter
+        pane.home_query = self.home_query
+        pane.back_stack = self.back_stack[:]
+        pane.forward_stack = self.forward_stack[:]
+        if self.mode == 2:
+            pane.column_trail = self.column_trail[:]
+            pane.restoring_columns = len(pane.column_trail) > 0
+        elif self.mode != 3:
+            pane.pending_reveal = self.pending_reveal if self.pending_reveal != "" else self.selected_item()
+            pane.pending_zip = self.pending_zip
+        return pane
+
     def refresh(self) -> None:
         """Invalidate the directory and release any cached branch rows."""
         self.detail_valid = False
