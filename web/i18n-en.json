@@ -28,6 +28,7 @@
   "Không thể thả tệp khi đang thực hiện tác vụ.": "Files cannot be dropped during another task.",
   "Không đọc được tệp được thả.": "Could not read the dropped files.",
   "Cuộn cột ": "Scroll column ",
+  "Cuộn ngang cột": "Scroll columns horizontally",
   "Đang khôi phục các cột…": "Restoring columns…",
   "Không thể đọc thư mục": "Could not read the folder",
   "Sửa văn bản": "Edit text",

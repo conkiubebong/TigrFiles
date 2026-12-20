@@ -3084,15 +3084,27 @@ class DesktopView:
         col_w: int = max(150, min(236, (width - 24) // 3))
         cv: DvwColumns = pane.columns
         top: int = 231
-        area_h: int = height - top - 36
+        area_h: int = max(1, height - top - 48)
+        col_pt: int = col_w * 1000 // max(1, ui.scale_permille)
+        pan: ScrollMotion = pane.column_pan
+        horizontal: int = self.column_pan_input(ui, x + 12, 195, width - 24, height - 195 - 34)
+        cv.scroll_x = self.advance_scroll(ui, pan, cv.n_levels * ui.px(col_pt), width - 24, horizontal)
         ui.push_clip(x + 12, top, width - 24, area_h)
         ui.begin_at(x + 12, top, width - 24)
         row_h: int = DETAIL_ROW_HEIGHTS[density]
         row_font: int = self.detail_fonts[density]
         self.scroll_columns(ui, pane, row_h)
-        dvw_columns_begin(ui, cv, "duyệt-cột", 0, max(1, area_h * 1000 // max(1, ui.scale_permille)), col_w * 1000 // max(1, ui.scale_permille), row_h, "")
+        dvw_columns_begin(ui, cv, "duyệt-cột", 0, max(1, area_h * 1000 // max(1, ui.scale_permille)), col_pt, row_h, "")
         cv.n_levels = self.visible_columns(pane, cv)
-        cv.scroll_x = max(0, cv.n_levels * cv.col_w - cv.w)
+        pan_limit: int = max(0, cv.n_levels * cv.col_w - cv.w)
+        if cv.path != pane.column_pan_path:
+            # Keep the new branch visible, even after panning back to an earlier column.
+            pan.jump(pan_limit)
+            pane.column_pan_path = cv.path[:]
+        elif pan.offset > pan_limit or pan.target > pan_limit:
+            pan.offset = min(pan.offset, pan_limit)
+            pan.target = min(pan.target, pan_limit)
+        cv.scroll_x = pan.offset
         ui.inspect_label(cv.vid, tr("Duyệt theo cột"))
         ui.inspect_int(cv.vid, "row_height", cv.row_h)
         right_click: bool = ui.last.secondary_clicked
@@ -3159,6 +3171,16 @@ class DesktopView:
         dvw_columns_end(ui, cv)
         ui.end_at()
         ui.pop_clip()
+        if pan_limit > 0:
+            bar: int = ui.make_id("column-pan")
+            offset: int = ui.scrollbar(bar, True, cv.x, height - 46, cv.w, 9, cv.w + pan_limit, cv.w, pan.offset)
+            if offset != pan.offset:
+                pan.jump(offset)
+                self.scroll_animating = True
+            ui.inspect_label(bar, tr("Cuộn ngang cột"))
+            ui.inspect_int(bar, "offset_pixels", pan.offset)
+            ui.inspect_int(bar, "target_pixels", pan.target)
+            ui.inspect_int(bar, "limit_pixels", pan_limit)
         ui.push_clip(x + 12, 195, width - 24, 31)
         for lv in range(len(levels)):
             cx: int = cv.x + lv * cv.col_w - cv.scroll_x
@@ -3758,13 +3780,24 @@ class DesktopView:
             self.set_page_zoom(pane, pane.preview_zoom + 1)
         rect(ui, x + 24, top + 64, width - 48, 1, 0, LINE)
 
-    def scroll_input(self, ui: Ui, x: int, y: int, width: int, height: int, in_modal: bool = False) -> int:
-        """Consume only input over this scroll surface, preserving pixel travel."""
+    def can_scroll_at(self, ui: Ui, x: int, y: int, width: int, height: int, in_modal: bool = False) -> bool:
+        """Keep background scroll surfaces inactive under popups and dialogs."""
         if ui.popup_id != 0 or (len(ui.modals) > 0 and not in_modal) or not ui.pointer_present:
+            return False
+        return x <= ui.pointer_x < x + width and y <= ui.pointer_y < y + height
+
+    def scroll_input(self, ui: Ui, x: int, y: int, width: int, height: int, in_modal: bool = False) -> int:
+        """Consume only vertical input over this scroll surface."""
+        return ui.take_wheel_y() if self.can_scroll_at(ui, x, y, width, height, in_modal) else 0
+
+    def column_pan_input(self, ui: Ui, x: int, y: int, width: int, height: int) -> int:
+        """Use horizontal travel or Shift+wheel within a Miller pane."""
+        if not self.can_scroll_at(ui, x, y, width, height) or ui.mod_ctrl():
             return 0
-        if x <= ui.pointer_x < x + width and y <= ui.pointer_y < y + height:
+        horizontal: int = ui.take_wheel_x()
+        if horizontal == 0 and ui.mod_shift():
             return ui.take_wheel_y()
-        return 0
+        return horizontal
 
     def advance_scroll(self, ui: Ui, motion: ScrollMotion, content: int, visible: int, delta: int) -> int:
         """Advance an animated offset and request a fast poll only during scrolling."""

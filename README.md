@@ -60,7 +60,7 @@ Khi có từ hai tab, kéo một tab ra khỏi dải tab hoặc chọn **Move ta
 
 Để gộp vào cửa sổ Tigr Files đang mở, thả tab lên dải tab của cửa sổ đó hoặc chọn **Move tab to open window…**. Hai cửa sổ có thể dùng cùng thư mục gốc hoặc hai thư mục gốc lồng nhau. Với hai gốc lồng nhau, tab thư mục giữ cả hai khung, chế độ xem và lịch sử điều hướng khi các đường dẫn còn dùng được trong phạm vi đích. Tab nguồn chỉ được gỡ sau khi đích nhận và hiển thị tab. Nếu đích đóng, đầy tab hoặc phạm vi đích thiếu thư mục cần thiết, tab nguồn vẫn còn.
 
-Chọn **Details**, **Grid** hoặc **Columns** ở đầu khung tệp. Menu **View** có thêm **List**, **Tiles** và **Content**. Details và List đều bung thư mục tại chỗ. List dành nhiều chỗ cho tên và dùng hàng thấp hơn. Tiles đặt tên và dung lượng cạnh hình thu nhỏ, còn Content thêm ngày sửa trong một cột. Chế độ Cột mở từng cấp sang bên phải. Phiên native lưu đường đang duyệt trong Cột của từng tab và từng khung, kể cả mục trong ZIP. Khi mở lại, Tigr Files dừng ở cấp gần nhất còn tồn tại nếu một mục trên đường đã đổi tên hoặc bị xóa. Grid dùng hình thu nhỏ khi có và biểu tượng theo loại cho các mục còn lại. **Trang chủ** mở thư mục gốc và các vị trí ghim. Có thể thu thanh vị trí thành dải hẹp, hoặc chọn nền sáng/tối trong menu tab. Bản Web dùng giao diện dự phòng chỉ đọc.
+Chọn **Details**, **Grid** hoặc **Columns** ở đầu khung tệp. Menu **View** có thêm **List**, **Tiles** và **Content**. Details và List đều bung thư mục tại chỗ. List dành nhiều chỗ cho tên và dùng hàng thấp hơn. Tiles đặt tên và dung lượng cạnh hình thu nhỏ, còn Content thêm ngày sửa trong một cột. Chế độ Cột mở từng cấp sang bên phải. Khi các cột vượt chiều rộng khung, vuốt ngang, Shift+cuộn hoặc kéo thanh cuộn dưới các cột để quay lại nhánh trước. Phiên native lưu đường đang duyệt trong Cột của từng tab và từng khung, kể cả mục trong ZIP. Khi mở lại, Tigr Files dừng ở cấp gần nhất còn tồn tại nếu một mục trên đường đã đổi tên hoặc bị xóa. Grid dùng hình thu nhỏ khi có và biểu tượng theo loại cho các mục còn lại. **Trang chủ** mở thư mục gốc và các vị trí ghim. Có thể thu thanh vị trí thành dải hẹp, hoặc chọn nền sáng/tối trong menu tab. Bản Web dùng giao diện dự phòng chỉ đọc.
 
 `--smoke-layout OUTPUT_PREFIX` kiểm điều hướng ba cấp bằng cột Miller, giữ cột khi chuyển tab, đóng và khôi phục tab, Lưới, Trang chủ, thao tác tệp từ chế độ Cột kéo đổi thứ tự tab, tìm kiếm theo tên Unicode và sao chép qua clipboard nội bộ. Chạy trên bản sao fixture vì kiểm thử tạo một bản sao tệp.
 ## Tìm nhanh bằng bàn phím
@@ -230,7 +230,7 @@ Tigr Files dùng DMIV để tạo ảnh thu nhỏ và ảnh tĩnh trong khung xe
 
 ```powershell
 pwsh -File ./build.ps1
-Get-Content out/dist/SHA256SUMS-0.94.0
+Get-Content out/dist/SHA256SUMS-0.95.0
 ```
 
 Nếu checkout module nằm ở vị trí khác, truyền `-ModuleRoot` và `-HttpRepo`. Script kiểm SHA-256 của nguồn libwebp trước khi biên dịch bộ giải mã CPU đi kèm. Hai gói portable chứa bộ giải mã, tài sản giao diện, font DejaVu và thông báo giấy phép. Mỗi gói ghi phiên bản compiler, commit, target và thời điểm build trong `build.json`.

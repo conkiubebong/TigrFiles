@@ -123,6 +123,8 @@ class DesktopPane:
     columns: DvwColumns
     column_trail: list[str]
     column_scroll: list[ScrollMotion]
+    column_pan: ScrollMotion
+    column_pan_path: list[int]
     restoring_columns: bool
     column_cache: dict[str, ColumnRows]
     column_filter: str
@@ -254,6 +256,8 @@ class DesktopPane:
         """Discard column positions together with their pending scroll motion."""
         self.columns = DvwColumns()
         self.column_scroll = []
+        self.column_pan = ScrollMotion()
+        self.column_pan_path = []
 
     def refresh(self) -> None:
         """Invalidate the directory and release any cached branch rows."""
