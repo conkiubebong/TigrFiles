@@ -2,15 +2,14 @@ from tigrfs_windows import *
 from rand.rand_os_windows import os_random_bytes
 from win32.path import module_path
 from win32.process import get_env
-from win32.file import INVALID_ATTRIBUTES, attributes
-from tigrfs_windows import _w
+from tigrfs_windows import _attributes, _w
 from clipboard_data import read_packet
 import mem
 
 def hidden_entry(path: str, name: str) -> bool:
     """Recognize the Windows Hidden attribute and dot-prefixed names."""
-    flags: int = attributes(path)
-    return name.startswith(".") or (flags != INVALID_ATTRIBUTES and (flags & 2) != 0)
+    flags: int = _attributes(path)
+    return name.startswith(".") or (flags >= 0 and (flags & 2) != 0)
 
 def environment_value(key: str) -> str:
     """Read an environment value through the Unicode Win32 adapter."""

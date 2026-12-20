@@ -281,6 +281,8 @@ async function verifyTypeahead(app) {
     const visible = (await until(app,w => w.some(isFile))).find(isFile);
     await perform(app, "click", ...center(visible));
     await perform(app, "key", windows ? 36 : 0xff50);
+    // Home can select a folder when another fixture added one above the files.
+    await selectStart();
     await waitChosen(rowName(0));
     await type();
     await waitChosen(jumpName);
