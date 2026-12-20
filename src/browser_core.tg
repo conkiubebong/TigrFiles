@@ -3,6 +3,7 @@
 import browser_host as host
 from hexcodec import bytes_to_hex, hex_to_bytes
 from tigr_http._bytes import decode_all, utf8_valid
+from tigrfs.types import FileInfo
 from zip_file import ZipFile, ZipFileEntry
 
 PREVIEW_LIMIT: int = 8388608
@@ -67,6 +68,7 @@ class BrowserEntry:
     modified: int
     hidden: bool
     next_index: int
+    directory_stamp: str
 
     def __init__(self, name: str, kind: str, size: int, modified: int, hidden: bool = False) -> None:
         self.name = name
@@ -75,6 +77,7 @@ class BrowserEntry:
         self.modified = modified
         self.hidden = hidden or name.startswith(".")
         self.next_index = 0
+        self.directory_stamp = ""
 
 class BrowserListing:
     """One bounded folder level, shared by the desktop and Web interfaces."""
@@ -102,11 +105,17 @@ class BrowserListing:
         flag: str = "true" if self.truncated else "false"
         return '{"entries":[' + ",".join(rows) + '],"truncated":' + flag + '}'
 
+def directory_stamp(info: FileInfo) -> str:
+    """Identify a directory revision using metadata already read for its listing."""
+    return str(info.inode) + ":" + str(info.size) + ":" + str(info.mtime_sec) + ":" + str(info.mtime_nsec)
+
 def describe_entry(path: str, name: str) -> BrowserEntry:
     """Read display metadata for one existing regular file or folder."""
     info = host.lstat(path)
     if info.is_dir():
-        return BrowserEntry(name, "folder", 0, info.mtime_sec, host.hidden_entry(path, name))
+        folder: BrowserEntry = BrowserEntry(name, "folder", 0, info.mtime_sec, host.hidden_entry(path, name))
+        folder.directory_stamp = directory_stamp(info)
+        return folder
     if info.is_file():
         kind: str = "zip" if name.lower().endswith(".zip") else "file"
         return BrowserEntry(name, kind, info.size, info.mtime_sec, host.hidden_entry(path, name))

@@ -513,6 +513,8 @@ class DesktopView:
                     self.settings.restore(fields)
                 elif fields[0] == "file-view":
                     self.settings.restore_file_view(fields)
+                elif fields[0] == "folder-size":
+                    self.folder_sizes.restore(fields)
                 elif fields[0] == "transfer-mode":
                     self.settings.restore_transfer_mode(fields)
                 elif fields[0] == "command-shortcuts":
@@ -673,7 +675,10 @@ class DesktopView:
                     if trail != "":
                         routes.append(prefix + trail + "\n")
                         column_budget -= len(prefix) + len(trail) + 1
-        return base + "".join(routes)
+        state: str = base + "".join(routes)
+        if tab_index < 0 and self.settings.folder_sizes:
+            state += self.folder_sizes.records(MAX_STATE - len(utf8(state)) - header_size)
+        return state
 
     def tab_window_pane(self, pane: DesktopPane, side: int) -> str:
         """Record window handoff details that are intentionally private to a live tab."""
@@ -2874,9 +2879,9 @@ class DesktopView:
         """Format the size of a local folder that the visible view requested."""
         if not self.settings.folder_sizes:
             return ""
-        size: int = self.folder_sizes.lookup(row.path, row.entry.modified)
+        size: int = self.folder_sizes.lookup(row.path, row.entry.directory_stamp)
         if size >= 0:
-            return size_text(size)
+            return ("~" if self.folder_sizes.stale(row.path) else "") + size_text(size)
         return "…" if size == SIZE_PENDING else "—"
 
     def draw_modes(self, ui: Ui, pane: DesktopPane, order: FolderOrder, right: int, width: int) -> None:

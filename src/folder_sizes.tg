@@ -1,10 +1,15 @@
 """Cache requested directory sizes and measure only folders on screen."""
 
 import browser_host as host
+from browser_calendar import current_millis
+from browser_core import decode_path, safe_member
 from folder_worker import FolderJob
+from workspace_session import encode_path
 
 SIZE_RECHECK_MS = 30000
+SIZE_KEEP_MS = 604800000
 SIZE_CACHE_LIMIT = 128
+SIZE_STATE_LIMIT = 24576
 SIZE_PENDING = -2
 SIZE_UNAVAILABLE = -1
 
@@ -12,12 +17,16 @@ class FolderSize:
     """A size and the source directory metadata observed when it was read."""
 
     bytes: int
-    modified: int
+    observed: str
+    measured: str
+    checked: int
     expires: int
 
-    def __init__(self, bytes: int, modified: int, expires: int) -> None:
+    def __init__(self, bytes: int, observed: str, measured: str, checked: int, expires: int) -> None:
         self.bytes = bytes
-        self.modified = modified
+        self.observed = observed
+        self.measured = measured
+        self.checked = checked
         self.expires = expires
 
 class FolderSizes:
@@ -26,14 +35,14 @@ class FolderSizes:
     job: FolderJob
     cache: dict[str, FolderSize]
     candidate: str
-    modified: int
+    observed: str
     now: int
 
     def __init__(self) -> None:
         self.job = FolderJob()
         self.cache = {}
         self.candidate = ""
-        self.modified = 0
+        self.observed = ""
         self.now = 0
 
     def clear(self) -> None:
@@ -46,31 +55,74 @@ class FolderSizes:
         self.now = host.monotonic_millis()
         self.candidate = ""
 
-    def lookup(self, path: str, modified: int) -> int:
+    def restore(self, fields: list[str]) -> None:
+        """Load recent successful measurements for validation against visible rows."""
+        if len(fields) != 5 or len(self.cache) >= SIZE_CACHE_LIMIT:
+            return
+        path: str = decode_path(fields[1])
+        stamp: str = fields[2]
+        if not safe_member(path) or len(stamp) > 88 or len(stamp.split(":")) != 4:
+            return
+        for char in stamp:
+            if char not in "0123456789:-":
+                return
+        size: int = int(fields[3])
+        checked: int = int(fields[4])
+        elapsed: int = current_millis() - checked
+        if size >= 0 and 0 <= elapsed and elapsed < SIZE_KEEP_MS:
+            self.cache[path] = FolderSize(size, stamp, stamp, checked, host.monotonic_millis() + SIZE_RECHECK_MS - elapsed)
+
+    def records(self, budget: int) -> str:
+        """Serialize bounded optional records without using the budget for tabs."""
+        records: list[str] = []
+        remaining: int = min(budget, SIZE_STATE_LIMIT)
+        now: int = current_millis()
+        for path in self.cache:
+            item: FolderSize = self.cache[path]
+            if item.bytes < 0 or item.measured == "" or now - item.checked >= SIZE_KEEP_MS:
+                continue
+            encoded: str = encode_path(path)
+            if len(encoded) > 8192:
+                continue
+            row: str = "folder-size|" + encoded + "|" + item.measured + "|" + str(item.bytes) + "|" + str(item.checked) + "\n"
+            if len(row) <= remaining:
+                records.append(row)
+                remaining -= len(row)
+        return "".join(records)
+
+    def lookup(self, path: str, stamp: str) -> int:
         """Return a cached size and request a measurement when needed."""
         result: int = SIZE_PENDING
         if path in self.cache:
             item: FolderSize = self.cache[path]
-            if item.modified == modified:
+            if item.observed == stamp:
                 result = item.bytes
                 if self.now < item.expires:
                     return result
         if self.candidate == "":
             self.candidate = path
-            self.modified = modified
+            self.observed = stamp
         return result
+
+    def stale(self, path: str) -> bool:
+        """Tell the view when a visible estimate is being rechecked."""
+        return path in self.cache and self.cache[path].expires <= self.now
 
     def finish(self, root: str) -> None:
         """Retain only a complete result for the currently requested folder."""
         key: str = ""
         if self.candidate != "":
-            key = self.candidate + chr(0) + str(self.modified)
+            key = self.candidate + chr(0) + self.observed
         if self.job.poll(key, root, self.candidate, "size"):
+            if self.job.listing.changed:
+                return
             result: int = SIZE_UNAVAILABLE
+            measured: str = ""
             if not self.job.failed and len(self.job.listing.entries) == 1:
                 result = self.job.listing.entries[0].size
+                measured = self.job.listing.entries[0].directory_stamp
             if self.candidate not in self.cache and len(self.cache) >= SIZE_CACHE_LIMIT:
                 for oldest in self.cache:
                     del self.cache[oldest]
                     break
-            self.cache[self.candidate] = FolderSize(result, self.modified, self.now + SIZE_RECHECK_MS)
+            self.cache[self.candidate] = FolderSize(result, self.observed, measured, current_millis(), self.now + SIZE_RECHECK_MS)
