@@ -152,6 +152,8 @@ class DesktopPane:
     detail_reveal: int
     focused_item: int
     focus_first_item: bool
+    jump_prefix: str
+    jump_until: int
     selection: str
     checked: dict[str, bool]
     anchor: str
@@ -270,6 +272,8 @@ class DesktopPane:
         self.detail_valid = False
         self.focused_item = -1
         self.focus_first_item = False
+        self.jump_prefix = ""
+        self.jump_until = 0
         self.rows = []
         self.rows_loaded = False
         self.rows_truncated = False

@@ -34,6 +34,8 @@ Hộp xung đột tên trong lô nhiều mục cho phép áp dụng **Keep both*
 
 Details, List, Grid, Tiles và Content hỗ trợ điều hướng theo hàng hoặc ô, chọn dải và cuộn theo trang bằng bàn phím. Details và List cũng bung và thu nhánh tại chỗ bằng phím mũi tên. Cột Miller dùng điều hướng bàn phím của DaoMaiUI.
 
+Khi khung tệp có tiêu điểm, gõ đầu tên để chọn và đưa mục vào vùng nhìn thấy. Các ký tự nối thành tiền tố trong một khoảng ngắn. Cột Miller tìm trong cột có tiêu điểm. [Thảo luận về thao tác gõ để chọn trong Filesmash](https://voz.vn/t/filesmash-quan-ly-file-cho-windows-dang-cot-load-nhanh-hon-chuyen-ve-menu-chuot-phai-co-dien-voi-mot-nut-bat-tat.1248205/page-16)
+
 Tab cuối có thể gộp vào cửa sổ tương thích đang mở. Cửa sổ nguồn chỉ đóng khi cửa sổ đích đã hiển thị tab và nguồn đã kết thúc các thao tác hoặc bản nháp đang giữ. Đường dẫn nằm ngoài phạm vi đích vẫn bị từ chối.
 
 Chế độ hai khung có bố cục cạnh nhau và trên/dưới. Mỗi tab giữ riêng vị trí vách cho hai bố cục. Nhân bản tab và khôi phục phiên giữ bố cục cùng vị trí đã lưu. **Swap panes** đổi chỗ hai khung và giữ chế độ xem, lựa chọn, lịch sử của mỗi khung cùng trạng thái ghim của tab. [Công bố Split Pane của tác giả Filesmash](https://www.teapawt.org/chonsshaman)

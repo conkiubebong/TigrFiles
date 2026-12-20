@@ -2793,6 +2793,39 @@ class DesktopView:
             pane.toggle(index)
         return False
 
+    def prefix_item(self, pane: DesktopPane, entries: list[DesktopRow], visual: list[int], cards: bool, position: int, text: str, now: int) -> int:
+        """Find a visible name by a short-lived prefix, wrapping once through loaded rows."""
+        if now >= pane.jump_until:
+            pane.jump_prefix = ""
+        if text == "" or (pane.jump_prefix == "" and text.strip() == ""):
+            return -1
+        fragment: str = text.lower()
+        extending: bool = pane.jump_prefix != ""
+        prefix: str = pane.jump_prefix + fragment
+        count: int = len(entries) if cards else len(visual)
+        for attempt in range(2 if extending else 1):
+            start: int = position if extending and attempt == 0 else position + 1
+            for step in range(count):
+                candidate: int = (max(0, start) + step) % count
+                index: int = candidate if cards else visual[candidate]
+                if index >= 0 and entries[index].entry.name.lower().startswith(prefix):
+                    pane.jump_prefix = prefix
+                    pane.jump_until = now + 900
+                    return candidate
+            # A repeated letter cycles through names with that initial when the longer prefix has no match.
+            if fragment != pane.jump_prefix:
+                break
+            prefix = fragment
+        return -1
+
+    def reveal_item(self, motion: ScrollMotion, row: int, row_height: int, body_height: int) -> None:
+        """Expose the selected row within the virtualized viewport."""
+        y: int = row * row_height
+        if y < motion.offset:
+            motion.jump(y)
+        elif y + row_height > motion.offset + body_height:
+            motion.jump(max(y + row_height - body_height, 0) if body_height >= row_height else y)
+
     def item_navigation(self, ui: Ui, pane: DesktopPane, entries: list[DesktopRow], visual: list[int], columns: int, row_height: int, body_height: int, secondary: bool) -> bool:
         """Dispatch navigation to the focused item in the current virtual list."""
         cards: bool = columns > 0
@@ -2815,6 +2848,18 @@ class DesktopView:
         index: int = position if cards else visual[position]
         if index < 0 or self.item_id(ui, entries[index], cards) != ui.focus_id:
             return False
+        motion: ScrollMotion = pane.grid_scroll if cards else pane.list_scroll
+        if ui.text_in != "" and not ui.mod_ctrl() and not ui.mod_alt():
+            match: int = self.prefix_item(pane, entries, visual, cards, position, ui.text_in, ui.time_ms)
+            if match >= 0:
+                item = entries[match if cards else visual[match]]
+                pane.select(item)
+                pane.focused_item = match
+                self.preview_second = secondary
+                self.preview_scroll.jump(0)
+                ui.request_focus(self.item_id(ui, item, cards))
+                self.reveal_item(motion, match // max(1, columns), row_height, body_height)
+                return False
         event: int = 0
         while event + 3 < len(ui.events):
             kind: int = ui.events[event]
@@ -2858,6 +2903,7 @@ class DesktopView:
                             target -= 1
             if target == position:
                 continue
+            pane.jump_prefix = ""
             target = max(0, min(count - 1, target))
             step: int = 1 if target == 0 or target > position else -1
             if not cards:
@@ -2886,15 +2932,10 @@ class DesktopView:
             self.preview_scroll.jump(0)
             pane.focused_item = position
             ui.request_focus(self.item_id(ui, target_row, cards))
-            motion: ScrollMotion = pane.grid_scroll if cards else pane.list_scroll
             if page_step != 0:
                 end: int = max(0, (count + stride - 1) // stride * row_height - body_height)
                 motion.jump(max(0, min(end, motion.offset + page_step * row_height)))
-            y: int = position // stride * row_height
-            if y < motion.offset:
-                motion.jump(y)
-            elif y + row_height > motion.offset + body_height:
-                motion.jump(max(y + row_height - body_height, 0) if body_height >= row_height else y)
+            self.reveal_item(motion, position // stride, row_height, body_height)
         return False
 
     def draw_details(self, ui: Ui, pane: DesktopPane, x: int, width: int, height: int, secondary: bool, density: int, order: FolderOrder, dy: int) -> int:
@@ -2977,6 +3018,7 @@ class DesktopView:
                 rect(ui, x + 13, y + 7, 2, row_h - 14, 1, ACCENT)
             if ui.last.press_began or ui.last.double_clicked or ui.last.secondary_clicked or ui.last.clicked:
                 if ui.last.press_began:
+                    pane.jump_prefix = ""
                     self.capture_drag(ui, pane, row, key)
                 if ui.last.double_clicked and row.entry.kind == "folder" and not ui.mod_ctrl() and not ui.mod_shift():
                     pane.enter(row.path)
@@ -3265,6 +3307,7 @@ class DesktopView:
             if ui.last.focused:
                 pane.focused_item = i
             if ui.last.press_began:
+                pane.jump_prefix = ""
                 self.capture_drag(ui, pane, row, key)
             hit_y: int = max(top, by + 3)
             self.file_row_target(row, bx + 3, hit_y, tile_w - 10, min(by + tile_h - 6, end) - hit_y)
@@ -3531,6 +3574,20 @@ class DesktopView:
                     pane.pick(item, levels[level].rows, ui.mod_ctrl(), ui.mod_shift(), False)
                     self.preview_second = secondary
                     self.preview_scroll.jump(0)
+        if cv.changed or left_press or right_click:
+            pane.jump_prefix = ""
+        if revision == pane.load_version and cv.focused and ui.popup_id == 0 and len(ui.modals) == 0 and not ui.mod_ctrl() and not ui.mod_alt() and ui.text_in != "" and cv.focus_level < len(levels):
+            focus_level: int = cv.focus_level
+            current: int = cv.path[focus_level] if focus_level < len(cv.path) else -1
+            column_rows: list[DesktopRow] = levels[focus_level].rows
+            match: int = self.prefix_item(pane, column_rows, [], True, current, ui.text_in, ui.time_ms)
+            if match >= 0:
+                dvw_columns_select(cv, focus_level, match)
+                pane.select(column_rows[match])
+                pane.restoring_columns = False
+                self.preview_second = secondary
+                self.preview_scroll.jump(0)
+                ui.request_repaint(0)
         if revision == pane.load_version:
             if left_press or right_click or cv.changed or cv.activated:
                 pane.restoring_columns = False
