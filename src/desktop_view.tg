@@ -10,7 +10,7 @@ from preview_packet import PAGE_EDGES, PAGE_ZOOM, PREVIEW_EDGE
 from workspace_video import WorkspaceVideo, video_format, video_time
 from shell_actions import CHOOSE_APP, PROPERTIES, SHELL_PINS, TRASH_VIEW, ShellActions
 from desktop_model import ColumnRows, DesktopPane, DesktopRow, parent_path, rebase_path
-from daomaiui.core.types import DUI_EV_KEY_DOWN, DUI_EV_WHEEL, DUI_EV_STRIDE, DUI_KEY_ENTER, DUI_KEY_ESCAPE, DUI_KEY_UP, DUI_KEY_DOWN, DUI_KEY_LEFT, DUI_KEY_RIGHT, DUI_CURSOR_RESIZE_H, DUI_CURSOR_GRAB, DUI_CURSOR_GRABBING, DUI_CURSOR_COPY, DUI_CURSOR_MOVE, DUI_CURSOR_NOT_ALLOWED, DUI_MOD_CTRL, DUI_MOD_SHIFT
+from daomaiui.core.types import DUI_EV_KEY_DOWN, DUI_EV_WHEEL, DUI_EV_STRIDE, DUI_KEY_ENTER, DUI_KEY_ESCAPE, DUI_KEY_UP, DUI_KEY_DOWN, DUI_KEY_LEFT, DUI_KEY_RIGHT, DUI_CURSOR_RESIZE_H, DUI_CURSOR_RESIZE_V, DUI_CURSOR_GRAB, DUI_CURSOR_GRABBING, DUI_CURSOR_COPY, DUI_CURSOR_MOVE, DUI_CURSOR_NOT_ALLOWED, DUI_MOD_CTRL, DUI_MOD_SHIFT
 from daomaiui.core.types import DUI_KEY_HOME, DUI_KEY_END, DUI_KEY_PAGE_UP, DUI_KEY_PAGE_DOWN
 from daomaiui.views.columns import DvwColumns, dvw_columns_begin, dvw_columns_level, dvw_columns_count, dvw_columns_next, dvw_columns_end, dvw_columns_select
 from file_dialog import FileDialog, verb_label
@@ -218,6 +218,20 @@ def resize_delta(ui: Ui, key: str, title: str, x: int, height: int) -> int:
         return (ui.key_count(DUI_KEY_RIGHT) - ui.key_count(DUI_KEY_LEFT)) * 10
     return 0
 
+def stack_resize_delta(ui: Ui, x: int, y: int, width: int) -> int:
+    """Resize a stacked split using the same drag and keyboard contract."""
+    id: int = ui.make_id("resize-stacked-split")
+    ui.interact(id, x, y - 3, width, 7, DUI_SENSE_DRAG | DUI_SENSE_HOVER | DUI_SENSE_FOCUS, "separator")
+    ui.inspect_label(id, tr("Chiều cao hai khung"))
+    if ui.last.hovered or ui.last.dragged:
+        ui.set_cursor(DUI_CURSOR_RESIZE_V)
+        rect(ui, x, y - 1, width, 3, 0, ACCENT)
+    if ui.last.dragged:
+        return ui.last.drag_dy
+    if ui.last.focused:
+        return (ui.key_count(DUI_KEY_DOWN) - ui.key_count(DUI_KEY_UP)) * 10
+    return 0
+
 def size_text(size: int) -> str:
     """Format a file size without platform dependencies."""
     if size < 1024:
@@ -234,11 +248,15 @@ class TabSplit:
     pane: DesktopPane
     enabled: bool
     shift: int
+    stacked: bool
+    stack_shift: int
 
     def __init__(self, root: str, location: str = "") -> None:
         self.pane = DesktopPane(root, location)
         self.enabled = False
         self.shift = 0
+        self.stacked = False
+        self.stack_shift = 0
 
 class ClosedTab:
     """Remember a pane and where it sat before closing."""
@@ -590,6 +608,13 @@ class DesktopView:
                         self.splits[pane.tab_id] = split
                         original_locations[str(pane.tab_id) + "/1"] = secondary_location == decode_path(fields[4])
                     restored.append(pane)
+                elif fields[0] == "split-axis" and len(fields) == 4 and fields[2] in ["side", "stack"]:
+                    index: int = int(fields[1])
+                    stack_shift: int = max(-300, min(300, int(fields[3])))
+                    if 0 <= index < len(restored) and restored[index].tab_id in self.splits:
+                        split = self.splits[restored[index].tab_id]
+                        split.stacked = fields[2] == "stack"
+                        split.stack_shift = stack_shift
                 elif fields[0] == "tab-pin" and len(fields) == 2:
                     pin_index: int = int(fields[1])
                     if 0 <= pin_index < len(restored):
@@ -640,6 +665,10 @@ class DesktopView:
             else:
                 line += "|none||0|0"
             rows.append(line)
+            if tab.tab_id in self.splits:
+                split = self.splits[tab.tab_id]
+                if split.stacked or split.stack_shift != 0:
+                    rows.append("split-axis|" + str(index) + "|" + ("stack" if split.stacked else "side") + "|" + str(split.stack_shift))
             if tab.pinned:
                 rows.append("tab-pin|" + str(index))
             if tab_index >= 0:
@@ -809,6 +838,8 @@ class DesktopView:
             other.pane = split.pane.duplicate()
             other.enabled = split.enabled
             other.shift = split.shift
+            other.stacked = split.stacked
+            other.stack_shift = split.stack_shift
             self.splits[copy.tab_id] = other
         insertion: int = max(index + 1, self.pinned_tab_count())
         self.tabs = self.tabs[:insertion] + [copy] + self.tabs[insertion:]
@@ -2540,26 +2571,26 @@ class DesktopView:
                 else:
                     self.files.open(ui, verb, item, pane.location if verb == "mkdir" else destination)
 
-    def draw_listing(self, ui: Ui, pane: DesktopPane, x: int, width: int, height: int, secondary: bool, has_second: bool) -> None:
+    def draw_listing(self, ui: Ui, pane: DesktopPane, x: int, width: int, height: int, secondary: bool, has_second: bool, dy: int = 0) -> None:
         """Paint only rows in view and submit stable interactions for them."""
         ui.push_id_str("second" if secondary else "primary")
-        ui.push_clip(x, 114, width, height - 114)
-        rect(ui, x, 114, width, height - 114, 0, SURFACE)
+        ui.push_clip(x, 114 + dy, width, height - 114 - dy)
+        rect(ui, x, 114 + dy, width, height - 114 - dy, 0, SURFACE)
         if secondary:
-            if action(ui, "secondary-up", "↑", x + 13, 128, 34, 34, self.font, False, pane.location != ""):
+            if action(ui, "secondary-up", "↑", x + 13, 128 + dy, 34, 34, self.font, False, pane.location != ""):
                 pane.enter(parent_path(pane.location))
         heading: str = tr("Trang chủ") if pane.mode == 3 else pane.name()
-        label(ui, x + (54 if secondary else 20), 131, width - (377 if width >= 560 else 215), heading, self.title_font, INK)
-        if action(ui, "file-actions-button", tr("Thao tác ›"), x + width - 96, 129, 82, 34, self.small, False, (pane.mode != 3 or len(pane.checked) > 0) and (not self.files.busy() or self.files.transfer_active())):
+        label(ui, x + (54 if secondary else 20), 131 + dy, width - (377 if width >= 560 else 215), heading, self.title_font, INK)
+        if action(ui, "file-actions-button", tr("Thao tác ›"), x + width - 96, 129 + dy, 82, 34, self.small, False, (pane.mode != 3 or len(pane.checked) > 0) and (not self.files.busy() or self.files.transfer_active())):
             ui.open_popup("file-actions")
         path_label: str = self.root if pane.location == "" else pane.location
         order: FolderOrder = FolderOrder()
         if pane.location in self.orders:
             order = self.orders[pane.location]
-        self.draw_modes(ui, pane, order, x + width - 102, width)
+        self.draw_modes(ui, pane, order, x + width - 102, width, height, dy)
         if pane.mode != 3:
-            self.draw_order_menu(ui, pane, order, x, width)
-            if ui.pointer_x >= x and ui.pointer_x < x + width and ui.pointer_y >= 195 and ui.pointer_y < height - 34 and ui.wheel_y != 0 and ui.popup_id == 0 and len(ui.modals) == 0:
+            self.draw_order_menu(ui, pane, order, x, width, dy)
+            if ui.pointer_x >= x and ui.pointer_x < x + width and ui.pointer_y >= 195 + dy and ui.pointer_y < height - 34 and ui.wheel_y != 0 and ui.popup_id == 0 and len(ui.modals) == 0:
                 ticks: int = self.wheel_ticks(ui, True)
                 if ticks != 0:
                     ui.take_wheel_y()
@@ -2572,22 +2603,22 @@ class DesktopView:
             self.poll_inline(pane, branch_job)
         elif not pane.rows_loaded or pane.mode != 2:
             branch_job.poll("", self.root, "", "listing")
-        label(ui, x + 20, 169, width - (155 if pane.mode != 3 and width >= 220 else 36), path_label, self.small, MUTED)
+        label(ui, x + 20, 169 + dy, width - (155 if pane.mode != 3 and width >= 220 else 36), path_label, self.small, MUTED)
         if pane.mode != 3:
-            self.files_drag.target(pane.location, 1, x + 4, 192, width - 8, height - 228)
+            self.files_drag.target(pane.location, 1, x + 4, 192 + dy, width - 8, height - 228 - dy)
         count: int = 0
         density: int = order.density if order.density >= 0 else self.settings.density
         grid_size: int = order.grid_size if order.grid_size >= 0 else self.settings.grid_size
         if pane.mode != 3 and not pane.rows_loaded:
-            label(ui, x + 21, 208, width - 42, tr("Đang đọc thư mục…"), self.font, MUTED)
+            label(ui, x + 21, 208 + dy, width - 42, tr("Đang đọc thư mục…"), self.font, MUTED)
         elif card_view(pane.mode):
-            count = self.draw_grid(ui, pane, x, width, height, secondary, grid_size, order.show_extensions)
+            count = self.draw_grid(ui, pane, x, width, height, secondary, grid_size, order.show_extensions, dy)
         elif pane.mode == 2:
-            count = self.draw_columns(ui, pane, x, width, height, secondary, density, branch_job, order.show_extensions)
+            count = self.draw_columns(ui, pane, x, width, height, secondary, density, branch_job, order.show_extensions, dy)
         elif pane.mode == 3:
-            count = self.draw_home(ui, pane, x, width, height, secondary)
+            count = self.draw_home(ui, pane, x, width, height, secondary, dy)
         else:
-            count = self.draw_details(ui, pane, x, width, height, secondary, density, order)
+            count = self.draw_details(ui, pane, x, width, height, secondary, density, order, dy)
         rect(ui, x, height - 34, width, 1, 0, LINE)
         status: str = tr("Đang đọc thư mục…") if pane.mode != 3 and not pane.rows_loaded else pane.error if pane.error != "" else str(count) + tr(" mục")
         if pane.mode == 2 and pane.restoring_columns:
@@ -2622,12 +2653,12 @@ class DesktopView:
         self.draw_file_menu(ui, pane, secondary, has_second)
         ui.pop_id()
 
-    def draw_order_menu(self, ui: Ui, pane: DesktopPane, order: FolderOrder, x: int, width: int) -> None:
+    def draw_order_menu(self, ui: Ui, pane: DesktopPane, order: FolderOrder, x: int, width: int, dy: int) -> None:
         """Choose saved ordering for the current folder."""
         if width < 220:
             return
         name: str = tr("Hôm nay") if order.group == 1 and row_view(pane.mode) else tr("Sắp xếp")
-        if action(ui, "file-order", name + " ▾", x + width - 130, 164, 115, 28, self.small):
+        if action(ui, "file-order", name + " ▾", x + width - 130, 164 + dy, 115, 28, self.small):
             ui.open_popup("file-order-menu")
         changed: bool = False
         if ui.begin_popup("file-order-menu"):
@@ -2831,13 +2862,13 @@ class DesktopView:
                 motion.jump(max(y + row_height - body_height, 0) if body_height >= row_height else y)
         return False
 
-    def draw_details(self, ui: Ui, pane: DesktopPane, x: int, width: int, height: int, secondary: bool, density: int, order: FolderOrder) -> int:
+    def draw_details(self, ui: Ui, pane: DesktopPane, x: int, width: int, height: int, secondary: bool, density: int, order: FolderOrder, dy: int) -> int:
         """Draw the expandable list with metadata columns that fit the pane."""
         compact: bool = pane.mode == 4
         layout: DetailColumns = DetailColumns(order, x + 12, x + width - 17)
         column_widths: list[int] = order.detail_widths[:]
         if not compact:
-            self.draw_detail_header(ui, pane, order, layout, x, width)
+            self.draw_detail_header(ui, pane, order, layout, x, width, dy)
         metadata_edge: int = x + width - 17 if compact else layout.name_end
         row_h: int = COMPACT_ROW_HEIGHTS[density] if compact else DETAIL_ROW_HEIGHTS[density]
         row_font: int = self.detail_fonts[density]
@@ -2847,7 +2878,7 @@ class DesktopView:
         day: int = self.today() if pane.group == 1 else -1
         visible: list[int] = pane.details(day)
         check_space: int = ITEM_CHECKBOX_SPACE if order.item_checkboxes else 0
-        body_top: int = 195 if compact else 231
+        body_top: int = (195 if compact else 231) + dy
         body_end: int = height - 34
         body_height: int = max(1, body_end - body_top)
         if pane.detail_reveal >= 0:
@@ -2976,10 +3007,10 @@ class DesktopView:
             return self.folder_size_text(row)
         return "" if row.entry.kind in ["zip-folder", "special"] else size_text(row.entry.size)
 
-    def detail_resize(self, ui: Ui, key: str, title: str, x: int, current: int, low: int, high: int, direction: int) -> int:
+    def detail_resize(self, ui: Ui, key: str, title: str, x: int, current: int, low: int, high: int, direction: int, dy: int) -> int:
         """Preview a divider during drag and commit its final bounded width."""
         id: int = ui.make_id(key)
-        ui.interact(id, x - 4, 198, 9, 28, DUI_SENSE_DRAG | DUI_SENSE_HOVER | DUI_SENSE_FOCUS, "separator")
+        ui.interact(id, x - 4, 198 + dy, 9, 28, DUI_SENSE_DRAG | DUI_SENSE_HOVER | DUI_SENSE_FOCUS, "separator")
         ui.inspect_label(id, tr("Đổi độ rộng cột ") + title)
         ui.inspect_int(id, "column_width", current)
         if ui.last.dragged or ui.last.hovered:
@@ -2987,11 +3018,11 @@ class DesktopView:
         total: int = ui.last.drag_total_x
         if ui.last.dragged:
             cue: int = x + (max(low, min(high, current + direction * total)) - current) * direction
-            rect(ui, cue - 1, 196, 3, 34, 1, ACCENT)
+            rect(ui, cue - 1, 196 + dy, 3, 34, 1, ACCENT)
         elif ui.last.focused or ui.last.hovered:
-            rect(ui, x - 1, 201, 3, 22, 1, ACCENT)
+            rect(ui, x - 1, 201 + dy, 3, 22, 1, ACCENT)
         else:
-            rect(ui, x, 203, 1, 18, 0, SOFT_LINE)
+            rect(ui, x, 203 + dy, 1, 18, 0, SOFT_LINE)
         if ui.last.drag_released:
             return max(low, min(high, current + direction * total))
         if ui.last.focused:
@@ -3000,16 +3031,16 @@ class DesktopView:
                 return max(low, min(high, current + direction * delta * 10))
         return current
 
-    def draw_detail_header(self, ui: Ui, pane: DesktopPane, order: FolderOrder, layout: DetailColumns, x: int, width: int) -> None:
+    def draw_detail_header(self, ui: Ui, pane: DesktopPane, order: FolderOrder, layout: DetailColumns, x: int, width: int, dy: int) -> None:
         """Render the column headings, reorder targets and divider handles."""
-        outlined(ui, x + 12, 195, width - 24, 34, 9, BG, SOFT_LINE)
+        outlined(ui, x + 12, 195 + dy, width - 24, 34, 9, BG, SOFT_LINE)
         name: str = tr("Tên")
         check_space: int = ITEM_CHECKBOX_SPACE if order.item_checkboxes else 0
-        label(ui, x + 46 + check_space, 204, layout.name_end - x - 53 - check_space, name, self.small, MUTED)
+        label(ui, x + 46 + check_space, 204 + dy, layout.name_end - x - 53 - check_space, name, self.small, MUTED)
         name_now: int = layout.name_end - x - 12
         changed: bool = False
         if layout.auto_name_width > DETAIL_MIN_NAME:
-            name_size: int = self.detail_resize(ui, "detail-resize-name", name, layout.name_end - 3, name_now, DETAIL_MIN_NAME, min(DETAIL_MAX_NAME, layout.auto_name_width), 1)
+            name_size: int = self.detail_resize(ui, "detail-resize-name", name, layout.name_end - 3, name_now, DETAIL_MIN_NAME, min(DETAIL_MAX_NAME, layout.auto_name_width), 1, dy)
             if name_size != name_now:
                 order.detail_name_width = name_size
                 changed = True
@@ -3021,17 +3052,17 @@ class DesktopView:
             col_width: int = order.detail_widths[column]
             title: str = tr(DETAIL_COLUMN_NAMES[column])
             id: int = ui.make_id("detail-move-" + str(column))
-            ui.interact(id, left, 198, col_width, 28, DUI_SENSE_CLICK_DRAG | DUI_SENSE_HOVER | DUI_SENSE_FOCUS, "button")
+            ui.interact(id, left, 198 + dy, col_width, 28, DUI_SENSE_CLICK_DRAG | DUI_SENSE_HOVER | DUI_SENSE_FOCUS, "button")
             ui.inspect_label(id, tr("Đổi vị trí cột ") + title)
             if ui.last.hovered or ui.last.focused or ui.last.dragged:
-                rect(ui, left - 1, 198, col_width + 1, 27, 6, ACTIVE)
+                rect(ui, left - 1, 198 + dy, col_width + 1, 27, 6, ACTIVE)
             if ui.last.dragged or ui.last.hovered:
                 ui.set_cursor(DUI_CURSOR_GRABBING if ui.last.dragged else DUI_CURSOR_GRAB)
-            label(ui, left, 204, col_width, title, self.small, MUTED)
+            label(ui, left, 204 + dy, col_width, title, self.small, MUTED)
             if ui.last.dragged or ui.last.drag_released:
                 drop_x: int = ui.press_x + ui.last.drag_total_x
                 drop_y: int = ui.press_y + ui.last.drag_total_y
-                if drop_y >= 195 and drop_y < 230:
+                if 195 + dy <= drop_y < 230 + dy:
                     for target in layout.visible:
                         other_x: int = layout.positions[target]
                         if target != column and other_x - DETAIL_GAP // 2 <= drop_x < other_x + order.detail_widths[target] + DETAIL_GAP // 2:
@@ -3040,7 +3071,7 @@ class DesktopView:
                                 destination = target
                             else:
                                 cue: int = other_x - 3 if other_x < left else other_x + order.detail_widths[target] + 2
-                                rect(ui, cue - 1, 198, 3, 29, 1, ACCENT)
+                                rect(ui, cue - 1, 198 + dy, 3, 29, 1, ACCENT)
                             break
             elif ui.last.focused:
                 step: int = ui.key_count(DUI_KEY_LEFT) - ui.key_count(DUI_KEY_RIGHT)
@@ -3048,7 +3079,7 @@ class DesktopView:
                     source = column
                     destination = layout.visible[index + step]
             high: int = min(DETAIL_MAX_WIDTH, col_width + max(0, layout.auto_name_width - DETAIL_MIN_NAME))
-            new_width: int = self.detail_resize(ui, "detail-resize-" + str(column), title, left - 5, col_width, DETAIL_MIN_WIDTH, high, -1)
+            new_width: int = self.detail_resize(ui, "detail-resize-" + str(column), title, left - 5, col_width, DETAIL_MIN_WIDTH, high, -1, dy)
             if new_width != col_width:
                 order.detail_widths[column] = new_width
                 changed = True
@@ -3095,22 +3126,22 @@ class DesktopView:
             return ("~" if self.folder_sizes.stale(row.path) else "") + size_text(size)
         return "…" if size == SIZE_PENDING else "—"
 
-    def draw_modes(self, ui: Ui, pane: DesktopPane, order: FolderOrder, right: int, width: int) -> None:
+    def draw_modes(self, ui: Ui, pane: DesktopPane, order: FolderOrder, right: int, width: int, height: int, dy: int) -> None:
         """A segmented view switch that collapses to a menu in narrow panes."""
         if width >= 560:
-            outlined(ui, right - 234, 128, 229, 36, 9, BG, LINE)
+            outlined(ui, right - 234, 128 + dy, 229, 36, 9, BG, LINE)
             pos: int = right - 230
             for i in range(3):
                 button_w: int = [63, 49, 68][i]
                 key: str = "view-" + str(i)
                 id: int = ui.make_id(key)
-                if action(ui, key, tr(FILE_VIEW_LABELS[i]), pos, 131, button_w, 30, self.small, pane.mode == i):
+                if action(ui, key, tr(FILE_VIEW_LABELS[i]), pos, 131 + dy, button_w, 30, self.small, pane.mode == i):
                     pane.mode = i
                 ui.inspect_bool(id, "selected", pane.mode == i)
                 pos += button_w
-            if action(ui, "view-compact", "⌄", pos, 131, 40, 30, self.small, pane.mode >= 4, True, tr("Kiểu xem")):
+            if action(ui, "view-compact", "⌄", pos, 131 + dy, 40, 30, self.small, pane.mode >= 4, True, tr("Kiểu xem")):
                 ui.open_popup("view-modes")
-        elif action(ui, "view-compact", tr("Kiểu xem") + " ▾", right - 82, 130, 77, 32, self.small, False, True, tr("Kiểu xem")):
+        elif action(ui, "view-compact", tr("Kiểu xem") + " ▾", right - 82, 130 + dy, 77, 32, self.small, False, True, tr("Kiểu xem")):
             ui.open_popup("view-modes")
         if ui.begin_popup("view-modes"):
             for i in range(len(FILE_VIEW_MODES)):
@@ -3134,16 +3165,23 @@ class DesktopView:
                             order.detail_columns = order.detail_columns - flag if checked else order.detail_columns + flag
                             self.save_folder_order(pane.location, order)
                     if ui.menu_item_enabled(tr("Vừa với các mục đang thấy"), pane.rows_loaded):
-                        self.fit_details(pane, order, ui.screen_h)
+                        self.fit_details(pane, order, height - dy)
                 changed: bool = order.detail_columns != DEFAULT_DETAIL_COLUMNS or not order.show_extensions or order.custom_detail_layout()
                 if ui.menu_item_enabled(tr("Đặt lại cột và tên tệp"), changed):
                     order.detail_columns = DEFAULT_DETAIL_COLUMNS
                     order.show_extensions = True
                     order.reset_detail_layout()
                     self.save_folder_order(pane.location, order)
+            active_id: int = self.tabs[self.active].tab_id
+            if active_id in self.splits and self.splits[active_id].enabled:
+                split: TabSplit = self.splits[active_id]
+                ui.menu_separator()
+                caption: str = tr("Đặt hai khung cạnh nhau") if split.stacked else tr("Đặt hai khung trên dưới")
+                if ui.menu_item(caption):
+                    split.stacked = not split.stacked
             ui.end_popup()
 
-    def draw_grid(self, ui: Ui, pane: DesktopPane, x: int, width: int, height: int, secondary: bool, grid_size: int, show_extensions: bool) -> int:
+    def draw_grid(self, ui: Ui, pane: DesktopPane, x: int, width: int, height: int, secondary: bool, grid_size: int, show_extensions: bool, dy: int) -> int:
         """Paint a virtual grid of immediate children in the current folder."""
         horizontal: bool = pane.mode != 1
         min_tile_w: int = [132, 106, 168, 240][grid_size]
@@ -3156,7 +3194,7 @@ class DesktopView:
             image_h = [40, 34, 50, 64][grid_size]
         cols: int = 1 if pane.mode == 6 else max(1, (width - 24) // min_tile_w)
         tile_w: int = max(42, (width - 24) // cols)
-        top: int = 195
+        top: int = 195 + dy
         end: int = height - 34
         entries: list[DesktopRow] = pane.grid_entries()
         body_height: int = max(1, end - top)
@@ -3303,9 +3341,9 @@ class DesktopView:
             row: DesktopRow = levels[depth].rows[index]
             trail.append(row.entry.kind + chr(0) + row.entry.name)
         pane.column_trail = trail
-    def draw_columns(self, ui: Ui, pane: DesktopPane, x: int, width: int, height: int, secondary: bool, density: int, job: FolderJob, show_extensions: bool) -> int:
+    def draw_columns(self, ui: Ui, pane: DesktopPane, x: int, width: int, height: int, secondary: bool, density: int, job: FolderJob, show_extensions: bool, dy: int) -> int:
         """Draw a Miller view using the DaoMaiUI column widget and cached children."""
-        if width < 80 or height < 262:
+        if width < 80 or height - dy < 262:
             job.poll("", self.root, "", "listing")
             return 0
         revision: int = pane.load_version
@@ -3313,11 +3351,11 @@ class DesktopView:
         request_level: int = 0
         col_w: int = max(150, min(236, (width - 24) // 3))
         cv: DvwColumns = pane.columns
-        top: int = 231
+        top: int = 231 + dy
         area_h: int = max(1, height - top - 48)
         col_pt: int = col_w * 1000 // max(1, ui.scale_permille)
         pan: ScrollMotion = pane.column_pan
-        horizontal: int = self.column_pan_input(ui, x + 12, 195, width - 24, height - 195 - 34)
+        horizontal: int = self.column_pan_input(ui, x + 12, 195 + dy, width - 24, height - 195 - dy - 34)
         cv.scroll_x = self.advance_scroll(ui, pan, cv.n_levels * ui.px(col_pt), width - 24, horizontal)
         ui.push_clip(x + 12, top, width - 24, area_h)
         ui.begin_at(x + 12, top, width - 24)
@@ -3359,7 +3397,7 @@ class DesktopView:
             col_x: int = cv.x + lv * cv.col_w - cv.scroll_x
             clipped_x: int = max(col_x, cv.x)
             clipped_w: int = min(col_x + cv.col_w, cv.x + cv.w) - clipped_x
-            self.files_drag.target(path if kind == "folder" else chr(0), 2, clipped_x, 195, clipped_w, area_h + top - 195)
+            self.files_drag.target(path if kind == "folder" else chr(0), 2, clipped_x, 195 + dy, clipped_w, area_h + 36)
             dvw_columns_count(ui, cv, len(column.rows))
             content_height: int = len(column.rows) * cv.row_h
             scrollbar_w: int = 10 if content_height > cv.h else 0
@@ -3474,16 +3512,16 @@ class DesktopView:
             job.poll("", self.root, "", "listing")
         return shown
 
-    def draw_home(self, ui: Ui, pane: DesktopPane, x: int, width: int, height: int, secondary: bool) -> int:
+    def draw_home(self, ui: Ui, pane: DesktopPane, x: int, width: int, height: int, secondary: bool, dy: int) -> int:
         """Present workspace search, the root and saved positions."""
-        outlined(ui, x + 14, 194, max(1, width - 28), 74, 11, FIELD, LINE)
+        outlined(ui, x + 14, 194 + dy, max(1, width - 28), 74, 11, FIELD, LINE)
         scope: str = tr("Tìm trong các vị trí đã thêm") if self.search_all else tr("Tìm tệp trong thư mục gốc")
-        label(ui, x + 26, 204, width - 192, scope, self.small, MUTED)
+        label(ui, x + 26, 204 + dy, width - 192, scope, self.small, MUTED)
         opts: DinLineOpts = DinLineOpts()
         opts.width_pt = max(35, (width - 55) * 1000 // max(1, ui.scale_permille))
         opts.placeholder = tr("Nhập tên tệp hoặc thư mục")
         opts.clear_button = True
-        ui.begin_at(x + 25, 228, max(35, width - 55))
+        ui.begin_at(x + 25, 228 + dy, max(35, width - 55))
         pane.home_query = din_line_edit(ui, "##workspace-search", pane.home_query, opts)
         if not secondary:
             self.search_id = ui.last.id
@@ -3492,36 +3530,36 @@ class DesktopView:
         ui.inspect_label(ui.last.id, scope)
         ui.end_at()
         if not secondary:
-            if action(ui, "search-refresh", tr("Cập nhật chỉ mục"), x + width - 165, 199, 143, 25, self.small):
+            if action(ui, "search-refresh", tr("Cập nhật chỉ mục"), x + width - 165, 199 + dy, 143, 25, self.small):
                 pane.clear_selection()
                 self.search.invalidate()
             if not ui.modal_is_open(LAUNCHER):
                 self.search.tick(self.root, pane.tab_id, pane.home_query)
         if width >= 415 and not secondary:
-            if action(ui, "scope-locations", tr("Gồm vị trí đã thêm"), x + 14, 274, 157, 27, self.small, self.search_all, len(self.search_locations) > 0):
+            if action(ui, "scope-locations", tr("Gồm vị trí đã thêm"), x + 14, 274 + dy, 157, 27, self.small, self.search_all, len(self.search_locations) > 0):
                 self.search_all = not self.search_all
                 self.update_search_scope()
-            if action(ui, "home-location-manager", tr(LOCATIONS), x + width - 148, 274, 134, 27, self.small):
+            if action(ui, "home-location-manager", tr(LOCATIONS), x + width - 148, 274 + dy, 134, 27, self.small):
                 self.open_locations(ui)
         elif not secondary:
-            if action(ui, "compact-location-manager", tr(LOCATIONS), x + 14, 274, 134, 27, self.small):
+            if action(ui, "compact-location-manager", tr(LOCATIONS), x + 14, 274 + dy, 134, 27, self.small):
                 self.open_locations(ui)
         if pane.home_query.strip() != "" and not secondary and not ui.modal_is_open(LAUNCHER):
             return self.draw_search_results(ui, pane, x, width, height)
-        outlined(ui, x + 14, 310, max(1, width - 28), 48, 10, FIELD, LINE)
-        file_icon(ui, x + 25, 324, "folder")
-        self.files_drag.target("", 3, x + 14, 310, width - 28, 48)
-        if action(ui, "home-open-root", tr("Duyệt thư mục gốc"), x + 53, 315, max(55, width - 80), 39, self.font):
+        outlined(ui, x + 14, 310 + dy, max(1, width - 28), 48, 10, FIELD, LINE)
+        file_icon(ui, x + 25, 324 + dy, "folder")
+        self.files_drag.target("", 3, x + 14, 310 + dy, width - 28, 48)
+        if action(ui, "home-open-root", tr("Duyệt thư mục gốc"), x + 53, 315 + dy, max(55, width - 80), 39, self.font):
             pane.enter("")
             pane.mode = 0
         if width >= 420:
             split: int = width // 2
-            self.draw_home_locations(ui, pane, tr("Vị trí đã ghim"), "pin", self.pins, x + 15, 375, split - 23, height - 36)
-            self.draw_home_locations(ui, pane, tr("Đã mở gần đây"), "recent", self.recent, x + split + 5, 375, width - split - 20, height - 36)
+            self.draw_home_locations(ui, pane, tr("Vị trí đã ghim"), "pin", self.pins, x + 15, 375 + dy, split - 23, height - 36)
+            self.draw_home_locations(ui, pane, tr("Đã mở gần đây"), "recent", self.recent, x + split + 5, 375 + dy, width - split - 20, height - 36)
         else:
-            limit: int = min(height - 138, 400 + min(2, len(self.pins)) * 34 + 13)
-            self.draw_home_locations(ui, pane, tr("Vị trí đã ghim"), "pin", self.pins, x + 15, 375, width - 30, limit)
-            self.draw_home_locations(ui, pane, tr("Đã mở gần đây"), "recent", self.recent, x + 15, max(435, limit + 8), width - 30, height - 36)
+            limit: int = min(height - 138, 400 + dy + min(2, len(self.pins)) * 34 + 13)
+            self.draw_home_locations(ui, pane, tr("Vị trí đã ghim"), "pin", self.pins, x + 15, 375 + dy, width - 30, limit)
+            self.draw_home_locations(ui, pane, tr("Đã mở gần đây"), "recent", self.recent, x + 15, max(435 + dy, limit + 8), width - 30, height - 36)
         return len(self.pins) + len(self.recent)
 
     def draw_home_locations(self, ui: Ui, pane: DesktopPane, title: str, key: str, places: list[str], x: int, y: int, width: int, end: int) -> None:
@@ -4295,16 +4333,28 @@ class DesktopView:
         else:
             self.machine_places.tree.job.poll("", "", "", "tree")
         available: int = max(1, width - sidebar - preview)
-        dual: bool = pane.tab_id in self.splits and self.splits[pane.tab_id].enabled and available >= 450
+        paired: bool = pane.tab_id in self.splits and self.splits[pane.tab_id].enabled
+        stacked: bool = paired and self.splits[pane.tab_id].stacked
+        stack_room: int = height - 114
+        min_stack: int = 270
+        dual: bool = paired and (available >= 300 and stack_room >= 2 * min_stack if stacked else available >= 450)
         main_width: int = available
+        main_height: int = height
         second: DesktopPane = pane
         if dual:
             second = self.splits[pane.tab_id].pane
-            main_width = min(available - 220, max(220, available // 2 + self.splits[pane.tab_id].shift))
-        self.draw_listing(ui, pane, sidebar, main_width, height, False, dual)
+            if stacked:
+                main_height = 114 + min(stack_room - min_stack, max(min_stack, stack_room // 2 + self.splits[pane.tab_id].stack_shift))
+            else:
+                main_width = min(available - 220, max(220, available // 2 + self.splits[pane.tab_id].shift))
+        self.draw_listing(ui, pane, sidebar, main_width, main_height, False, dual)
         if dual:
-            self.draw_listing(ui, second, sidebar + main_width, available - main_width, height, True, dual)
-            rect(ui, sidebar + main_width, 114, 1, height - 114, 0, LINE)
+            if stacked:
+                self.draw_listing(ui, second, sidebar, available, height, True, dual, main_height - 114)
+                rect(ui, sidebar, main_height, available, 1, 0, LINE)
+            else:
+                self.draw_listing(ui, second, sidebar + main_width, available - main_width, height, True, dual)
+                rect(ui, sidebar + main_width, 114, 1, height - 114, 0, LINE)
         else:
             self.folder_secondary.poll("", self.root, "", "listing")
             self.branch_secondary.poll("", self.root, "", "listing")
@@ -4331,7 +4381,12 @@ class DesktopView:
             adjust: int = resize_delta(ui, "resize-sidebar", tr("Độ rộng thanh vị trí"), sidebar, height)
             if adjust != 0:
                 self.side_width = min(285, max(138, sidebar + adjust))
-        if dual:
+        if dual and stacked:
+            adjust: int = stack_resize_delta(ui, sidebar, main_height, available)
+            if adjust != 0:
+                limit: int = min(300, stack_room // 2 - min_stack)
+                self.splits[pane.tab_id].stack_shift = max(-limit, min(limit, main_height - 114 - stack_room // 2 + adjust))
+        elif dual:
             adjust: int = resize_delta(ui, "resize-split", tr("Độ rộng hai khung"), sidebar + main_width, height)
             if adjust != 0:
                 self.splits[pane.tab_id].shift = min(available // 2 - 220, max(220 - available // 2, main_width - available // 2 + adjust))

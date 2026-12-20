@@ -56,7 +56,7 @@ def rebase_tab_state(source: str, target: str, packet: list[int]) -> list[str]:
             if folder_settings[key] == "-":
                 continue
             fields[1] = folder_settings[key]
-        elif fields[0] not in ["layout", "tab-pin", "tab-window-focus", "columns"]:
+        elif fields[0] not in ["layout", "tab-pin", "tab-window-focus", "columns", "split-axis"]:
             continue
         lines.append("|".join(fields))
     return decode_tab_window_state(target, utf8(TAB_WINDOW_HEADER + "\n" + "\n".join(lines) + "\n"))
