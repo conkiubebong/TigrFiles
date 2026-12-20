@@ -232,11 +232,18 @@ class TabLinks:
         self.next_read = now + 350
         try:
             for item in host.read_dir(self.own):
-                if item.kind != host.FILE_REGULAR or not item.name.endswith(".offer") or not link_id(item.name[:-6]):
+                if item.kind != host.FILE_REGULAR:
                     continue
-                address: str = item.path[:-6]
-                text: str = read_record(item.path, MAX_STATE, OFFER_TTL)
-                rename_unoccupied(item.path, address + ".claimed")
+                path: str = host.path_join(self.own, item.name)
+                if (item.name.endswith(".result") or item.name.endswith(".claimed")) and link_id(item.name.split(".")[0]):
+                    if current_seconds() - host.lstat(path).mtime_sec > OFFER_TTL * 2:
+                        remove_record(path)
+                    continue
+                if not item.name.endswith(".offer") or not link_id(item.name[:-6]):
+                    continue
+                address: str = path[:-6]
+                text: str = read_record(path, MAX_STATE, OFFER_TTL)
+                rename_unoccupied(path, address + ".claimed")
                 end: int = text.find("\n")
                 if end == 32 and self.peer(text[:end]) is not None:
                     return IncomingTab(address, decode_tab_window_state(self.root, utf8(text[end + 1:])))
@@ -261,8 +268,9 @@ class TabLinks:
         if self.own != "":
             try:
                 for item in host.read_dir(self.own):
-                    if item.kind == host.FILE_REGULAR:
-                        remove_record(item.path)
+                    fields: list[str] = item.name.split(".")
+                    if item.kind == host.FILE_REGULAR and (item.name == "live" or (len(fields) == 2 and link_id(fields[0]) and fields[1] in ["offer", "result", "claimed"])):
+                        remove_record(host.path_join(self.own, item.name))
                 host.remove_dir(self.own)
             except Exception:
                 pass
