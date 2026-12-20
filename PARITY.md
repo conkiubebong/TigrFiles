@@ -26,6 +26,8 @@ Mỗi mục chỉ được đánh dấu hoàn tất khi có luồng dùng đư�
 
 Dung lượng thư mục được đo ở nền cho các hàng đang thấy và lưu theo không gian làm việc. Tigr dùng lại số đo gần đây nếu dấu nhận dạng và thời điểm sửa của thư mục khớp. Thay đổi sâu trong cây được phát hiện ở lần đo lại định kỳ hoặc khi làm mới.
 
+Để di chuyển trong cùng một ảnh ext4, bật **Allow writes to the image**, chọn mục và bấm **Move ext4 item…**. Duyệt đến thư mục đích rồi bấm **Move here**. Khi trùng tên, người dùng có thể đổi tên đích rồi thử lại. Tigr kiểm tra lại ảnh theo dấu nhận dạng lúc chọn mục trước khi ghi.
+
 Trình chọn vị trí trên Windows lấy danh sách ký tự ổ qua [GetLogicalDrives](https://learn.microsoft.com/en-us/windows/win32/api/fileapi/nf-fileapi-getlogicaldrives). Debian tìm ổ lưu trữ qua bảng điểm gắn ổ của tiến trình và hỗ trợ nhập trực tiếp các điểm gắn ổ truy cập được. [Định dạng mountinfo](https://man7.org/linux/man-pages/man5/proc_pid_mountinfo.5.html)
 
 Ứng viên cho Windows là [ext4-win-driver](https://github.com/antimatter-studios/ext4-win-driver) (GPL-3.0), chạy riêng và gắn ổ qua WinFsp. Tigr truy cập ký tự ổ bằng các thao tác tệp Win32 hiện có. Bộ cài upstream chưa ký và khởi động dịch vụ tự động gắn ổ ở chế độ đọc ghi theo mặc định, vì vậy chọn gắn thủ công trong môi trường kiểm thử. Nếu cần xử lý ảnh đĩa ngay trong ứng dụng, đánh giá riêng [rust-fs-ext4](https://github.com/antimatter-studios/rust-fs-ext4) (MIT, C ABI). Ext4 trên Windows vẫn cần xác minh trước khi công bố hỗ trợ.
