@@ -41,7 +41,7 @@ class MediaSmoke:
         self.pdf = True
         self.steps = [
             "Báo cáo.pdf", "@pdf-first", "Phóng to PDF", "@pdf-zoomed",
-            "Phóng to PDF", "@pdf-pan", "Trang sau", "@pdf-second-zoomed",
+            "Phóng to PDF", "@pdf-pan-ready", "@pdf-pan", "Trang sau", "@pdf-second-zoomed",
             "Vừa trang PDF", "@pdf-second", "Trang sau", "@pdf-third", "Trang trước", "@pdf-second",
             "PDF lỗi.pdf", "@pdf-error", "Báo cáo.pdf", "@pdf-reset"
         ]
@@ -70,6 +70,7 @@ class MediaSmoke:
                     frame.pointer_move(point[0] + 45, point[1] + 55)
                     self.pan_step = 2
                 elif self.pan_step == 2:
+                    frame.pointer_move(point[0] + 45, point[1] + 55)
                     frame.pointer_button(0, False)
                     self.pan_step = 3
         elif not action.startswith("@"):
@@ -145,6 +146,10 @@ class MediaSmoke:
                 ", selected " + pane.preview_name + ", current preview " + str(app.media.preview_key == app.media.wanted_preview) +
                 ", animation frame " + str(app.media.animation.frame) + "/" + str(app.media.animation.frames) +
                 ", preview pixel " + str(preview_pixel))
+            if self.pdf:
+                print("PDF page " + str(pane.preview_page + 1) + ", zoom step " + str(pane.preview_zoom) +
+                    ", raster edge " + str(max(app.media.images.width(app.media.preview_slot), app.media.images.height(app.media.preview_slot))) +
+                    ", drag step " + str(self.pan_step) + ", pan " + str(pane.preview_pan_x) + ", " + str(pane.preview_pan_y))
             if self.moving:
                 video = app.media.video
                 center: int = app.media.images.pixel(video.image, 160, 90) if video.image != 0 else 0
@@ -169,17 +174,17 @@ class MediaSmoke:
                 ready = app.media.preview_key == pane.preview_key() + "/page/0" and pane.preview_name == "PDF lỗi.pdf" and "Không thể đọc" in app.media.preview_text
             elif app.media.paged_document == pane.preview_key() and app.media.page_count == 3:
                 page: int = 1 if action in ["@pdf-second", "@pdf-second-zoomed"] else 2 if action == "@pdf-third" else 0
-                zoom: int = 1 if action == "@pdf-zoomed" else 2 if action in ["@pdf-pan", "@pdf-second-zoomed"] else 0
+                zoom: int = 1 if action == "@pdf-zoomed" else 2 if action in ["@pdf-pan-ready", "@pdf-pan", "@pdf-second-zoomed"] else 0
                 edge: int = 768 if zoom == 1 else 1024 if zoom == 2 else 512
                 key: str = pane.preview_key() + "/page/" + str(page) + ("/edge/" + str(edge) if zoom > 0 else "")
                 color: int = 0xFF00FFFF if page == 0 else 0xFFFF00FF if page == 1 else 0xFFFFFF00
-                ready = app.media.preview_key == key and pane.preview_page == page and pane.preview_zoom == zoom and app.media.preview_has_image and painted > 0
+                ready = app.media.preview_key == key and pane.preview_page == page and pane.preview_zoom == zoom and app.media.preview_has_image and painted_preview
                 if action == "@pdf-pan":
                     ready = ready and self.pan_step == 3 and pane.preview_pan_x != 0 and pane.preview_pan_y != 0
                 if ready:
                     assert app.media.images.pixel(app.media.preview_slot, 2, 2) == color
                     assert max(app.media.images.width(app.media.preview_slot), app.media.images.height(app.media.preview_slot)) == edge
-                    if action in ["@pdf-second-zoomed", "@pdf-second", "@pdf-reset"]:
+                    if action in ["@pdf-pan-ready", "@pdf-second-zoomed", "@pdf-second", "@pdf-reset"]:
                         assert pane.preview_pan_x == 0 and pane.preview_pan_y == 0
                     if action in ["@pdf-first", "@pdf-third"]:
                         host.write_text(self.prefix + ("-first.ppm" if page == 0 else "-third.ppm"), dui_fb_to_ppm(framebuffer))
