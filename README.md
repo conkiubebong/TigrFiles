@@ -157,6 +157,8 @@ Chọn một mục rồi dùng Ctrl+C để sao chép hoặc Ctrl+X để cắt.
 
 ## Sao chép, di chuyển, đổi tên và ZIP
 
+Chọn các mục rồi dùng **New folder with selection…** trong menu chuột phải để tạo thư mục trong khung hiện tại và đưa các mục vào đó. Khi tên thư mục đã có, **Keep both** tạo tên có hậu tố và chuyển vào thư mục mới. **Skip** bỏ qua thao tác tạo và di chuyển. Tigr ghi lần tạo thư mục và từng lần di chuyển vào lịch sử để có thể hoàn tác riêng.
+
 Chọn một hàng rồi mở **Thao tác** hoặc bấm chuột phải. Chọn **Sao chép đến…**, **Di chuyển đến…**, **Đổi tên…**, **Nén ZIP…** hoặc **Giải nén ZIP…**. Với hai khung đang mở, thao tác sao chép hoặc di chuyển đề xuất thư mục ở khung còn lại. Chọn **Tạo thư mục…** hoặc nhấn Ctrl+Shift+N để tạo bên trong vị trí đang duyệt.
 
 Chọn thư mục đích trong hộp thoại hoặc nhập đường dẫn tuyệt đối để chọn một ổ đĩa khác. Khi trùng tên, chọn **Giữ cả hai** để thêm `(2)`, `(3)` trước phần mở rộng, hoặc **Bỏ qua** để giữ nguyên cả hai vị trí. Nén tạo một ZIP từ cả vùng chọn. Đặt tên tệp ZIP trong hộp thoại và theo dõi số mục cùng số byte nguồn đã nén. Nếu hai mục ở các thư mục khác nhau có chung tên, các mục trong ZIP được thêm hậu tố để giữ đủ nội dung. Giải nén tạo một thư mục cùng tên với mỗi ZIP. Các thao tác chạy trong một tiến trình riêng để cửa sổ vẫn phản hồi.
@@ -278,7 +280,7 @@ Trình phát dùng libmpv cho video có tiếng, nội dung ngoài giới hạn 
 
 ```powershell
 pwsh -File ./build.ps1
-Get-Content out/dist/SHA256SUMS-0.123.0
+Get-Content out/dist/SHA256SUMS-0.124.0
 ```
 
 Nếu checkout module nằm ở vị trí khác, truyền `-ModuleRoot` và `-HttpRepo`. Script kiểm SHA-256 của nguồn libwebp trước khi biên dịch bộ giải mã CPU đi kèm. Hai gói portable chứa bộ giải mã, tài sản giao diện, font DejaVu và thông báo giấy phép. Mỗi gói ghi phiên bản compiler, commit, target và thời điểm build trong `build.json`.

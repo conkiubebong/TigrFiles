@@ -2584,6 +2584,8 @@ class DesktopView:
             ui.menu_separator()
             if ui.menu_item_enabled(tr("Tạo thư mục…"), pane.mode != 3 and idle):
                 verb = "mkdir"
+            if ui.menu_item_enabled(tr("Gom vào thư mục mới…"), pane.mode != 3 and idle and any_item):
+                verb = "group"
             if ui.menu_item_enabled(self.commands.caption("copy"), any_item):
                 clipboard_action = 1
             if ui.menu_item_enabled(self.commands.caption("cut"), any_item):
@@ -2635,7 +2637,9 @@ class DesktopView:
             elif verb == "trash":
                 self.confirm_trash(ui, pane)
             elif verb != "":
-                if verb in ["copy", "move"]:
+                if verb == "group":
+                    self.files.open_group(ui, pane.chosen(), pane.location)
+                elif verb in ["copy", "move"]:
                     self.begin_transfer_command(ui, pane, verb, destination)
                 elif verb in ["compress", "extract"]:
                     self.files.open_items(ui, verb, pane.chosen(), destination)

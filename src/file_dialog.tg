@@ -91,6 +91,7 @@ class FileDialog:
     result_guard: str
     undo_id: str
     sources: list[str]
+    group_sources: list[str]
     progress: int
     succeeded: int
     skipped: int
@@ -143,6 +144,7 @@ class FileDialog:
         self.result_guard = ""
         self.undo_id = ""
         self.sources = []
+        self.group_sources = []
         self.progress = 0
         self.succeeded = 0
         self.skipped = 0
@@ -184,6 +186,7 @@ class FileDialog:
         if self.busy() or (source == "" and verb != "mkdir"):
             return
         self.sources = [source]
+        self.group_sources = []
         self.progress = 0
         self.succeeded = 0
         self.skipped = 0
@@ -239,6 +242,13 @@ class FileDialog:
                 self.name = tr("Tệp nén.zip")
         else:
             self.sources = items.copy()
+
+    def open_group(self, ui: Ui, items: list[str], parent: str) -> None:
+        """Capture the selection before asking for the new folder's name."""
+        if len(items) == 0 or self.busy():
+            return
+        self.open(ui, "mkdir", "", parent, False)
+        self.group_sources = items.copy()
 
     def advance(self) -> None:
         """Advance only after this result is available to the workspace."""
@@ -409,6 +419,16 @@ class FileDialog:
         """Collect a finished worker result on the UI thread."""
         if self.continuing:
             self.continuing = False
+            if self.verb == "mkdir" and len(self.group_sources) > 0:
+                # The workspace has recorded the mkdir result before this next poll.
+                prefix: str = self.root if self.root.endswith(host.SEP) else self.root + host.SEP
+                self.destination = self.result_path[len(prefix):].replace(host.SEP, "/")
+                self.sources = self.group_sources
+                self.group_sources = []
+                self.verb = "move"
+                self.name = ""
+                self.conflict_policy = ""
+                self.remember_conflicts = False
             self.source = self.sources[self.progress]
             self.start(False)
             return
@@ -466,7 +486,9 @@ class FileDialog:
             if status == "done" and self.verb in ["move", "rename", "undo"] and nested_path(self.root, where):
                 prefix: str = self.root if self.root.endswith(host.SEP) else self.root + host.SEP
                 self.relocated = where[len(prefix):].replace(host.SEP, "/")
-            if len(self.sources) == 1:
+            if self.verb == "mkdir" and len(self.group_sources) > 0 and status == "done" and nested_path(self.root, where) and len(where) > len(self.root):
+                self.continuing = True
+            elif len(self.sources) == 1:
                 self.pending_close = True
             elif status == "partial" and not self.stopping:
                 self.error = self.notice
@@ -545,10 +567,14 @@ class FileDialog:
         if ui.style.font_id > 0:
             ui.font = dui_font_handle(ui.style.font_id, ui.px(20))
         title: str = tr("Tên đã tồn tại") if self.conflict != "" else verb_label(self.verb)
+        if self.conflict == "" and self.verb == "mkdir" and len(self.group_sources) > 0:
+            title = tr("Gom vào thư mục mới")
         ui.label(title)
         ui.font = font
         if self.verb == "mkdir":
             ui.label_fit("/" if self.destination == "" else self.destination, 0)
+            if len(self.group_sources) > 0:
+                ui.label(str(len(self.group_sources)) + tr(" mục sẽ được di chuyển"))
         elif self.verb == "compress" and len(self.archive_items) > 1:
             ui.label(str(len(self.archive_items)) + tr(" mục đã chọn"))
         else:
@@ -669,12 +695,14 @@ class FileDialog:
                 self.draw_destination(ui)
             else:
                 ui.label_fit(tr("Đích • ") + (self.root if self.destination == "" else self.destination), 0)
-            if self.verb in ["copy", "move"]:
+            if self.verb in ["copy", "move"] or len(self.group_sources) > 0:
                 self.transfer_mode = ui.combo(tr("Chế độ truyền tệp"), self.transfer_mode, tr_options(TRANSFER_MODES))
             if self.error != "":
                 ui.label_wrap(self.error, 0)
             ui.begin_row()
             caption: str = tr("Thêm vào hàng đợi") if self.modal_name == TRANSFER_DRAFT else tr("Xóa kết quả") if self.verb == "undo-output" else verb_label(self.verb)
+            if self.verb == "mkdir" and len(self.group_sources) > 0:
+                caption = tr("Tạo và di chuyển")
             if primary(ui, caption):
                 if self.modal_name != TRANSFER_DRAFT:
                     self.start(False)
