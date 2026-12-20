@@ -6,7 +6,7 @@ from browser_core import resolve
 from archive_task import ArchiveCancelled, ArchiveTask
 from archive_request import ZIP_BYTES, ZIP_ENTRIES
 from undo_guard import guard_digest, undo_fingerprint
-from browser_fs import begin_undo, end_undo, mount_key, mtp_location, rename_unoccupied, require_safe_write
+from browser_fs import begin_undo, end_undo, mount_key, mtp_location, mtp_write, rename_unoccupied, require_safe_write
 from copy_transfer import copy_with_progress
 from transfer_progress import TransferProgress
 from tigrfs.types import FileInfo, FsError, KIND_CROSS_DEVICE, KIND_EXISTS, KIND_NOT_FOUND, KIND_NOT_EMPTY
@@ -611,6 +611,47 @@ def perform_undo(root: str, relative: str, original: str, expected: str, discard
             pass
     return result
 
+def write_mtp_name(source: str, parent: str, name: str, readback: str, keep_both: bool) -> FileResult:
+    """Publish under an unused MTP name using the provider's no-overwrite operation."""
+    for number in range(1, 1001):
+        candidate: str = name if number == 1 else alternate_name(name, source == "", number)
+        if not valid_name(candidate):
+            raise ValueError(tr("Tên đích quá dài hoặc chứa ký tự không hợp lệ."))
+        target: str = host.path_join(parent, candidate)
+        status: int = mtp_write(source, target, readback)
+        if status == 1:
+            return FileResult("done", target)
+        if status == -3:
+            return FileResult("partial", target, tr("Không xác minh được bản sao trên thiết bị. Hãy kiểm tra thư mục đích trước khi thử lại."))
+        if status != -2:
+            issue: str = tr("Không thể tạo thư mục trên thiết bị. Hãy kiểm tra quyền ghi và kết nối.")
+            if source != "":
+                issue = tr("Không thể sao chép tệp lên thiết bị. Hãy kiểm tra thư mục đích trước khi thử lại.")
+            return FileResult("error", "", issue)
+        if not keep_both:
+            return FileResult("conflict", target)
+    raise ValueError(tr("Đã hết tên thay thế. Hãy chọn tên khác."))
+
+def upload_mtp(source: str, destination: str, name: str, info: FileInfo, keep_both: bool, report: bool) -> FileResult:
+    """Upload a private local snapshot and verify the content returned by the device."""
+    stage: str = host.make_temp_dir(host.real_path("/tmp"), ".tigr-files-mtp-")
+    result: FileResult = FileResult("error")
+    try:
+        payload: str = host.path_join(stage, "payload")
+        copy_tree(source, payload, 0, mount_key(source), TransferProgress(False))
+        if not same_info(info, host.lstat(source)) or host.lstat(payload).size != info.size:
+            raise ValueError(tr("Nội dung bản sao không còn khớp với mục nguồn."))
+        transfer: TransferProgress = TransferProgress(report)
+        if report:
+            transfer.total = info.size
+            transfer.sample(0, True)
+        result = write_mtp_name(payload, destination, name, host.path_join(stage, "readback"), keep_both)
+        if report and result.state == "done":
+            transfer.sample(info.size, True)
+    except Exception as error:
+        result = FileResult("error", "", str(error))
+    return publish_result(stage, result)
+
 def perform(root: str, verb: str, relative: str, to_folder: str, new_name: str, keep_both: bool, capture_undo: bool = False, report_transfer: bool = False, fast: bool = False) -> FileResult:
     """Apply one desktop operation within the chosen root without overwriting."""
     if capture_undo and (verb == "undo" or (verb == "undo-output" and to_folder == "")):
@@ -623,9 +664,10 @@ def perform(root: str, verb: str, relative: str, to_folder: str, new_name: str, 
             end_undo(lock)
     if verb == "mkdir":
         parent: str = resolve(root, to_folder)
-        require_safe_write(parent)
         if not host.lstat(parent).is_dir():
             raise ValueError(tr("Đích phải là một thư mục."))
+        if mtp_location(parent):
+            return write_mtp_name("", parent, new_name, "", keep_both)
         if not capture_undo:
             return publish("", parent, new_name, True, keep_both)
         if not valid_name(new_name):
@@ -653,7 +695,6 @@ def perform(root: str, verb: str, relative: str, to_folder: str, new_name: str, 
     source: str = resolve(root, relative)
     info: FileInfo = host.lstat(source)
     destination: str = host.path_dir(source) if verb == "rename" else destination_dir(root, to_folder)
-    require_safe_write(destination)
     if not host.lstat(destination).is_dir():
         raise ValueError(tr("Đích phải là một thư mục."))
     if info.is_dir() and nested_path(source, destination):
@@ -663,6 +704,9 @@ def perform(root: str, verb: str, relative: str, to_folder: str, new_name: str, 
         name = new_name
     if not valid_name(name):
         raise ValueError(tr("Tên không hợp lệ. Hãy nhập một tên tệp hoặc thư mục hợp lệ."))
+    if mtp_location(destination) and verb == "copy" and info.is_file() and not mtp_location(source):
+        return upload_mtp(source, destination, name, info, keep_both, report_transfer)
+    require_safe_write(destination)
     target: str = host.path_join(destination, name)
     if verb in ["move", "rename"]:
         if source == target:

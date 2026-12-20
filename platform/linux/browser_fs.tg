@@ -24,7 +24,15 @@ def mtp_location(path: str) -> bool:
 def require_safe_write(path: str) -> None:
     """Avoid publishing through the GVfs FUSE MTP write path."""
     if mtp_location(path):
-        raise ValueError(tr("Vị trí MTP này hỗ trợ sao chép ra ngoài. Ghi trực tiếp qua GVfs đang tạm tắt."))
+        raise ValueError(tr("Thao tác này chưa được hỗ trợ tại vị trí MTP."))
+
+@extern("C", dll="libtigr_shell.so")
+def tigr_mtp_transfer(source: list[u8], target: list[u8], readback: list[u8], upload: i32) -> i32:
+    pass
+
+def mtp_write(source: str, target: str, readback: str) -> int:
+    """Create a folder or copy one staged file through GIO without overwriting."""
+    return int(tigr_mtp_transfer(source.encode_utf8z(), target.encode_utf8z(), readback.encode_utf8z(), i32(1)))
 
 def rename_unoccupied(source: str, target: str) -> None:
     """Rename only if the destination name is free."""

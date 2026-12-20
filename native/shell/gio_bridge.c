@@ -24,24 +24,68 @@ int tigr_user_place(int folder, char *output, int capacity) {
     return (int)length;
 }
 
-/* MTP can download whole objects through GVfs even when FUSE reads return EOF. */
-int tigr_mtp_download(const char *source, const char *target) {
+typedef void (*MtpProgress)(int64_t, int64_t, void *);
+
+static int equal_local_files(const char *first, const char *second) {
+    FILE *source = fopen(first, "rb"), *copy = fopen(second, "rb");
+    int equal = 0;
+    if (source && copy) {
+        unsigned char a[65536], b[65536];
+        for (;;) {
+            size_t count = fread(a, 1, sizeof(a), source);
+            size_t other = fread(b, 1, sizeof(b), copy);
+            if (count != other || memcmp(a, b, count) || ferror(source) || ferror(copy)) break;
+            if (count < sizeof(a)) {
+                equal = feof(source) && feof(copy);
+                break;
+            }
+        }
+    }
+    if (source) fclose(source);
+    if (copy) fclose(copy);
+    return equal;
+}
+
+/* Use GVfs whole-object operations because FUSE reads and writes can truncate MTP data. */
+int tigr_mtp_transfer(const char *source, const char *target, const char *readback, int upload) {
     void *module = dlopen("libgio-2.0.so.0", RTLD_NOW | RTLD_LOCAL);
     if (!module) return 0;
     void *(*new_file)(const char *) = dlsym(module, "g_file_new_for_path");
     int (*has_scheme)(void *, const char *) = dlsym(module, "g_file_has_uri_scheme");
-    int (*copy)(void *, void *, int, void *, void *, void *, void *) = dlsym(module, "g_file_copy");
+    int (*is_native)(void *) = dlsym(module, "g_file_is_native");
+    int (*copy)(void *, void *, int, void *, MtpProgress, void *, void **) = dlsym(module, "g_file_copy");
+    int (*mkdir)(void *, void *, void **) = dlsym(module, "g_file_make_directory");
+    unsigned (*error_domain)(void) = dlsym(module, "g_io_error_quark");
+    int (*matches)(const void *, unsigned, int) = dlsym(module, "g_error_matches");
+    void (*free_error)(void *) = dlsym(module, "g_error_free");
     void (*unref)(void *) = dlsym(module, "g_object_unref");
-    if (!new_file || !has_scheme || !copy || !unref) {
+    if (!new_file || !has_scheme || !is_native || !copy || !mkdir ||
+        !error_domain || !matches || !free_error || !unref) {
         dlclose(module);
         return 0;
     }
-    void *input = new_file(source), *output = new_file(target);
-    int ok = has_scheme(input, "mtp") && copy(input, output, 0, NULL, NULL, NULL, NULL);
+    void *input = *source ? new_file(source) : NULL, *output = new_file(target);
+    void *error = NULL;
+    int result = 0;
+    if (!upload && input && has_scheme(input, "mtp") && is_native(output)) {
+        result = copy(input, output, 0, NULL, NULL, NULL, NULL);
+    } else if (upload && has_scheme(output, "mtp")) {
+        if (!input) {
+            result = mkdir(output, NULL, &error);
+        } else if (is_native(input) && *readback && copy(input, output, 0, NULL, NULL, NULL, &error)) {
+            void *verify = new_file(readback);
+            result = is_native(verify) && copy(output, verify, 0, NULL, NULL, NULL, NULL) &&
+                     equal_local_files(source, readback) ? 1 : -3;
+            unref(verify);
+        }
+        /* G_IO_ERROR_EXISTS. The copy never sets G_FILE_COPY_OVERWRITE. */
+        if (error && matches(error, error_domain(), 2)) result = -2;
+    }
+    if (error) free_error(error);
     unref(output);
-    unref(input);
+    if (input) unref(input);
     /* GIO types and registered GVfs backends remain active until the worker exits. */
-    return ok;
+    return result;
 }
 
 /* Public GIO/GLib ABI types used while loading the installed desktop service. */

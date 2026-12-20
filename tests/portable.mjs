@@ -1,9 +1,10 @@
 import assert from "node:assert/strict";
 import {execFile} from "node:child_process";
 import {promisify} from "node:util";
-import {mkdtemp, readFile, rm} from "node:fs/promises";
+import {mkdtemp, readFile, rm, writeFile} from "node:fs/promises";
 import {tmpdir} from "node:os";
-import {basename, join} from "node:path";
+import {basename, dirname, join} from "node:path";
+import {randomUUID} from "node:crypto";
 
 const exec = promisify(execFile);
 const binary = process.env.TIGR_NATIVE_BIN;
@@ -62,8 +63,8 @@ if (match) {
       const expected = await readFile(fixture);
       assert(expected.length > 0, "The published copy must contain nonempty data");
       const local = await mkdtemp(join(tmpdir(), "tigr-mtp-copy-"));
-      async function operate(root, verb, item, destination, name) {
-        const {stdout} = await exec(binary, ["--file-op-framed", root, verb, item, destination, name, "stop"],
+      async function operate(root, verb, item, destination, name, policy = "stop") {
+        const {stdout} = await exec(binary, ["--file-op-framed", root, verb, item, destination, name, policy],
           {env: {...process.env, TIGR_FILES_LANGUAGE: "en"}, timeout: 25000});
         const [state, path, message] = stdout.split(/\r?\n/);
         return {state, path: Buffer.from(path, "hex").toString(), message: Buffer.from(message, "hex").toString()};
@@ -72,17 +73,28 @@ if (match) {
         const downloaded = await operate(source, "copy", name, "absolute:" + local, "");
         assert.equal(downloaded.state, "done", downloaded.message);
         assert.deepEqual(await readFile(downloaded.path), expected);
-        for (const [root, verb, item, destination, destinationName] of [
-          [local, "copy", name, "absolute:" + source, ""],
-          [source, "rename", name, "", name + ".renamed"],
-          [source, "mkdir", "", "", "tigr-write-check"]
-        ]) {
-          const rejected = await operate(root, verb, item, destination, destinationName);
-          assert.equal(rejected.state, "error");
-          assert.match(rejected.message, /Writing directly through GVfs is temporarily unavailable/);
-        }
+        const folder = "Tigr MTP " + randomUUID();
+        const created = await operate(source, "mkdir", "", "", folder);
+        assert.equal(created.state, "done", created.message);
+        assert.equal((await operate(source, "mkdir", "", "", folder)).state, "conflict");
+        const remote = join(dirname(fixture), folder);
+        const uploadName = "Tệp tải lên.txt";
+        const first = Buffer.from("First upload\n");
+        const second = Buffer.from("Different bytes for Keep both\n");
+        await writeFile(join(local, uploadName), first);
+        assert.equal((await operate(local, "copy", uploadName, "absolute:" + created.path, "")).state, "done");
+        await writeFile(join(local, uploadName), second);
+        assert.equal((await operate(local, "copy", uploadName, "absolute:" + created.path, "")).state, "conflict");
+        const alternate = await operate(local, "copy", uploadName, "absolute:" + created.path, "", "keep");
+        assert.equal(alternate.state, "done", alternate.message);
+        assert.equal(basename(alternate.path), "Tệp tải lên (2).txt");
+        assert.deepEqual(await readFile(join(remote, uploadName)), first);
+        assert.deepEqual(await readFile(join(remote, basename(alternate.path))), second);
+        const rejected = await operate(source, "rename", name, "", name + ".renamed");
+        assert.equal(rejected.state, "error");
+        assert.match(rejected.message, /This operation is not supported at the MTP location/);
         assert.deepEqual(await readFile(fixture), expected);
-        console.log("MTP download matched the responder bytes and unsafe writes were rejected");
+        console.log("MTP download, folder creation, verified upload and Keep both preserved fixture data");
       } finally {
         await rm(local, {recursive: true});
       }

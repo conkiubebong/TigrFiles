@@ -47,6 +47,10 @@ def mtp_location(path: str) -> bool:
     """Windows MTP devices are handled by WPD, outside filesystem paths."""
     return False
 
+def mtp_write(source: str, target: str, readback: str) -> int:
+    """Windows portable devices use the WPD worker."""
+    return 0
+
 def require_safe_write(path: str) -> None:
     """Windows filesystem paths do not use the GVfs transport."""
     pass
