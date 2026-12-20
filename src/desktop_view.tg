@@ -2410,6 +2410,8 @@ class DesktopView:
                 open_zip = True
             if ui.menu_item_enabled(tr("Thuộc tính…"), host_ready):
                 shell_action = "properties"
+            if host.IS_WINDOWS and ui.menu_item_enabled(tr("Menu hệ thống Windows…"), host_ready):
+                shell_action = "context"
             ui.menu_separator()
             if ui.menu_item_enabled(tr("Tạo thư mục…"), pane.mode != 3 and idle):
                 verb = "mkdir"
@@ -2443,6 +2445,9 @@ class DesktopView:
             ui.end_popup()
             if open_zip:
                 self.browse_zip(pane, item, secondary)
+            elif shell_action == "context":
+                self.files.notice = ""
+                self.shell.start(self.root, item, "context", str(self.tab_native_handle) + "/" + str(ui.pointer_x) + "/" + str(ui.pointer_y))
             elif shell_action != "":
                 self.desktop_action(ui, item, shell_action)
             elif clipboard_action == 1 or clipboard_action == 2:
@@ -4028,6 +4033,9 @@ class DesktopView:
         self.search.poll()
         self.launcher_apps.poll()
         self.shell.poll()
+        if self.shell.context_invoked:
+            self.shell.context_invoked = False
+            self.file_dirty = True
         if self.shell.trash_restored:
             self.shell.trash_restored = False
             self.file_dirty = True

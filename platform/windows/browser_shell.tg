@@ -90,6 +90,20 @@ def poll_system_properties(request: int, abandon: bool = False) -> int:
     """Return pending, opened or failed and release finished request handles."""
     return int(tigr_properties_result(request, i32(int(abandon))))
 
+@extern("C", dll="tigr_shell.dll")
+def tigr_file_context_menu(path: list[u16], owner: int, x: i32, y: i32) -> i32:
+    pass
+
+def shell_context(path: str, anchor: str) -> str:
+    """Show Windows commands for a verified file-system item at a client point."""
+    point: list[str] = anchor.split("/")
+    if len(point) != 3:
+        raise ValueError(tr("Windows không mở được menu hệ thống."))
+    result: i32 = tigr_file_context_menu(wide(path), int(point[0]), i32(int(point[1])), i32(int(point[2])))
+    if result < i32(0):
+        raise ValueError(tr("Windows không mở được menu hệ thống."))
+    return "context-invoked" if result == i32(1) else "cancelled"
+
 def finish_shell_worker() -> None:
     """Let the Windows worker return after its reply."""
     pass

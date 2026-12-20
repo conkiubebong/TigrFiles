@@ -68,6 +68,10 @@ def poll_system_properties(request: int, abandon: bool = False) -> int:
     """Report that the host has no outstanding Windows Shell request."""
     return -1
 
+def shell_context(path: str, anchor: str) -> str:
+    """Return an unsupported-operation error for the Windows-only Shell menu."""
+    raise ValueError(tr("Menu hệ thống Windows chỉ có trên Windows."))
+
 @extern("C", dll="libtigr_shell.so")
 def tigr_shell_worker_exit() -> None:
     pass

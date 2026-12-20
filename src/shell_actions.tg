@@ -56,6 +56,7 @@ class ShellActions:
     apps: list[str]
     trash: list[str]
     trash_restored: bool
+    context_invoked: bool
     page: int
 
     def __init__(self) -> None:
@@ -72,6 +73,7 @@ class ShellActions:
         self.apps = []
         self.trash = []
         self.trash_restored = False
+        self.context_invoked = False
         self.page = 0
 
     def start(self, root: str, relative: str, command: str, app: str = "") -> None:
@@ -98,7 +100,7 @@ class ShellActions:
             args.args = ["--shell-worker", root, relative, command, app]
             args.kill_tree = False
             args.max_output = 262144
-            if command != "choose":
+            if command not in ["choose", "context"]:
                 args.timeout_ms = 15000
             self.child = proc_spawn(args)
             self.running = True
@@ -148,6 +150,9 @@ class ShellActions:
                         break
                 self.page = min(self.page, max(0, (len(self.trash) // 3 - 1) // 5))
             elif lines[0] == "cancelled":
+                self.notice = ""
+            elif lines[0] == "context-invoked":
+                self.context_invoked = True
                 self.notice = ""
             elif lines[0] == "properties" and len(lines) >= 6:
                 self.info = [decode_path(lines[1]), lines[2], lines[3], lines[4], lines[5]]

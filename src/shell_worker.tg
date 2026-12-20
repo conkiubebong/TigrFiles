@@ -4,7 +4,7 @@ from app_locale import tr
 import browser_host as host
 import mem
 from browser_core import resolve
-from browser_shell import finish_shell_worker, open_trash, shell_apps, shell_metadata, shell_open
+from browser_shell import finish_shell_worker, open_trash, shell_apps, shell_context, shell_metadata, shell_open
 from launcher_apps import installed_entries
 from network_worker import run_network
 from hexcodec import bytes_to_hex
@@ -101,6 +101,8 @@ def run_shell(root: str, relative: str, command: str, app: str) -> None:
             print("apps")
             for index in range(0, len(options), 2):
                 print(encoded(options[index]) + "|" + encoded(options[index + 1]))
+        elif command == "context":
+            print(shell_context(path, app))
         elif command in ["open", "choose", "open-app"]:
             print(shell_open(path, command == "choose", app if command == "open-app" else ""))
         else:
