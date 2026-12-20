@@ -24,6 +24,12 @@ Phạm vi dựa trên [trang sản phẩm Filesmash](https://www.filesmash.app/)
 
 Mỗi mục chỉ được đánh dấu hoàn tất khi có luồng dùng được và bằng chứng kiểm thử. Kiểm thử native trên Win32 và Debian X11, bao gồm ổ đĩa chậm, tên Unicode, hủy hoặc lỗi giữa chừng và màn hình nhỏ ở các tính năng liên quan. Kiểm tra lại binary từ hai gói cùng revision và SHA-256 khi chốt từng mốc.
 
+## macOS Intel và Apple Silicon
+
+Mốc đầu tiên là mở cửa sổ Tigr Files bằng AppKit, vẽ qua DaoMaiUI và kiểm duyệt thư mục bằng tệp Unicode trên cả hai kiến trúc. Sau đó bổ sung thao tác tệp an toàn, clipboard, kéo thả, theo dõi thư mục và ổ đĩa, Finder, xem trước và cập nhật theo cùng ma trận của các nền tảng hiện có.
+
+Với DaoMai 0.2.29 và DaoMaiUI v0.3.29, `tests/test_macos_platform_compile.tg` của module DaoMaiUI tạo được Mach-O cho `macos-x64`. Lệnh tương ứng cho `macos-arm64` dừng khi import `dm_macos_open` từ `libdaomaiui_macos.dylib`. Backend Darwin của `tigr_fs` và `tigr_process` cũng là phụ thuộc còn thiếu. Phép kiểm này chỉ biên dịch backend cửa sổ. Gói Tigr Files cho macOS cần được chạy trên macOS Intel và Apple Silicon trước khi phát hành.
+
 Dung lượng thư mục được đo ở nền cho các hàng đang thấy và lưu theo không gian làm việc. Tigr dùng lại số đo gần đây nếu dấu nhận dạng và thời điểm sửa của thư mục khớp. Thay đổi sâu trong cây được phát hiện ở lần đo lại định kỳ hoặc khi làm mới.
 
 Windows dùng thông báo đổi tên trong cây từ [ReadDirectoryChangesW](https://learn.microsoft.com/en-us/windows/win32/api/winbase/nf-winbase-readdirectorychangesw). Debian dùng [inotify](https://man7.org/linux/man-pages/man7/inotify.7.html) cho các thư mục đang lập chỉ mục, với tối đa 4.096 lượt đăng ký. Chu kỳ dự phòng vẫn dùng cho các vị trí không gửi được thông báo.
