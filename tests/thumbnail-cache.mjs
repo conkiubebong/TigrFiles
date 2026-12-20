@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import {execFile, spawn} from "node:child_process";
-import {mkdir, mkdtemp, readFile, readdir, realpath, stat, unlink, utimes, writeFile} from "node:fs/promises";
+import {chmod, mkdir, mkdtemp, readFile, readdir, realpath, stat, unlink, utimes, writeFile} from "node:fs/promises";
 import {join, resolve} from "node:path";
 import {setTimeout as pause} from "node:timers/promises";
 import {promisify} from "node:util";
@@ -21,6 +21,9 @@ const gif = Buffer.from("47494638396101000100800000ff000000000021f90400000000002
 const changed = Buffer.from(gif);
 changed[13] = 0;
 changed[14] = 255;
+const restored = Buffer.from(gif);
+restored[13] = 0;
+restored[15] = 255;
 const older = new Date("2020-01-01T00:00:00.000Z");
 const firstTime = new Date("2024-01-01T00:00:00.200Z");
 const secondTime = new Date("2024-01-01T00:00:00.500Z");
@@ -71,11 +74,46 @@ await utimes(join(root,image),secondTime,secondTime);
 const after = await stat(join(root,image));
 assert.equal(before.size,after.size);
 assert.equal(Math.floor(before.mtimeMs/1000),Math.floor(after.mtimeMs/1000));
-const current = await thumbnail(image,"thumb");
-assert.notDeepEqual(current,packet);
+const changedImage = await thumbnail(image,"thumb");
+assert.notDeepEqual(changedImage,packet);
 const parallel = await Promise.all([thumbnail(image),thumbnail(image)]);
-assert(parallel.every(value => value.equals(current)));
+assert(parallel.every(value => value.equals(changedImage)));
 assert.deepEqual(await slots(),[slot]);
+
+const preservedBefore = await stat(join(root,image),{bigint:true});
+await writeFile(join(root,image),restored);
+await utimes(join(root,image),secondTime,secondTime);
+const preservedAfter = await stat(join(root,image),{bigint:true});
+assert.equal(preservedAfter.mtimeNs,preservedBefore.mtimeNs);
+assert.equal(preservedAfter.size,preservedBefore.size);
+assert.equal(preservedAfter.ino,preservedBefore.ino);
+assert.equal(preservedAfter.dev,preservedBefore.dev);
+const current = await thumbnail(image,"thumb");
+assert.notDeepEqual(current,changedImage);
+assert.deepEqual(await thumbnail(image),current,"An in-place edit with the same write time must invalidate old pixels");
+if (!windows && process.getuid() !== 0) {
+  await chmod(join(root,image),0o000);
+  try {
+    assert.equal((await thumbnail(image)).length,0,"Cached pixels require read access to the current file");
+  } finally {
+    await chmod(join(root,image),0o600);
+  }
+  assert.deepEqual(await thumbnail(image),current);
+}
+if (windows && process.env.TIGR_TEST_WINDOWS_ACL === "1") {
+  const {stdout:identity} = await exec("whoami.exe",["/user","/fo","csv","/nh"],{windowsHide:true});
+  const sid = identity.match(/S-1-(?:\d+-)*\d+/)?.[0];
+  assert(sid,"The test account must have a SID");
+  const target = join(root,image);
+  await exec("icacls.exe",[target,"/deny",`*${sid}:(RD)`],{windowsHide:true});
+  try {
+    assert.equal((await thumbnail(image)).length,0,"Cached pixels require read access to the current file");
+  } finally {
+    await exec("icacls.exe",[target,"/remove:d",`*${sid}`],{windowsHide:true});
+  }
+  assert.deepEqual(await thumbnail(image),current);
+  console.log("PASS thumbnail cache withheld pixels while NTFS denied file data reads.");
+}
 
 function bucket(path) {
   let checksum = 0xffffffff;
@@ -161,10 +199,9 @@ if (helper && bridge) {
   await grid(async () => {
     assert.equal((await stat(slot)).mtimeMs,older.getTime(),"Reopening the native Grid should keep the persistent record");
     await writeFile(join(root,image),gif);
-    const thirdTime = new Date("2024-01-01T00:00:00.800Z");
-    await utimes(join(root,image),thirdTime,thirdTime);
+    await utimes(join(root,image),secondTime,secondTime);
     await until(() => readFile(slot),data => data.subarray(-packet.length).equals(packet));
   });
   console.log("PASS native Grid reopened cached pixels via MCP and refreshed them after an external edit.");
 }
-console.log("PASS thumbnail cache hit, same-second refresh, corruption, slot collision, concurrent writers, and unavailable-cache fallback.");
+console.log("PASS thumbnail cache hit, preserved-date refresh, corruption, slot collision, concurrent writers, and unavailable-cache fallback.");

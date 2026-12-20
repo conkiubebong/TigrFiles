@@ -32,7 +32,7 @@ Danh sách thư mục đang mở trong mỗi khung cũng dùng thông báo của
 
 Details, List, Grid, Tiles và Content hỗ trợ điều hướng theo hàng hoặc ô, chọn dải và cuộn theo trang bằng bàn phím. Details và List cũng bung và thu nhánh tại chỗ bằng phím mũi tên. Cột Miller dùng điều hướng bàn phím của DaoMaiUI.
 
-Ảnh thu nhỏ native được dùng lại qua các phiên. Cache giới hạn 256 ô và kiểm định danh, dung lượng, thời điểm sửa và checksum của ảnh. Giao diện đọc kết quả từ tiến trình nền.
+Ảnh thu nhỏ native được dùng lại qua các phiên. Cache giới hạn 256 ô, kiểm quyền đọc, định danh ổ và tệp, dung lượng, thời điểm ghi, thời điểm đổi metadata và checksum của ảnh. Giao diện đọc kết quả từ tiến trình nền.
 
 Để di chuyển trong cùng một ảnh ext4, bật **Allow writes to the image**, chọn mục và bấm **Move ext4 item…**. Duyệt đến thư mục đích rồi bấm **Move here**. Khi trùng tên, người dùng có thể đổi tên đích rồi thử lại. Tigr kiểm tra lại ảnh theo dấu nhận dạng lúc chọn mục trước khi ghi.
 
