@@ -9,6 +9,9 @@ GROUP_LABELS: list[str] = ["Không nhóm", "Theo ngày sửa", "Theo loại"]
 DATE_GROUPS: list[str] = ["Ngày tương lai", "Hôm nay", "Hôm qua", "7 ngày qua", "30 ngày qua", "Cũ hơn", "Không rõ ngày"]
 DENSITY_LABELS: list[str] = ["Hàng tiêu chuẩn", "Hàng gọn", "Hàng thoáng", "Hàng rất gọn", "Hàng rất lớn"]
 GRID_SIZE_LABELS: list[str] = ["Biểu tượng vừa", "Biểu tượng nhỏ", "Biểu tượng lớn", "Biểu tượng rất lớn"]
+DETAIL_COLUMN_NAMES: list[str] = ["Dung lượng", "Ngày sửa", "Loại"]
+DETAIL_COLUMN_OPTIONS: list[str] = ["Cột dung lượng", "Cột ngày sửa", "Cột loại tệp"]
+DEFAULT_DETAIL_COLUMNS = 3
 TYPE_GROUPS: list[str] = ["Thư mục", "Tệp nén", "Tệp", "Mục đặc biệt"]
 
 # These values are persisted in workspace sessions and native window handoffs.
@@ -39,6 +42,8 @@ class FolderOrder:
     group: int
     density: int
     grid_size: int
+    detail_columns: int
+    show_extensions: bool
 
     def __init__(self, field: int = 0, reverse: bool = False, group: int = 0, density: int = -1, grid_size: int = -1) -> None:
         self.sort_field = field
@@ -46,6 +51,25 @@ class FolderOrder:
         self.group = group
         self.density = density
         self.grid_size = grid_size
+        self.detail_columns = DEFAULT_DETAIL_COLUMNS
+        self.show_extensions = True
+
+def extension_start(name: str, kind: str) -> int:
+    """Find a file suffix while preserving leading dots and dotted folder names."""
+    dot: int = name.rfind(".")
+    return dot if kind in ["file", "zip"] and dot > 0 and dot < len(name) - 1 else -1
+
+def file_display_name(name: str, kind: str, show_extensions: bool) -> str:
+    """Format a listing label while retaining the original name for file actions."""
+    if show_extensions:
+        return name
+    start: int = extension_start(name, kind)
+    return name[:start] if start >= 0 else name
+
+def file_type_text(name: str, kind: str) -> str:
+    """Describe the file type in a compact Details column."""
+    start: int = extension_start(name, kind)
+    return name[start + 1:].upper() if start >= 0 else tr(TYPE_GROUPS[type_group(kind)])
 
 def calendar_day(seconds: int) -> int:
     """Map a local date to an ordinal so daylight saving cannot move day boundaries."""

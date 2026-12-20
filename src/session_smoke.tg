@@ -2,7 +2,7 @@
 
 import browser_host as host
 from desktop_view import DesktopView, TabSplit
-from folder_order import FolderOrder
+from folder_order import DEFAULT_DETAIL_COLUMNS, FolderOrder, file_display_name
 
 def prepare_session_smoke(app: DesktopView, mode: str) -> None:
     """Seed or verify two independently configured tabs with Unicode paths."""
@@ -16,6 +16,9 @@ def prepare_session_smoke(app: DesktopView, mode: str) -> None:
         split.pane.mode = 1
         app.splits[0] = split
         app.orders["Tài liệu"] = FolderOrder(2, True, 1, 1, 2)
+        app.orders["Tài liệu"].detail_columns = 4
+        app.orders["Tài liệu"].show_extensions = False
+        app.orders["Mã nguồn"] = FolderOrder()
         app.pins = ["Tài liệu/Ghi chú", "Tài liệu"]
         app.remember_location("Tài liệu")
         app.remember_location("Hình ảnh")
@@ -43,6 +46,14 @@ def prepare_session_smoke(app: DesktopView, mode: str) -> None:
     order: FolderOrder = app.orders["Tài liệu"]
     assert order.sort_field == 2 and order.reverse and order.group == 1
     assert order.density == 1 and order.grid_size == 2
+    assert order.detail_columns == 4 and not order.show_extensions
+    assert app.orders["Mã nguồn"].detail_columns == DEFAULT_DETAIL_COLUMNS
+    assert app.orders["Mã nguồn"].show_extensions
+    assert file_display_name("note.tar.gz", "file", False) == "note.tar"
+    assert file_display_name(".env", "file", False) == ".env"
+    assert file_display_name("Studio.v2", "folder", False) == "Studio.v2"
+    assert file_display_name("backup.zip", "zip", False) == "backup"
+    assert file_display_name("notes.txt", "file", True) == "notes.txt"
     assert "Hình ảnh" not in app.orders
     assert len(app.tabs) == 2 and app.active == 1
     assert app.tabs[1].location == "Hình ảnh" and app.tabs[1].mode == 1

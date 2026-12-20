@@ -79,7 +79,9 @@ Vào **Settings → Shortcuts → Command shortcuts…** để gán phím cho 18
 
 Trong menu **Sắp xếp**, chọn một trong năm cỡ hàng cho Details, List và Columns. Hàng Details và Columns cao 24, 28, 30, 40 hoặc 48 px. Hàng List cao 20, 22, 24, 32 hoặc 40 px. Chữ và biểu tượng đổi cỡ theo hàng. Giữ **Ctrl** và cuộn trong khung tệp để đổi cỡ hàng hoặc chọn một trong bốn cỡ biểu tượng từ **Small icons** tới **Extra large icons**. Cỡ biểu tượng cũng điều chỉnh Tiles và Content. Tigr Files lưu cỡ theo thư mục. Nút mũi tên vẫn mở cây thư mục tại chỗ.
 
-Menu này cũng có **Hiện mục ẩn** và **Tính kích thước thư mục**. Details, Grid, Tiles và Content tính kích thước logic của thư mục hiển thị trong tiến trình nền, dùng lại kết quả trong 30 giây. Nút làm mới và các thao tác thay đổi tệp trong Tigr xóa cache. Phép tính bỏ qua liên kết và điểm gắn ổ bên trong thư mục, giới hạn 25.000 mục mỗi phép đo.
+Trong **View**, bật hoặc tắt **File name extensions** cho thư mục đang mở. Thay đổi này áp dụng cho tên hiển thị trong khung đang duyệt, còn đường dẫn, tìm kiếm, bản xem trước và thao tác sửa tên dùng tên đầy đủ. Trong **Details**, dùng cùng menu để chọn các cột **Size**, **Date modified** và **Type**. Cột **Name** luôn hiện, các cột thông tin tự thu bớt khi khung hẹp. **Reset columns and file names** đưa thư mục hiện tại về cách hiển thị ban đầu.
+
+Menu **Sort** cũng có **Hiện mục ẩn** và **Tính kích thước thư mục**. Details, Grid, Tiles và Content tính kích thước logic của thư mục hiển thị trong tiến trình nền, dùng lại kết quả trong 30 giây. Nút làm mới và các thao tác thay đổi tệp trong Tigr xóa cache. Phép tính bỏ qua liên kết và điểm gắn ổ bên trong thư mục, giới hạn 25.000 mục mỗi phép đo.
 
 Trong hộp thoại **Sao chép** hoặc **Di chuyển**, chọn **Tiêu chuẩn** để tính tổng dung lượng trước, hoặc **Ưu tiên tốc độ** để bắt đầu sao chép cây ngay và dùng đường sao chép của hệ điều hành khi phù hợp. Di chuyển qua ổ vẫn kiểm tra nguồn trước khi xóa. Vào **Settings → Transfers** để lưu chế độ mặc định theo từng không gian làm việc. Dán và kéo thả dùng mặc định này, còn lựa chọn trong hộp thoại chỉ áp dụng cho tác vụ đang mở. Khi có đủ mẫu tiến độ, hộp thoại hiển thị tốc độ truyền. Nếu biết tổng dung lượng, hộp thoại cũng ước tính thời gian còn lại của mục hiện tại.
 
@@ -218,7 +220,7 @@ Bộ phát sử dụng libmpv nạp khi cần. Trên Debian 13, cài gói `libmp
 
 ```powershell
 pwsh -File ./build.ps1
-Get-Content out/dist/SHA256SUMS-0.81.0
+Get-Content out/dist/SHA256SUMS-0.82.0
 ```
 
 Nếu checkout module nằm ở vị trí khác, truyền `-ModuleRoot` và `-HttpRepo`. Script kiểm SHA-256 của nguồn libwebp trước khi biên dịch bộ giải mã CPU đi kèm. Hai gói portable chứa bộ giải mã, tài sản giao diện, font DejaVu và thông báo giấy phép. Mỗi gói ghi phiên bản compiler, commit, target và thời điểm build trong `build.json`.
