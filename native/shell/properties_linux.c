@@ -2,6 +2,7 @@
 #include <fcntl.h>
 #include <stdint.h>
 #include <sys/stat.h>
+#include <unistd.h>
 
 enum metadata_field {
     CREATED, ACCESSED, CHANGED, ALLOCATED, LINKS, ATTRIBUTES, OWNER, GROUP
@@ -43,4 +44,23 @@ int tigr_file_metadata(const char *path, int64_t *out) {
         fields |= 1u << GROUP;
     }
     return (int)fields;
+}
+
+/* Volume, file ID, size, and full write/change timestamps from a readable file. */
+int tigr_thumbnail_metadata(const char *path, int64_t *out) {
+    int fd = open(path, O_RDONLY | O_CLOEXEC | O_NOFOLLOW | O_NONBLOCK);
+    if (fd < 0) return 0;
+    struct stat info;
+    int valid = fstat(fd, &info) == 0 && S_ISREG(info.st_mode);
+    close(fd);
+    if (!valid) return 0;
+    out[0] = (int64_t)info.st_dev;
+    out[1] = (int64_t)info.st_ino;
+    out[2] = 0;
+    out[3] = info.st_size;
+    out[4] = info.st_mtim.tv_sec;
+    out[5] = info.st_mtim.tv_nsec;
+    out[6] = info.st_ctim.tv_sec;
+    out[7] = info.st_ctim.tv_nsec;
+    return 1;
 }

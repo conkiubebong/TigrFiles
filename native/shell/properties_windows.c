@@ -1,11 +1,12 @@
 #ifndef _WIN32_WINNT
-#define _WIN32_WINNT 0x0600
+#define _WIN32_WINNT 0x0602
 #endif
 #include <windows.h>
 #include <stdint.h>
 #include <process.h>
 #include <shellapi.h>
 #include <stdlib.h>
+#include <string.h>
 #include <wchar.h>
 
 static unsigned __stdcall open_property_sheet(void *context) {
@@ -78,4 +79,31 @@ __declspec(dllexport) int tigr_file_metadata(const wchar_t *path, int64_t *out) 
     }
     CloseHandle(item);
     return (int)fields;
+}
+
+/* Keep the full file ID and the 100 ns write/change timestamps. */
+__declspec(dllexport) int tigr_thumbnail_metadata(const wchar_t *path, int64_t *out) {
+    HANDLE item = CreateFileW(path, FILE_READ_DATA | FILE_READ_ATTRIBUTES,
+                              FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
+                              NULL, OPEN_EXISTING, FILE_FLAG_OPEN_REPARSE_POINT, NULL);
+    if (item == INVALID_HANDLE_VALUE) return 0;
+    FILE_BASIC_INFO basic;
+    FILE_ID_INFO identity;
+    LARGE_INTEGER size;
+    int valid = GetFileType(item) == FILE_TYPE_DISK &&
+                GetFileInformationByHandleEx(item, FileBasicInfo, &basic, sizeof(basic)) &&
+                !(basic.FileAttributes & (FILE_ATTRIBUTE_DIRECTORY | FILE_ATTRIBUTE_REPARSE_POINT)) &&
+                basic.ChangeTime.QuadPart > 0 &&
+                GetFileInformationByHandleEx(item, FileIdInfo, &identity, sizeof(identity)) &&
+                GetFileSizeEx(item, &size);
+    CloseHandle(item);
+    if (!valid) return 0;
+    memcpy(out, &identity.VolumeSerialNumber, sizeof(out[0]));
+    memcpy(out + 1, identity.FileId.Identifier, sizeof(out[1]) * 2);
+    out[3] = size.QuadPart;
+    out[4] = basic.LastWriteTime.QuadPart / INT64_C(10000000);
+    out[5] = (basic.LastWriteTime.QuadPart % INT64_C(10000000)) * 100;
+    out[6] = basic.ChangeTime.QuadPart / INT64_C(10000000);
+    out[7] = (basic.ChangeTime.QuadPart % INT64_C(10000000)) * 100;
+    return 1;
 }

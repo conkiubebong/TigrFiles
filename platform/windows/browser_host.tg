@@ -24,6 +24,14 @@ def user_cache_dir() -> str:
     """Return the Windows profile's local cache location."""
     return user_state_dir()
 
+@extern("C", dll="tigr_shell.dll")
+def tigr_thumbnail_metadata(path: list[u16], output: int) -> i32:
+    pass
+
+def thumbnail_metadata(path: str, output: int) -> bool:
+    """Read eight 64-bit identity and timestamp fields from a readable file."""
+    return tigr_thumbnail_metadata(_w(path), output) != i32(0)
+
 @extern("C", dll="kernel32.dll")
 def GetLogicalDrives() -> u32:
     pass

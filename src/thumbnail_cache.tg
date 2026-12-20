@@ -1,6 +1,7 @@
 """Bounded per-user cache of successfully decoded thumbnail packets."""
 
 import browser_host as host
+import mem
 from browser_calendar import current_seconds
 from checksums.crc32 import crc32
 from hexcodec import bytes_to_hex
@@ -15,11 +16,19 @@ THUMBNAIL_PACKET_LIMIT = PACKET_HEADER + THUMB_EDGE * THUMB_EDGE * 4
 THUMBNAIL_HEADER_LIMIT = 8192
 
 def thumbnail_stamp(path: str) -> str:
-    """Return the identity and full modification timestamp of a regular file."""
-    info = host.lstat(path)
-    if not info.is_file():
+    """Identify a readable file by volume, file ID, size and both change times."""
+    fields: int = mem.alloc(64)
+    if fields == 0:
         return ""
-    return str(info.inode) + "/" + str(info.size) + "/" + str(info.mtime_sec) + "/" + str(info.mtime_nsec)
+    try:
+        if not host.thumbnail_metadata(path, fields):
+            return ""
+        parts: list[str] = []
+        for at in range(0, 64, 8):
+            parts.append(str(mem.read_i64(fields + at)))
+        return "/".join(parts)
+    finally:
+        mem.free(fields)
 
 def cache_pixel_packet(packet: list[int]) -> bool:
     """Persist only bounded, complete pixel packets."""
@@ -42,7 +51,7 @@ class ThumbnailCache:
         if stamp == "" or not is_abs(base, host.IS_WINDOWS):
             return
         identity: list[int] = utf8(source.lower() if host.IS_WINDOWS else source)
-        header: list[int] = utf8(bytes_to_hex(identity) + "\n" + stamp + "\n")
+        header: list[int] = utf8("T2\n" + bytes_to_hex(identity) + "\n" + stamp + "\n")
         if len(header) > THUMBNAIL_HEADER_LIMIT:
             return
         bucket: int = int(crc32(identity)) % (THUMBNAIL_SHARDS * THUMBNAIL_SLOTS)

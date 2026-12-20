@@ -34,6 +34,14 @@ def user_cache_dir() -> str:
     home: str = environment_value("HOME")
     return path_join(home, ".cache") if home.startswith("/") else ""
 
+@extern("C", dll="libtigr_shell.so")
+def tigr_thumbnail_metadata(path: list[u8], output: int) -> i32:
+    pass
+
+def thumbnail_metadata(path: str, output: int) -> bool:
+    """Read eight 64-bit identity and timestamp fields from a readable file."""
+    return tigr_thumbnail_metadata(path.encode_utf8z(), output) != i32(0)
+
 def mounted_locations(kind: int = 0) -> list[str]:
     """List mounted storage paths visible to this process without opening them."""
     result: list[str] = []
