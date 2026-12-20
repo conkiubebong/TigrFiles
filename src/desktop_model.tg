@@ -151,6 +151,7 @@ class DesktopPane:
     list_scroll: ScrollMotion
     detail_reveal: int
     focused_item: int
+    focus_first_item: bool
     selection: str
     checked: dict[str, bool]
     anchor: str
@@ -268,6 +269,7 @@ class DesktopPane:
         """Invalidate the directory and release any cached branch rows."""
         self.detail_valid = False
         self.focused_item = -1
+        self.focus_first_item = False
         self.rows = []
         self.rows_loaded = False
         self.rows_truncated = False

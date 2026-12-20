@@ -2691,6 +2691,7 @@ class DesktopView:
         if row.member == "" and row.entry.kind == "folder":
             self.preview_second = secondary
             pane.enter(row.path)
+            pane.focus_first_item = True
             return True
         if row.member == "" and row.entry.kind == "zip":
             self.browse_zip(pane, row.path, secondary)
@@ -2706,6 +2707,18 @@ class DesktopView:
         cards: bool = columns > 0
         position: int = pane.focused_item
         count: int = len(entries) if cards else len(visual)
+        if pane.focus_first_item:
+            pane.focus_first_item = False
+            first: int = 0
+            while not cards and first < count and visual[first] < 0:
+                first += 1
+            if first < count:
+                item: DesktopRow = entries[first if cards else visual[first]]
+                pane.select(item)
+                pane.focused_item = first
+                ui.request_focus(self.item_id(ui, item, cards))
+                self.preview_scroll.jump(0)
+            return False
         if ui.focus_id == 0 or ui.popup_id != 0 or len(ui.modals) != 0 or position < 0 or position >= count:
             return False
         index: int = position if cards else visual[position]
