@@ -7,6 +7,7 @@ from folder_order import DENSITY_LABELS, GRID_SIZE_LABELS
 SETTINGS = "Cài đặt"
 VIEW_LABELS: list[str] = ["Danh sách", "Lưới", "Cột"]
 LAUNCHER_KEYS: list[str] = ["Ctrl+Space", "Ctrl+K", "Tắt"]
+TRANSFER_MODES: list[str] = ["Tiêu chuẩn", "Ưu tiên tốc độ"]
 
 GLOBAL_SHORTCUT_DEFAULT = DUI_MOD_CTRL * 256 + 32
 GLOBAL_MODIFIERS: list[str] = ["Ctrl", "Ctrl+Shift", "Alt", "Alt+Shift", "Ctrl+Alt", "Ctrl+Alt+Shift"]
@@ -61,6 +62,7 @@ class WorkspaceSettings:
     global_chord: int
     show_hidden: bool
     folder_sizes: bool
+    transfer_mode: int
 
     def __init__(self) -> None:
         self.density = 0
@@ -71,6 +73,16 @@ class WorkspaceSettings:
         self.global_chord = GLOBAL_SHORTCUT_DEFAULT
         self.show_hidden = False
         self.folder_sizes = False
+        self.transfer_mode = 0
+
+    def restore_transfer_mode(self, fields: list[str]) -> None:
+        """Restore a known transfer profile from a workspace record."""
+        if len(fields) == 2 and fields[1] in ["standard", "fast"]:
+            self.transfer_mode = 1 if fields[1] == "fast" else 0
+
+    def transfer_record(self) -> str:
+        """Serialize the persistent default independently of individual jobs."""
+        return "transfer-mode|" + ("fast" if self.transfer_mode == 1 else "standard")
 
     def restore_file_view(self, fields: list[str]) -> None:
         """Read optional view controls alongside older preference records."""

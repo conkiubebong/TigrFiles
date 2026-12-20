@@ -35,7 +35,7 @@ from ext4_media import EXT4_MEDIA
 from ext4_panel import EXT4, Ext4Panel
 from desktop_text_editor import EDIT_TEXT, TextEditor
 from text_revision import editable_name
-from workspace_settings import LAUNCHER_KEYS, SETTINGS, VIEW_LABELS, WorkspaceSettings, global_chord_from_event, global_chord_from_text, global_chord_label, global_key_name, GLOBAL_MODIFIERS
+from workspace_settings import LAUNCHER_KEYS, SETTINGS, TRANSFER_MODES, VIEW_LABELS, WorkspaceSettings, global_chord_from_event, global_chord_from_text, global_chord_label, global_key_name, GLOBAL_MODIFIERS
 import browser_host as host
 from browser_core import BrowserEntry, BrowserListing, decode_path, resolve
 from folder_worker import FolderJob, SHORTCUT_LIMIT
@@ -305,7 +305,8 @@ class DesktopView:
 
     def __init__(self, root: str, font_id: int) -> None:
         self.root = root
-        self.files = FileDialog(root)
+        self.settings = WorkspaceSettings()
+        self.files = FileDialog(root, self.settings)
         self.shell = ShellActions()
         self.pending_properties = ""
         self.file_dirty = False
@@ -320,7 +321,6 @@ class DesktopView:
         self.side_width = 184
         self.preview_width = 305
         self.night = False
-        self.settings = WorkspaceSettings()
         self.settings_page = 0
         self.address_edit = False
         self.address_focus = False
@@ -435,6 +435,8 @@ class DesktopView:
                     self.settings.restore(fields)
                 elif fields[0] == "file-view":
                     self.settings.restore_file_view(fields)
+                elif fields[0] == "transfer-mode":
+                    self.settings.restore_transfer_mode(fields)
                 elif fields[0] in ["pin", "recent"] and len(fields) == 2:
                     path: str = decode_path(fields[1])
                     places: list[str] = self.pins if fields[0] == "pin" else self.recent
@@ -502,7 +504,7 @@ class DesktopView:
     def session_state(self) -> str:
         """Capture layout and navigable paths without storing search terms."""
         flags: str = ("s" if self.sidebar_open else "") + ("p" if self.show_preview else "") + ("d" if self.night else "")
-        rows: list[str] = ["layout|" + str(self.active) + "|" + str(self.side_width) + "|" + str(self.preview_width) + "|" + flags, self.settings.record(), self.settings.global_record(), self.settings.file_view_record()]
+        rows: list[str] = ["layout|" + str(self.active) + "|" + str(self.side_width) + "|" + str(self.preview_width) + "|" + flags, self.settings.record(), self.settings.global_record(), self.settings.file_view_record(), self.settings.transfer_record()]
         for tab in self.tabs:
             line: str = "tab|" + str(tab.mode) + "|" + encode_path(tab.location)
             if tab.tab_id in self.splits:
@@ -1133,6 +1135,7 @@ class DesktopView:
         self.settings_page = ui.radio(tr("Giao diện"), self.settings_page, 0)
         self.settings_page = ui.radio(tr("Duyệt tệp"), self.settings_page, 1)
         self.settings_page = ui.radio(tr("Phím tắt"), self.settings_page, 2)
+        self.settings_page = ui.radio(tr("Truyền tệp"), self.settings_page, 3)
         ui.end_row()
         ui.separator()
         if self.settings_page == 0:
@@ -1167,6 +1170,9 @@ class DesktopView:
             ui.set_next_width(190)
             self.settings.tab_view = ui.combo(tr("Chế độ xem"), self.settings.tab_view, tr_options(VIEW_LABELS))
             self.settings.split_tab = ui.checkbox(tr("Mở hai khung"), self.settings.split_tab)
+        elif self.settings_page == 3:
+            ui.set_next_width(190)
+            self.settings.transfer_mode = ui.combo(tr("Chế độ truyền mặc định"), self.settings.transfer_mode, tr_options(TRANSFER_MODES))
         else:
             ui.label(tr("Tìm nhanh trong cửa sổ"))
             ui.begin_row()

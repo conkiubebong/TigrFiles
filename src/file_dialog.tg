@@ -1,6 +1,6 @@
 """DaoMaiUI file-operation dialog and nonblocking worker lifecycle."""
 
-from app_locale import tr
+from app_locale import tr, tr_options
 import browser_host as host
 from browser_core import resolve
 from archive_request import ZIP_ENTRIES, ZIP_PATH_BYTES, ZIP_SELECTION_BYTES, archive_gate, archive_name
@@ -14,6 +14,8 @@ from desktop_model import join_path, parent_path
 from file_operations import nested_path, valid_name
 from tigrfs.path import is_abs
 from proc_command import ProcCommand, ProcResult
+from transfer_rate import TransferRate
+from workspace_settings import TRANSFER_MODES, WorkspaceSettings
 
 MODAL_NAME = "Tác vụ tệp"
 
@@ -102,10 +104,12 @@ class FileDialog:
     transfer_bytes: int
     transfer_total: int
     transfer_mode: int
+    settings: WorkspaceSettings
+    transfer_rate: TransferRate
     archive_control: str
     archive_cancel: int
 
-    def __init__(self, root: str) -> None:
+    def __init__(self, root: str, settings: WorkspaceSettings) -> None:
         self.root = root
         self.verb = ""
         self.source = ""
@@ -146,6 +150,8 @@ class FileDialog:
         self.transfer_bytes = 0
         self.transfer_total = -1
         self.transfer_mode = 0
+        self.settings = settings
+        self.transfer_rate = TransferRate()
         self.archive_control = ""
         self.archive_cancel = 0
 
@@ -165,6 +171,7 @@ class FileDialog:
         self.clipboard_batch = False
         self.undo_id = ""
         self.verb = verb
+        self.transfer_mode = self.settings.transfer_mode
         self.source = source
         self.name = "" if verb == "mkdir" else source.split("/")[-1]
         self.archive_items = [source] if verb == "compress" else []
@@ -303,6 +310,7 @@ class FileDialog:
                     cmd.args.append("fast" if self.transfer_mode == 1 else "standard")
             self.transfer_bytes = 0
             self.transfer_total = -1
+            self.transfer_rate = TransferRate()
             if self.verb in ["compress", "extract"]:
                 self.archive_control = host.make_temp_dir("", ".tigr-files-zip-")
                 self.archive_cancel = 0
@@ -362,6 +370,8 @@ class FileDialog:
                     pass
         if consumed > 0:
             self.child.err_buf.data = data[consumed:]
+            if self.verb in ["copy", "move"]:
+                self.transfer_rate.observe(self.transfer_bytes, host.monotonic_millis())
 
     def poll(self, wait_ms: int = 0) -> None:
         """Collect a finished worker result on the UI thread."""
@@ -531,6 +541,9 @@ class FileDialog:
                         ui.progress(self.transfer_bytes // factor, self.transfer_total // factor)
                 else:
                     ui.label(tr("Đã sao chép ") + str(self.transfer_bytes) + " byte")
+                estimate: str = self.transfer_rate.label(self.transfer_total, host.monotonic_millis())
+                if estimate != "":
+                    ui.label(estimate)
             else:
                 ui.label(tr("Đang thực hiện. Hãy chờ tác vụ hoàn tất…"))
             ui.begin_row()
@@ -608,7 +621,7 @@ class FileDialog:
             else:
                 ui.label_fit(tr("Đích • ") + (self.root if self.destination == "" else self.destination), 0)
             if self.verb in ["copy", "move"]:
-                self.transfer_mode = ui.combo(tr("Chế độ truyền tệp"), self.transfer_mode, [tr("Tiêu chuẩn"), tr("Ưu tiên tốc độ")])
+                self.transfer_mode = ui.combo(tr("Chế độ truyền tệp"), self.transfer_mode, tr_options(TRANSFER_MODES))
             if self.error != "":
                 ui.label_wrap(self.error, 0)
             ui.begin_row()

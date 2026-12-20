@@ -1,0 +1,30 @@
+"""Run the estimator against deterministic transfer samples."""
+
+from transfer_rate import TransferRate
+
+def require(condition: bool, description: str) -> None:
+    if not condition:
+        raise ValueError(description)
+
+def main() -> None:
+    meter: TransferRate = TransferRate()
+    meter.observe(0, 50)
+    meter.observe(1048576, 5000)
+    meter.observe(1572864, 5500)
+    require(meter.label(10485760, 5500) == "", "Keep estimates hidden while sampling")
+    meter.observe(2097152, 6000)
+    require(meter.rate(6000) == 1048576, "Measure only actual transfer time")
+    require(meter.label(-1, 6000) == "1.0 MiB/s", "Unknown total reports rate only")
+    require(meter.label(2097152, 6000) == "1.0 MiB/s", "Completed transfer reports no remaining time")
+    require(meter.label(3670016, 6000).endswith("2 giây để hoàn tất"), "Round partial seconds upward")
+    meter.observe(2097152, 8200)
+    require(meter.rate(8500) == 0, "Repeated counts must not hide a stall")
+    meter.observe(3145728, 9000)
+    require(meter.rate(9000) == 0, "Discard stale measurements on resume")
+    meter.observe(5242880, 10000)
+    require(meter.rate(10000) == 2097152, "Measure resumed rate")
+    meter.observe(4718592, 11000)
+    require(meter.bytes == 5242880, "Ignore a decreasing progress sample")
+    print("Transfer rate warm-up, estimated duration, stalls and recovery passed")
+
+main()

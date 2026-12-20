@@ -1,0 +1,76 @@
+"""Estimate one file operation's data throughput from worker samples."""
+
+from app_locale import tr
+
+RATE_WINDOW_MS = 750
+RATE_EXPIRY_MS = 2500
+
+class TransferRate:
+    """Track a rolling rate from monotonic byte counts and elapsed time."""
+
+    bytes: int
+    sample_bytes: int
+    sample_time: int
+    last_data: int
+    bytes_per_second: int
+
+    def __init__(self) -> None:
+        self.bytes = 0
+        self.sample_bytes = 0
+        self.sample_time = 0
+        self.last_data = 0
+        self.bytes_per_second = 0
+
+    def observe(self, copied: int, now: int) -> None:
+        """Ignore repeated counts and start a fresh window after a stall."""
+        if copied <= self.bytes:
+            return
+        previous: int = self.bytes
+        self.bytes = copied
+        if previous == 0 or now - self.last_data >= RATE_EXPIRY_MS:
+            self.sample_time = now
+            self.sample_bytes = copied
+            self.bytes_per_second = 0
+        self.last_data = now
+        elapsed: int = now - self.sample_time
+        if elapsed >= RATE_WINDOW_MS:
+            delta: int = min(copied - self.sample_bytes, 9223372036854775)
+            rate: int = max(1, delta * 1000 // elapsed)
+            self.bytes_per_second = rate if self.bytes_per_second == 0 else self.bytes_per_second + (rate - self.bytes_per_second) // 3
+            self.sample_bytes = copied
+            self.sample_time = now
+
+    def rate(self, now: int) -> int:
+        """Return zero until the first valid window or after a stall."""
+        return self.bytes_per_second if now - self.last_data < RATE_EXPIRY_MS else 0
+
+    def label(self, total: int, now: int) -> str:
+        """Render a rate and, where possible, an estimated duration for the current item."""
+        speed: int = self.rate(now)
+        if speed == 0:
+            return ""
+        unit: int = 1
+        suffix: str = tr(" byte/s")
+        if speed >= 1073741824:
+            unit = 1073741824
+            suffix = " GiB/s"
+        elif speed >= 1048576:
+            unit = 1048576
+            suffix = " MiB/s"
+        elif speed >= 1024:
+            unit = 1024
+            suffix = " KiB/s"
+        value: str = str(speed // unit)
+        if unit > 1:
+            value += "." + str(speed % unit * 10 // unit)
+        value += suffix
+        if total > self.bytes:
+            remaining: int = total - self.bytes
+            seconds: int = remaining // speed + (1 if remaining % speed > 0 else 0)
+            duration: str = str(seconds) + tr(" giây")
+            if seconds >= 3600:
+                duration = str(seconds // 3600) + tr(" giờ") + " " + str(seconds // 60 % 60) + tr(" phút")
+            elif seconds >= 60:
+                duration = str(seconds // 60) + tr(" phút") + " " + str(seconds % 60) + tr(" giây")
+            return value + " · " + tr("Còn khoảng ") + duration + tr(" để hoàn tất")
+        return value
