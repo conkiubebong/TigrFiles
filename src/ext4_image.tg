@@ -128,18 +128,19 @@ class Ext4Job:
         self.child = proc_spawn(command)
         self.running = True
 
-    def start_tree_export(self, image: str, partition: ImagePartition, source: str, destination: str) -> bool:
+    def start_tree(self, image: str, partition: ImagePartition, source: str, destination: str, importing: bool) -> bool:
         """Start the process that owns the image lock and local staging directory."""
         if self.running:
             return False
         try:
             command: ProcCommand = ProcCommand(host.module_path())
-            command.args = ["--ext4-export-tree", image, str(partition.start), str(partition.length), source, destination]
+            action: str = "--ext4-import-tree" if importing else "--ext4-export-tree"
+            command.args = [action, image, str(partition.start), str(partition.length), source, destination]
             command.max_output = EXT4_OUTPUT
             command.timeout_ms = -1
             self.child = proc_spawn(command)
             self.running = True
-            self.notice = tr("Đang xuất thư mục ext4…")
+            self.notice = tr("Đang nhập thư mục ext4…") if importing else tr("Đang xuất thư mục ext4…")
             return True
         except Exception as error:
             self.notice = str(error)
@@ -149,6 +150,13 @@ class Ext4Job:
         """Reject observed changes from an external image writer."""
         if identity(host.lstat(self.target)) != self.baseline:
             raise ValueError(tr("Ảnh ext4 đã thay đổi trong lúc thao tác."))
+
+    def accept_write(self) -> None:
+        """Advance the timestamp after a helper write to the same locked image."""
+        updated: str = identity(host.lstat(self.target))
+        if updated.split(":")[:5] != self.baseline.split(":")[:5]:
+            raise ValueError(tr("Ảnh ext4 đã thay đổi trong lúc thao tác."))
+        self.baseline = updated
 
     def release(self) -> None:
         """Release the lock after the helper can no longer access the image."""

@@ -31,6 +31,7 @@ class Ext4Panel:
     partition_choice: int
     folder: str
     pending_folder: str
+    pending_notice: str
     operation: str
     rows: list[ImageRow]
     selected: int
@@ -52,6 +53,7 @@ class Ext4Panel:
         self.partition_choice = 0
         self.folder = "/"
         self.pending_folder = "/"
+        self.pending_notice = ""
         self.operation = ""
         self.rows = []
         self.selected = -1
@@ -67,10 +69,11 @@ class Ext4Panel:
             self.image_draft = image
         ui.open_modal(EXT4)
 
-    def list_folder(self, folder: str) -> None:
+    def list_folder(self, folder: str, notice: str = "") -> None:
         """Retain the current directory until the replacement listing succeeds."""
         if self.active_partition >= 0 and self.job.start(self.image, self.partitions[self.active_partition], "ls", [folder], False):
             self.pending_folder = folder
+            self.pending_notice = notice
             self.operation = "ls"
 
     def open_image(self) -> None:
@@ -113,13 +116,18 @@ class Ext4Panel:
         if not self.job.poll():
             return
         reply: ProcResult = self.job.child.result()
-        if self.operation == "export-tree" and reply.success() and not reply.stdout_truncated:
+        if self.operation in ["export-tree", "import-tree"] and reply.success() and not reply.stdout_truncated:
             lines: list[str] = reply.out_text().replace("\r\n", "\n").split("\n")
             try:
                 if len(lines) < 2 or lines[0] not in ["saved", "error"]:
-                    raise ValueError(tr("Không đọc được kết quả xuất thư mục ext4."))
+                    raise ValueError(tr("Không đọc được kết quả sao chép thư mục ext4."))
                 detail: str = decode_path(lines[1], 32768)
-                self.job.notice = tr("Đã xuất thư mục ext4.") + " " + detail if lines[0] == "saved" else detail
+                if lines[0] == "saved" and self.operation == "import-tree":
+                    message: str = tr("Đã nhập thư mục ext4.") + " " + detail
+                    self.list_folder(self.folder, message)
+                    self.job.notice = message
+                else:
+                    self.job.notice = tr("Đã xuất thư mục ext4.") + " " + detail if lines[0] == "saved" else detail
             except Exception as error:
                 self.job.notice = str(error)
             return
@@ -139,7 +147,9 @@ class Ext4Panel:
                 self.selected = -1
                 self.page = 0
                 self.opened = True
-                self.job.notice = "" if len(self.rows) > 0 else tr("Thư mục trống.")
+                self.job.notice = self.pending_notice
+                if self.job.notice == "" and len(self.rows) == 0:
+                    self.job.notice = tr("Thư mục trống.")
             except Exception as error:
                 self.job.notice = str(error)
         elif self.operation != "export":
@@ -149,8 +159,15 @@ class Ext4Panel:
         """Validate host and image paths before starting a transfer or rename."""
         try:
             selected_path: str = image_child(self.folder, self.rows[self.selected].name) if self.selected >= 0 else ""
-            if verb == "export-tree":
-                if self.job.start_tree_export(self.image, self.partitions[self.active_partition], selected_path, self.transfer):
+            if verb in ["export-tree", "import-tree"]:
+                importing: bool = verb == "import-tree"
+                if importing and not self.writing:
+                    return
+                source: str = self.transfer if importing else selected_path
+                destination: str = self.transfer
+                if importing:
+                    destination = image_child(self.folder, self.name if self.name != "" else host.path_base(source))
+                if self.job.start_tree(self.image, self.partitions[self.active_partition], source, destination, importing):
                     self.operation = verb
                 return
             args: list[str] = []
@@ -251,7 +268,7 @@ class Ext4Panel:
             self.run("export-tree")
         ui.end_row()
         if picked in ["file", "dir"] or self.writing:
-            self.transfer = ui.text_edit(tr("Đường dẫn xuất trên máy") if picked == "dir" and not self.writing else tr("Đường dẫn tệp trên máy"), self.transfer)
+            self.transfer = ui.text_edit(tr("Đường dẫn xuất trên máy") if picked == "dir" and not self.writing else tr("Đường dẫn tệp hoặc thư mục trên máy"), self.transfer)
         if self.writing:
             self.name = ui.text_edit(tr("Tên trong ảnh"), self.name)
             ui.begin_row()
@@ -261,5 +278,7 @@ class Ext4Panel:
                 self.run("mv")
             if ui.button(tr("Nhập tệp vào ảnh")):
                 self.run("import")
+            if ui.button(tr("Nhập thư mục vào ảnh")):
+                self.run("import-tree")
             ui.end_row()
         ui.end_disabled()
