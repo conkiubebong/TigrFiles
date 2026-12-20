@@ -66,7 +66,8 @@ if (match) {
       assert(expected.length > 0, "The published copy must contain nonempty data");
       const local = await mkdtemp(join(tmpdir(), "tigr-mtp-copy-"));
       async function operate(root, verb, item, destination, name, policy = "stop") {
-        const {stdout} = await exec(binary, ["--file-op-framed", root, verb, item, destination, name, policy],
+        const entry = verb === "move" ? "--file-op-transfer" : "--file-op-framed";
+        const {stdout} = await exec(binary, [entry, root, verb, item, destination, name, policy],
           {env: {...process.env, TIGR_FILES_LANGUAGE: "en"}, timeout: 25000});
         const [state, path, message] = stdout.split(/\r?\n/);
         return {state, path: Buffer.from(path, "hex").toString(), message: Buffer.from(message, "hex").toString()};
@@ -129,6 +130,19 @@ if (match) {
         assert.equal(rejected.state, "error");
         assert.match(rejected.message, /This operation is not supported at the MTP location/);
         assert.deepEqual(await readFile(fixture), expected);
+        const moveFolder = await operate(created.path, "mkdir", "", "", "Move target");
+        assert.equal(moveFolder.state, "done", moveFolder.message);
+        const moved = await operate(created.path, "move", uploadName, "absolute:" + moveFolder.path, "");
+        if (moved.state === "done") {
+          assert.deepEqual(await readFile(join(remote,"Move target",uploadName)), first);
+          assert(!(await readdir(remote)).includes(uploadName));
+        } else {
+          assert.equal(moved.state, "error", moved.message);
+          assert.match(moved.message, /does not support direct moves/);
+          assert.deepEqual(await readFile(join(remote,uploadName)), first);
+          assert.deepEqual(await readdir(join(remote,"Move target")), []);
+        }
+        console.log(`MTP USB provider direct move ${moved.state === "done" ? "succeeded" : "reported unsupported and preserved source data"}`);
         console.log("MTP verified file and tree uploads, empty entries, Keep both and name validation preserved fixture data");
       } finally {
         await rm(local, {recursive: true});
