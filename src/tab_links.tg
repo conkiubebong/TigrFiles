@@ -1,0 +1,268 @@
+"""Exchange tab snapshots between running windows in the same workspace."""
+
+import browser_host as host
+from browser_calendar import current_seconds
+from browser_core import decode_path
+from file_operations import rename_unoccupied
+from hexcodec import bytes_to_hex
+from tab_window_host import create_tab_link_directory, private_tab_link_directory, tab_window_pid
+from tab_windows import TAB_WINDOW_HEADER, decode_tab_window_state
+from tigr_http._bytes import decode_all, utf8, utf8_valid
+from tigrfs.path import is_abs
+from workspace_session import MAX_STATE, encode_path
+
+LINK_TTL = 7
+OFFER_TTL = 12
+MAX_OFFERS = 16
+
+def link_id(value: str) -> bool:
+    """Accept only the fixed alphabet used by generated mailbox names."""
+    if len(value) != 32:
+        return False
+    for c in value:
+        if c not in "0123456789abcdef":
+            return False
+    return True
+
+def read_record(path: str, limit: int, age: int) -> str:
+    """Read a fresh bounded regular file from a mailbox."""
+    try:
+        info = host.lstat(path)
+        elapsed: int = current_seconds() - info.mtime_sec
+        if info.kind == host.FILE_REGULAR and info.size <= limit and -2 <= elapsed <= age:
+            data: list[int] = host.read_range(path, 0, limit + 1)
+            if len(data) <= limit and utf8_valid(data, 0, len(data)):
+                return decode_all(data)
+    except Exception:
+        pass
+    return ""
+
+def remove_record(path: str) -> None:
+    """Clear a single protocol file without traversing directories."""
+    try:
+        host.remove_file(path)
+    except Exception:
+        pass
+
+class TabPeer:
+    """One currently advertised native window."""
+
+    id: str
+    title: str
+    pid: str
+
+    def __init__(self, id: str, title: str, pid: str) -> None:
+        self.id = id
+        self.title = title
+        self.pid = pid
+
+class TabOffer:
+    """Retain the source snapshot until the target paints the imported tab."""
+
+    tab: int
+    snapshot: str
+    address: str
+    deadline: int
+    ready: bool
+
+    def __init__(self, tab: int, snapshot: str, address: str) -> None:
+        self.tab = tab
+        self.snapshot = snapshot
+        self.address = address
+        self.deadline = host.monotonic_millis() + OFFER_TTL * 1000
+        self.ready = False
+
+class IncomingTab:
+    """One claimed request and its decoded single-tab state."""
+
+    address: str
+    lines: list[str]
+
+    def __init__(self, address: str, lines: list[str]) -> None:
+        self.address = address
+        self.lines = lines
+
+class TabLinks:
+    """Coordinate same-user native windows through private, short-lived mailboxes."""
+
+    directory: str
+    own: str
+    id: str
+    root: str
+    identity: str
+    heartbeat: int
+    next_read: int
+    offers: list[TabOffer]
+    peers: list[TabPeer]
+
+    def __init__(self) -> None:
+        self.directory = ""
+        self.own = ""
+        self.id = ""
+        self.root = ""
+        self.identity = ""
+        self.heartbeat = 0
+        self.next_read = 0
+        self.offers = []
+        self.peers = []
+
+    def open(self, state_dir: str, root: str) -> None:
+        """Create a mailbox without reusing a window identity from an older process."""
+        if not is_abs(state_dir, host.IS_WINDOWS):
+            return
+        try:
+            host.create_dir_all(state_dir)
+            path: str = host.path_join(host.real_path(state_dir), "tab-links-v1")
+            if not host.is_dir(path):
+                try:
+                    create_tab_link_directory(path)
+                except Exception:
+                    pass
+            if not private_tab_link_directory(path):
+                return
+            id: str = bytes_to_hex(host.os_random_bytes(16))
+            mailbox: str = host.path_join(path, id)
+            create_tab_link_directory(mailbox)
+            self.directory = path
+            self.id = id
+            self.own = mailbox
+            self.set_root(root)
+        except Exception:
+            pass
+
+    def set_root(self, root: str) -> None:
+        """Invalidate an advertisement when this window switches workspace."""
+        if self.own != "":
+            remove_record(host.path_join(self.own, "live"))
+        self.root = root
+        self.identity = encode_path(root.lower() if host.IS_WINDOWS else root)
+        self.peers = []
+        self.heartbeat = 0
+
+    def advertise(self, title: str) -> None:
+        """Refresh discovery while the native window is open."""
+        now: int = host.monotonic_millis()
+        if self.own == "" or now < self.heartbeat:
+            return
+        self.heartbeat = now + 1500
+        try:
+            data: str = self.identity + "\n" + encode_path(title[:128]) + "\n" + str(tab_window_pid()) + "\n"
+            host.write_atomic(host.path_join(self.own, "live"), utf8(data), 384)
+        except Exception:
+            pass
+
+    def peer(self, id: str) -> TabPeer | None:
+        """Resolve one live registration for this workspace only."""
+        if self.directory == "" or id == self.id or not link_id(id):
+            return None
+        path: str = host.path_join(self.directory, id)
+        if not private_tab_link_directory(path):
+            return None
+        data: list[str] = read_record(host.path_join(path, "live"), MAX_STATE, LINK_TTL).split("\n")
+        if len(data) != 4 or data[0] != self.identity or len(data[2]) > 12 or data[2] == "" or data[3] != "":
+            return None
+        for digit in data[2]:
+            if digit < "0" or digit > "9":
+                return None
+        title: str = decode_path(data[1], 512)
+        if title == "" or chr(0) in title:
+            return None
+        return TabPeer(id, title, data[2])
+
+    def discover(self) -> None:
+        """Refresh picker choices from current registrations."""
+        self.peers = []
+        if self.directory == "":
+            return
+        try:
+            for item in host.read_dir(self.directory):
+                if len(self.peers) >= 32:
+                    break
+                if item.kind == host.FILE_DIR:
+                    peer: TabPeer | None = self.peer(item.name)
+                    if peer is not None:
+                        self.peers.append(peer)
+        except Exception:
+            pass
+
+    def pending(self, tab: int = -1) -> bool:
+        """Find a transfer awaiting a result."""
+        for offer in self.offers:
+            if tab == -1 or offer.tab == tab:
+                return True
+        return False
+
+    def send(self, peer_id: str, tab: int, snapshot: str) -> bool:
+        """Publish a request only to a live receiver for this workspace."""
+        if len(self.offers) >= MAX_OFFERS or self.pending(tab) or self.peer(peer_id) is None:
+            return False
+        try:
+            data: list[int] = utf8(self.id + "\n" + TAB_WINDOW_HEADER + "\n" + snapshot)
+            if len(data) > MAX_STATE:
+                return False
+            address: str = host.path_join(host.path_join(self.directory, peer_id), bytes_to_hex(host.os_random_bytes(16)))
+            host.write_atomic(address + ".offer", data, 384)
+            self.offers.append(TabOffer(tab, snapshot, address))
+            return True
+        except Exception:
+            return False
+
+    def results(self) -> list[TabOffer]:
+        """Publish acknowledgements to the UI and clear finished outgoing records."""
+        done: list[TabOffer] = []
+        keep: list[TabOffer] = []
+        now: int = host.monotonic_millis()
+        for offer in self.offers:
+            reply: str = read_record(offer.address + ".result", 16, OFFER_TTL)
+            if reply in ["accepted\n", "refused\n"] or now >= offer.deadline:
+                offer.ready = reply == "accepted\n"
+                done.append(offer)
+                remove_record(offer.address + ".offer")
+                remove_record(offer.address + ".result")
+            else:
+                keep.append(offer)
+        self.offers = keep
+        return done
+
+    def take(self) -> IncomingTab | None:
+        """Claim one complete request. Invalid or stale packets never become tabs."""
+        now: int = host.monotonic_millis()
+        if self.own == "" or now < self.next_read:
+            return None
+        self.next_read = now + 350
+        try:
+            for item in host.read_dir(self.own):
+                if item.kind != host.FILE_REGULAR or not item.name.endswith(".offer") or not link_id(item.name[:-6]):
+                    continue
+                address: str = item.path[:-6]
+                text: str = read_record(item.path, MAX_STATE, OFFER_TTL)
+                rename_unoccupied(item.path, address + ".claimed")
+                end: int = text.find("\n")
+                if end == 32 and self.peer(text[:end]) is not None:
+                    return IncomingTab(address, decode_tab_window_state(self.root, utf8(text[end + 1:])))
+                self.finish(address, False)
+        except Exception:
+            pass
+        return None
+
+    def finish(self, address: str, accepted: bool) -> None:
+        """Acknowledge an imported frame, or refuse without closing the source."""
+        try:
+            host.write_atomic(address + ".result", utf8("accepted\n" if accepted else "refused\n"), 384)
+        except Exception:
+            pass
+        remove_record(address + ".claimed")
+
+    def close(self) -> None:
+        """Remove this window's registration and pending offers without recursive deletion."""
+        for offer in self.offers:
+            remove_record(offer.address + ".offer")
+            remove_record(offer.address + ".result")
+        if self.own != "":
+            try:
+                for item in host.read_dir(self.own):
+                    if item.kind == host.FILE_REGULAR:
+                        remove_record(item.path)
+                host.remove_dir(self.own)
+            except Exception:
+                pass

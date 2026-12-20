@@ -15,6 +15,7 @@ from daomaiui.views.columns import DvwColumns, dvw_columns_begin, dvw_columns_le
 from file_dialog import FileDialog, verb_label
 from transfer_batch import TransferBatch
 from tab_windows import TabWindows
+from tab_links import IncomingTab, TabLinks
 from command_shortcuts import COMMANDS, COMMAND_SHORTCUTS, CommandShortcuts, command_chord_from_event, command_chord_from_text, command_chord_label
 from workspace_history import HistoryEntry, WorkspaceHistory
 from workspace_search import WorkspaceSearch
@@ -47,6 +48,7 @@ from file_operations import nested_path, same_path
 from tigrfs.path import is_abs
 
 SURFACE = 0xFFFFFFFF
+TAB_DESTINATION = "Cửa sổ nhận tab"
 TRANSFER_QUEUE = "Hàng đợi truyền tệp"
 BG = 0xFFF6F7FB
 CHROME = 0xFFE9EAF5
@@ -223,6 +225,10 @@ class DesktopView:
     next_tab_id: int
     tab_windows: TabWindows
     tab_menu_id: int
+    tab_links: TabLinks
+    tab_offer_id: int
+    tab_peer_page: int
+    tab_receipt: str
     restore_tabs: list[DesktopPane]
     sidebar_open: bool
     side_width: int
@@ -332,6 +338,10 @@ class DesktopView:
         self.next_tab_id = 1
         self.tab_windows = TabWindows()
         self.tab_menu_id = -1
+        self.tab_links = TabLinks()
+        self.tab_offer_id = -1
+        self.tab_peer_page = 0
+        self.tab_receipt = ""
         self.restore_tabs = []
         self.sidebar_open = True
         self.side_width = 184
@@ -685,7 +695,7 @@ class DesktopView:
 
     def can_detach_tab(self, index: int) -> bool:
         """Only move available tabs with a stable workspace and another tab left."""
-        return len(self.tabs) > 1 and 0 <= index < len(self.tabs) and self.requested_root == "" and not self.tab_windows.pending(self.tabs[index].tab_id)
+        return len(self.tabs) > 1 and 0 <= index < len(self.tabs) and self.requested_root == "" and not self.tab_windows.pending(self.tabs[index].tab_id) and not self.tab_links.pending(self.tabs[index].tab_id)
 
     def detach_tab(self, index: int) -> None:
         """Request a new window without removing the source tab on launch failure."""
@@ -696,19 +706,112 @@ class DesktopView:
     def poll_tab_windows(self) -> None:
         """Remove only the original, unchanged tab once the second window has painted."""
         for job in self.tab_windows.poll():
-            if not job.ready:
-                self.files.notice = tr("Không mở được cửa sổ mới.")
+            self.complete_tab_move(job.tab, job.snapshot, job.ready, "Không mở được cửa sổ mới.")
+        for offer in self.tab_links.results():
+            self.complete_tab_move(offer.tab, offer.snapshot, offer.ready, "Cửa sổ đích không nhận tab.")
+
+    def complete_tab_move(self, tab: int, snapshot: str, ready: bool, failure: str) -> None:
+        """Preserve the source when a transfer fails or its live state has changed."""
+        if not ready:
+            self.files.notice = tr(failure)
+            return
+        for index in range(len(self.tabs)):
+            if self.tabs[index].tab_id != tab:
                 continue
-            for index in range(len(self.tabs)):
-                if self.tabs[index].tab_id != job.tab:
-                    continue
-                if len(self.tabs) > 1 and self.session_state(index) == job.snapshot:
-                    if job.tab in self.splits:
-                        del self.splits[job.tab]
-                    self.remove_tab(index)
-                else:
-                    self.files.notice = tr("Tab đã thay đổi khi mở cửa sổ mới. Cả hai bản vẫn đang mở.")
+            if len(self.tabs) > 1 and self.session_state(index) == snapshot:
+                if tab in self.splits:
+                    del self.splits[tab]
+                self.remove_tab(index)
+            else:
+                self.files.notice = tr("Tab đã thay đổi trong lúc chuyển. Cả hai bản vẫn đang mở.")
+            break
+
+    def take_tab_offer(self, ui: Ui) -> None:
+        """Load only the incoming tab, retaining the recipient's workspace state."""
+        self.tab_links.advertise(self.tabs[self.active].name())
+        offer: IncomingTab | None = self.tab_links.take()
+        if offer is None:
+            return
+        if len(offer.lines) == 0 or len(self.tabs) >= MAX_TABS or self.requested_root != "":
+            self.tab_links.finish(offer.address, False)
+            return
+        try:
+            restored: DesktopView = DesktopView(self.root, -1)
+            restored.restore_tab_window(offer.lines)
+            pane: DesktopPane = restored.tabs[0]
+            id: int = pane.tab_id
+            pane.tab_id = self.next_tab_id
+            if id in restored.splits:
+                self.splits[pane.tab_id] = restored.splits[id]
+            for path in restored.orders:
+                if path not in self.orders and len(self.orders) < 128:
+                    self.orders[path] = restored.orders[path]
+            self.next_tab_id += 1
+            self.tabs.append(pane)
+            if len(ui.modals) == 0 and ui.popup_id == 0 and not self.files.busy():
+                self.activate(len(self.tabs) - 1)
+                self.preview_second = restored.preview_second
+            self.tab_receipt = offer.address
+        except Exception:
+            self.tab_links.finish(offer.address, False)
+
+    def confirm_tab_frame(self) -> None:
+        """Acknowledge after the destination has rendered the imported tab."""
+        if self.tab_receipt != "":
+            self.tab_links.finish(self.tab_receipt, True)
+            self.tab_receipt = ""
+
+    def choose_tab_destination(self, ui: Ui, index: int) -> None:
+        """Open the peer picker for one stable source tab identifier."""
+        if self.can_detach_tab(index):
+            self.tab_offer_id = self.tabs[index].tab_id
+            self.tab_links.discover()
+            self.tab_peer_page = 0
+            ui.open_modal(TAB_DESTINATION)
+
+    def draw_tab_destination(self, ui: Ui) -> None:
+        """Choose an open window for the current workspace."""
+        if not ui.begin_modal(TAB_DESTINATION, 485):
+            return
+        ui.label(tr("Chuyển tab sang cửa sổ đang mở"))
+        index: int = -1
+        for i in range(len(self.tabs)):
+            if self.tabs[i].tab_id == self.tab_offer_id:
+                index = i
                 break
+        if len(self.tab_links.peers) == 0:
+            ui.label_wrap(tr("Không có cửa sổ khác đang mở cùng không gian làm việc."), 0)
+        self.tab_peer_page = min(self.tab_peer_page, max(0, len(self.tab_links.peers) - 1) // 7)
+        offset: int = self.tab_peer_page * 7
+        ui.begin_disabled(not self.can_detach_tab(index))
+        for peer in self.tab_links.peers[offset:offset + 7]:
+            ui.push_id_str(peer.id)
+            if ui.button(peer.title + " · " + peer.pid):
+                if self.tab_links.send(peer.id, self.tab_offer_id, self.session_state(index)):
+                    ui.close_modal()
+                else:
+                    self.files.notice = tr("Cửa sổ đích không nhận tab.")
+                    self.tab_links.discover()
+                ui.pop_id()
+                break
+            ui.pop_id()
+        ui.end_disabled()
+        ui.begin_row()
+        if len(self.tab_links.peers) > 7:
+            ui.begin_disabled(self.tab_peer_page == 0)
+            if ui.button(tr("Trang trước")):
+                self.tab_peer_page -= 1
+            ui.end_disabled()
+            ui.begin_disabled(offset + 7 >= len(self.tab_links.peers))
+            if ui.button(tr("Trang sau")):
+                self.tab_peer_page += 1
+            ui.end_disabled()
+        if ui.button(tr("Làm mới cửa sổ")):
+            self.tab_links.discover()
+        if ui.button(tr("Đóng trình chọn cửa sổ")):
+            ui.close_modal()
+        ui.end_row()
+        ui.end_modal()
 
     def reopen_tab(self) -> None:
         """Restore the last closed tab with its path and view state."""
@@ -1146,6 +1249,8 @@ class DesktopView:
                 if self.tabs[index].tab_id == self.tab_menu_id:
                     if ui.menu_item_enabled(tr("Chuyển tab sang cửa sổ mới"), self.can_detach_tab(index)):
                         self.detach_tab(index)
+                    if ui.menu_item_enabled(tr("Chuyển tab sang cửa sổ đang mở…"), self.can_detach_tab(index) and self.tab_links.own != ""):
+                        self.choose_tab_destination(ui, index)
                     break
             ui.end_popup()
         if ui.begin_popup("tabs"):
@@ -1158,6 +1263,8 @@ class DesktopView:
                 self.reopen_tab()
             if ui.menu_item_enabled(tr("Chuyển tab sang cửa sổ mới"), self.can_detach_tab(self.active)):
                 self.detach_tab(self.active)
+            if ui.menu_item_enabled(tr("Chuyển tab sang cửa sổ đang mở…"), self.can_detach_tab(self.active) and self.tab_links.own != ""):
+                self.choose_tab_destination(ui, self.active)
             ui.menu_separator()
             if ui.menu_item(self.settings.launcher_label()):
                 self.open_launcher(ui)
@@ -1529,7 +1636,7 @@ class DesktopView:
 
     def request_workspace(self, root: str, path: str = "", folder: bool = False) -> bool:
         """Request a workspace switch once the current file queue is idle."""
-        if self.files.busy() or len(self.transfer_queue) > 0 or self.shell.running or self.tab_windows.pending():
+        if self.files.busy() or len(self.transfer_queue) > 0 or self.shell.running or self.tab_windows.pending() or self.tab_links.pending():
             self.files.notice = tr("Hãy đợi thao tác hiện tại hoàn tất.")
             return False
         self.requested_root = root
@@ -3497,6 +3604,7 @@ class DesktopView:
         self.draw_ext4_preview(ui)
         self.ext4.draw_editor(ui)
         self.draw_settings(ui)
+        self.draw_tab_destination(ui)
         self.draw_command_shortcuts(ui)
         self.draw_location_manager(ui, pane)
         network_path: str = self.network.draw(ui)

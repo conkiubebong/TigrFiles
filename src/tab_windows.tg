@@ -13,8 +13,11 @@ TAB_WINDOW_READY = "Tab window ready "
 MAX_TAB_WINDOWS = 16
 
 def tab_window_state(root: str) -> list[str]:
+    """Read the state handed to a newly launched native window."""
+    return decode_tab_window_state(root, read_tab_handoff(MAX_STATE))
+
+def decode_tab_window_state(root: str, packet: list[int]) -> list[str]:
     """Validate the handoff shape and reject a tab whose folder no longer exists."""
-    packet: list[int] = read_tab_handoff(MAX_STATE)
     if len(packet) == 0 or not utf8_valid(packet, 0, len(packet)):
         return []
     lines: list[str] = decode_all(packet).split("\n")

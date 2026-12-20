@@ -180,6 +180,8 @@ def main() -> None:
     smoke_session: bool = len(args) == 3 and args[1] in ["--smoke-session-write", "--smoke-session-read"]
     directory: str = args[2] if smoke_session or smoke_reveal else args[4] if smoke_locations or smoke_mount else args[3] if smoke_history or smoke_trash else workspace_state_directory() if persistent else ""
     session: SessionStore = SessionStore(root, directory)
+    if persistent:
+        app.tab_links.open(directory, root)
     if detached_tab:
         app.restore_tab_window(handed_off)
     elif persistent:
@@ -310,6 +312,7 @@ def main() -> None:
         app.poll_files()
         app.poll_tab_windows()
         ui.begin_frame(frame)
+        app.take_tab_offer(ui)
         if app.global_shortcut != 0 and poll_global_shortcut(window) and len(ui.modals) == 0:
             app.open_launcher(ui)
         app.draw(ui, drop)
@@ -319,6 +322,7 @@ def main() -> None:
             update_global_shortcut(window, app, app.shortcut_request)
             app.shortcut_request = -1
         present(window, pixels, ui.draw, app.media.images)
+        app.confirm_tab_frame()
         count += 1
         if detached_tab and count == 1:
             print(TAB_WINDOW_READY + str(tab_window_pid()))
@@ -344,6 +348,7 @@ def main() -> None:
                 next_app.restore_session(next_session.load())
                 next_app.history.load(next_session)
                 next_app.tab_windows = app.tab_windows
+                next_app.tab_links = app.tab_links
                 next_app.text_editor = app.text_editor
                 next_app.ext4 = app.ext4
                 next_app.machine_places = app.machine_places
@@ -368,6 +373,7 @@ def main() -> None:
                 if next_app.global_shortcut != 0 and next_app.global_shortcut != next_app.settings.global_chord:
                     update_global_shortcut(window, next_app, next_app.settings.global_chord)
                 app = next_app
+                app.tab_links.set_root(target)
                 session = next_session
             except Exception as error:
                 app.files.notice = str(error)
@@ -411,6 +417,7 @@ def main() -> None:
             break
     app.search.close()
     app.tab_windows.close()
+    app.tab_links.close()
     app.close_folder_workers()
     app.machine_places.tree.job.close()
     app.machine_places.inventory.close()

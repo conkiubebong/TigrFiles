@@ -2,6 +2,8 @@
 
 from daomaiui.debug.mcp.mcp_stdin import prepare_input, read_byte
 from win32.process import process_id
+import browser_host as host
+from file_operations import same_path
 
 def read_tab_handoff(limit: int) -> list[int]:
     """Read at most one bounded packet from the launcher's binary input."""
@@ -19,3 +21,14 @@ def read_tab_handoff(limit: int) -> list[int]:
 def tab_window_pid() -> int:
     """Identify the native window process in diagnostic output."""
     return process_id()
+
+def create_tab_link_directory(path: str) -> None:
+    """Inherit the current user's local application data permissions."""
+    host.create_dir(path)
+
+def private_tab_link_directory(path: str) -> bool:
+    """Keep peer registration on ordinary local application data directories."""
+    try:
+        return host.lstat(path).kind == host.FILE_DIR and same_path(host.real_path(path), path)
+    except Exception:
+        return False

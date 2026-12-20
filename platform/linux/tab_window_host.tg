@@ -1,6 +1,7 @@
 """Read a tab handoff from the process that opened this X11 window."""
 
-from posix import PosixBytes, posix_getpid, posix_read_all
+from posix import PosixBytes, PosixStat, posix_geteuid, posix_getpid, posix_lstat, posix_read_all
+from tigrfs_linux import create_dir_mode
 
 def read_tab_handoff(limit: int) -> list[int]:
     """Read at most one bounded packet from the launcher pipe."""
@@ -10,3 +11,12 @@ def read_tab_handoff(limit: int) -> list[int]:
 def tab_window_pid() -> int:
     """Identify the native window process in diagnostic output."""
     return posix_getpid()
+
+def create_tab_link_directory(path: str) -> None:
+    """Keep registry and tab packets in owner-only directories."""
+    create_dir_mode(path, 448)
+
+def private_tab_link_directory(path: str) -> bool:
+    """Reject links, other owners and group or public access."""
+    info: PosixStat = posix_lstat(path)
+    return info.err == 0 and info.uid == posix_geteuid() and info.mode & 61440 == 16384 and info.mode & 63 == 0
