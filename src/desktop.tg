@@ -336,6 +336,8 @@ def main() -> None:
             app.machine_places.request(False, 250)
         app.poll_files()
         app.poll_tab_windows()
+        if app.close_after_tab_merge:
+            break
         ui.begin_frame(frame)
         app.take_tab_offer(ui)
         if app.global_shortcut != 0 and poll_global_shortcut(window) and len(ui.modals) == 0:
@@ -459,7 +461,7 @@ def main() -> None:
     app.files.request_archive_cancel()
     while app.files.running:
         app.poll_files(50)
-    saved: bool = not persistent or detached_tab or session.save(app.session_state())
+    saved: bool = not persistent or detached_tab or app.skip_session_on_merge or session.save(app.session_state())
     if not saved:
         print(tr("Không thể lưu phiên làm việc."))
     if smoke_session:

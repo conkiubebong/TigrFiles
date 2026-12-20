@@ -71,6 +71,7 @@
   "Chuyển tab sang cửa sổ mới": "Move tab to new window",
   "Không mở được cửa sổ mới.": "Could not open the new window.",
   "Tab đã thay đổi trong lúc chuyển. Cả hai bản vẫn đang mở.": "The tab changed during the move. Both copies are open.",
+  "Hãy hoàn tất công việc đang chờ trước khi chuyển tab cuối.": "Finish pending work before moving the last tab.",
   "Cửa sổ nhận tab": "Destination window",
   "Chuyển tab sang cửa sổ đang mở…": "Move tab to open window…",
   "Chuyển tab sang cửa sổ đang mở": "Move tab to open window",

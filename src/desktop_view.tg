@@ -271,6 +271,8 @@ class DesktopView:
     tab_offer_id: int
     tab_peer_page: int
     tab_receipt: str
+    close_after_tab_merge: bool
+    skip_session_on_merge: bool
     restore_tabs: list[ClosedTab]
     sidebar_open: bool
     side_width: int
@@ -388,6 +390,8 @@ class DesktopView:
         self.tab_offer_id = -1
         self.tab_peer_page = 0
         self.tab_receipt = ""
+        self.close_after_tab_merge = False
+        self.skip_session_on_merge = False
         self.restore_tabs = []
         self.sidebar_open = True
         self.side_width = 184
@@ -874,9 +878,21 @@ class DesktopView:
             next: int = self.active - 1 if self.active > index else self.active
             self.activate(min(next, len(self.tabs) - 1))
 
+    def can_move_tab(self, index: int) -> bool:
+        """Transfer an available tab from a stable workspace."""
+        return 0 <= index < len(self.tabs) and self.requested_root == "" and not self.tab_windows.pending(self.tabs[index].tab_id) and not self.tab_links.pending(self.tabs[index].tab_id)
+
+    def can_finish_last_tab(self) -> bool:
+        """Keep the source window available for its drafts and unfinished writes."""
+        worker_busy: bool = self.files.busy() or len(self.transfer_queue) > 0 or self.shell.running or self.ext4.job.running or self.ext4.editor.job.running or self.portable.job.running
+        draft_open: bool = self.text_editor.relative != "" or self.ext4.editor.image != ""
+        return not worker_busy and not draft_open and self.clipboard_pasting == 0 and not self.tab_windows.pending() and not self.tab_links.pending()
+
     def can_detach_tab(self, index: int) -> bool:
-        """Only move available tabs with a stable workspace and another tab left."""
-        return len(self.tabs) > 1 and 0 <= index < len(self.tabs) and self.requested_root == "" and not self.tab_windows.pending(self.tabs[index].tab_id) and not self.tab_links.pending(self.tabs[index].tab_id)
+        return len(self.tabs) > 1 and self.can_move_tab(index)
+
+    def can_merge_tab(self, index: int) -> bool:
+        return self.tab_links.own != "" and self.can_move_tab(index) and (len(self.tabs) > 1 or self.can_finish_last_tab())
 
     def detach_tab(self, index: int) -> None:
         """Request a new window without removing the source tab on launch failure."""
@@ -886,13 +902,16 @@ class DesktopView:
 
     def drop_tab(self, index: int, x: int, y: int) -> None:
         """Merge at a native strip or detach into a new window away from strips."""
-        if not self.can_detach_tab(index):
+        if not self.can_move_tab(index):
             return
         target: TabDrop | None = tab_drop_window(self.tab_native_handle, x, y)
         if target is None:
             self.detach_tab(index)
-        elif not self.tab_links.send(target.peer, self.tabs[index].tab_id, self.session_state(index), target.x):
-            self.files.notice = tr("Cửa sổ đích không nhận tab.")
+        elif self.can_merge_tab(index):
+            if not self.tab_links.send(target.peer, self.tabs[index].tab_id, self.session_state(index), target.x):
+                self.files.notice = tr("Cửa sổ đích không nhận tab.")
+        else:
+            self.files.notice = tr("Hãy hoàn tất công việc đang chờ trước khi chuyển tab cuối.")
 
     def poll_tab_windows(self) -> None:
         """Remove only the original, unchanged tab once the second window has painted."""
@@ -900,9 +919,9 @@ class DesktopView:
             self.complete_tab_move(job.tab, job.snapshot, job.ready, "Không mở được cửa sổ mới.")
         for offer in self.tab_links.results():
             failure: str = "Cửa sổ đích không nhận tab. Các thư mục và lịch sử phải nằm trong phạm vi đích." if offer.cross_root else "Cửa sổ đích không nhận tab."
-            self.complete_tab_move(offer.tab, offer.snapshot, offer.ready, failure)
+            self.complete_tab_move(offer.tab, offer.snapshot, offer.ready, failure, True, offer.cross_root)
 
-    def complete_tab_move(self, tab: int, snapshot: str, ready: bool, failure: str) -> None:
+    def complete_tab_move(self, tab: int, snapshot: str, ready: bool, failure: str, merge: bool = False, cross_root: bool = False) -> None:
         """Preserve the source when a transfer fails or its live state has changed."""
         if not ready:
             self.files.notice = tr(failure)
@@ -910,12 +929,18 @@ class DesktopView:
         for index in range(len(self.tabs)):
             if self.tabs[index].tab_id != tab:
                 continue
-            if len(self.tabs) > 1 and self.session_state(index) == snapshot:
+            if self.session_state(index) != snapshot:
+                self.files.notice = tr("Tab đã thay đổi trong lúc chuyển. Cả hai bản vẫn đang mở.")
+            elif len(self.tabs) > 1 or (merge and self.can_finish_last_tab()):
+                if len(self.tabs) == 1:
+                    self.close_after_tab_merge = True
+                    # A surviving window at the same root owns the next session save.
+                    self.skip_session_on_merge = not cross_root
                 if tab in self.splits:
                     del self.splits[tab]
                 self.remove_tab(index)
             else:
-                self.files.notice = tr("Tab đã thay đổi trong lúc chuyển. Cả hai bản vẫn đang mở.")
+                self.files.notice = tr("Hãy hoàn tất công việc đang chờ trước khi chuyển tab cuối.")
             break
 
     def take_tab_offer(self, ui: Ui) -> None:
@@ -960,7 +985,7 @@ class DesktopView:
 
     def choose_tab_destination(self, ui: Ui, index: int) -> None:
         """Open the peer picker for one stable source tab identifier."""
-        if self.can_detach_tab(index):
+        if self.can_merge_tab(index):
             self.tab_offer_id = self.tabs[index].tab_id
             self.tab_links.discover()
             self.tab_peer_page = 0
@@ -980,7 +1005,7 @@ class DesktopView:
             ui.label_wrap(tr("Không có cửa sổ đang mở với thư mục gốc phù hợp."), 0)
         self.tab_peer_page = min(self.tab_peer_page, max(0, len(self.tab_links.peers) - 1) // 7)
         offset: int = self.tab_peer_page * 7
-        ui.begin_disabled(not self.can_detach_tab(index))
+        ui.begin_disabled(not self.can_merge_tab(index))
         for peer in self.tab_links.peers[offset:offset + 7]:
             ui.push_id_str(peer.id)
             title: str = peer.title if same_path(peer.root, self.root) else peer.title + " · " + host.path_base(peer.root)
@@ -1399,7 +1424,7 @@ class DesktopView:
             ui.menu_separator()
             if ui.menu_item_enabled(tr("Chuyển tab sang cửa sổ mới"), self.can_detach_tab(index)):
                 self.detach_tab(index)
-            if ui.menu_item_enabled(tr("Chuyển tab sang cửa sổ đang mở…"), self.can_detach_tab(index) and self.tab_links.own != ""):
+            if ui.menu_item_enabled(tr("Chuyển tab sang cửa sổ đang mở…"), self.can_merge_tab(index)):
                 self.choose_tab_destination(ui, index)
             ui.menu_separator()
             if ui.menu_item(tr("Đóng tab")):
@@ -1498,7 +1523,7 @@ class DesktopView:
                 self.reopen_tab()
             if ui.menu_item_enabled(tr("Chuyển tab sang cửa sổ mới"), self.can_detach_tab(self.active)):
                 self.detach_tab(self.active)
-            if ui.menu_item_enabled(tr("Chuyển tab sang cửa sổ đang mở…"), self.can_detach_tab(self.active) and self.tab_links.own != ""):
+            if ui.menu_item_enabled(tr("Chuyển tab sang cửa sổ đang mở…"), self.can_merge_tab(self.active)):
                 self.choose_tab_destination(ui, self.active)
             ui.menu_separator()
             if ui.menu_item(self.settings.launcher_label()):
