@@ -32,6 +32,7 @@ class WorkspaceSearch:
     tab_id: int
     query: str
     highlights: list[str]
+    invalid_pattern: bool
     rows: list[DesktopRow]
     results_revision: int
     local_rows: list[DesktopRow]
@@ -58,6 +59,7 @@ class WorkspaceSearch:
         self.tab_id = -1
         self.query = ""
         self.highlights = []
+        self.invalid_pattern = False
         self.rows = []
         self.results_revision = 0
         self.local_rows = []
@@ -118,12 +120,14 @@ class WorkspaceSearch:
 
     def accept(self, result: ProcResult) -> None:
         """Decode bounded results from the active query process."""
+        self.invalid_pattern = False
         self.status = tr("Không đọc được kết quả tìm kiếm.")
         if not result.success() or result.stdout_truncated:
             return
         text: str = result.out_text().replace("\r\n", "\n")
         lines: list[str] = text.split("\n")
         if lines[0] == "invalid-query":
+            self.invalid_pattern = True
             self.status = tr("Mẫu tìm kiếm không hợp lệ hoặc quá dài.")
             return
         if len(lines) < 2 or lines[0] not in ["complete", "limited"]:
@@ -167,6 +171,7 @@ class WorkspaceSearch:
             self.abandon_query()
             self.query = query
             self.highlights = literal_search_terms(query)
+            self.invalid_pattern = False
             self.tab_id = tab_id
             self.rows = []
             self.local_rows = []
@@ -223,6 +228,7 @@ class WorkspaceSearch:
             self.tab_id = -1
             self.query = ""
             self.highlights = []
+            self.invalid_pattern = False
 
     def close(self) -> None:
         """Reap workers before removing the private snapshot directory."""

@@ -3727,6 +3727,8 @@ class DesktopView:
             message = str(count) + tr(" mục đã ẩn")
         elif self.launcher_query.strip() == "":
             message = tr("Mục đã ghim") if count > 0 else tr("Tìm ứng dụng hệ thống và các vị trí tệp đang bật.")
+        elif self.search.invalid_pattern:
+            message = self.search.message()
         elif self.launcher_apps.error != "":
             message = self.launcher_apps.error + " · " + str(count) + tr(" kết quả")
         elif not self.search.running and not self.search.starting and not self.launcher_apps.running:
