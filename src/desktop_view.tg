@@ -2738,6 +2738,7 @@ class DesktopView:
                 return self.open_focused_item(ui, row, pane, index, secondary)
             target: int = position
             stride: int = max(1, columns)
+            page_step: int = 0
             if key == DUI_KEY_HOME:
                 target = 0
             elif key == DUI_KEY_END:
@@ -2745,8 +2746,9 @@ class DesktopView:
             elif key == DUI_KEY_UP or key == DUI_KEY_DOWN:
                 target += stride if key == DUI_KEY_DOWN else -stride
             elif key == DUI_KEY_PAGE_DOWN or key == DUI_KEY_PAGE_UP:
-                page: int = max(1, body_height // row_height - 1) * stride
-                target += page if key == DUI_KEY_PAGE_DOWN else -page
+                page: int = max(1, body_height // row_height - 1)
+                page_step = page if key == DUI_KEY_PAGE_DOWN else -page
+                target += page_step * stride
             elif key == DUI_KEY_LEFT or key == DUI_KEY_RIGHT:
                 if cards:
                     target += 1 if key == DUI_KEY_RIGHT else -1
@@ -2794,6 +2796,9 @@ class DesktopView:
             pane.focused_item = position
             ui.request_focus(self.item_id(ui, target_row, cards))
             motion: ScrollMotion = pane.grid_scroll if cards else pane.list_scroll
+            if page_step != 0:
+                end: int = max(0, (count + stride - 1) // stride * row_height - body_height)
+                motion.jump(max(0, min(end, motion.offset + page_step * row_height)))
             y: int = position // stride * row_height
             if y < motion.offset:
                 motion.jump(y)
