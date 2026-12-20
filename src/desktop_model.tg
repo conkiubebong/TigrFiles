@@ -150,6 +150,7 @@ class DesktopPane:
     grid_query: str
     list_scroll: ScrollMotion
     detail_reveal: int
+    focused_item: int
     selection: str
     checked: dict[str, bool]
     anchor: str
@@ -266,6 +267,7 @@ class DesktopPane:
     def refresh(self) -> None:
         """Invalidate the directory and release any cached branch rows."""
         self.detail_valid = False
+        self.focused_item = -1
         self.rows = []
         self.rows_loaded = False
         self.rows_truncated = False

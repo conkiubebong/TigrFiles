@@ -11,6 +11,7 @@ from workspace_video import WorkspaceVideo, video_format, video_time
 from shell_actions import CHOOSE_APP, PROPERTIES, SHELL_PINS, TRASH_VIEW, ShellActions
 from desktop_model import ColumnRows, DesktopPane, DesktopRow, parent_path, rebase_path
 from daomaiui.core.types import DUI_EV_KEY_DOWN, DUI_EV_WHEEL, DUI_EV_STRIDE, DUI_KEY_ENTER, DUI_KEY_ESCAPE, DUI_KEY_UP, DUI_KEY_DOWN, DUI_KEY_LEFT, DUI_KEY_RIGHT, DUI_CURSOR_RESIZE_H, DUI_CURSOR_GRAB, DUI_CURSOR_GRABBING, DUI_CURSOR_COPY, DUI_CURSOR_MOVE, DUI_CURSOR_NOT_ALLOWED, DUI_MOD_CTRL, DUI_MOD_SHIFT
+from daomaiui.core.types import DUI_KEY_HOME, DUI_KEY_END, DUI_KEY_PAGE_UP, DUI_KEY_PAGE_DOWN
 from daomaiui.views.columns import DvwColumns, dvw_columns_begin, dvw_columns_level, dvw_columns_count, dvw_columns_next, dvw_columns_end, dvw_columns_select
 from file_dialog import FileDialog, verb_label
 from transfer_batch import TransferBatch
@@ -2681,6 +2682,112 @@ class DesktopView:
             self.day_check = now + 1000
         return self.local_day
 
+    def item_id(self, ui: Ui, row: DesktopRow, cards: bool) -> int:
+        """Use the same focus identity when drawing or panning to a file item."""
+        return ui.make_id("tile-" + row.path if cards else "###entry-" + row.path + chr(0) + row.member)
+
+    def open_focused_item(self, ui: Ui, row: DesktopRow, pane: DesktopPane, index: int, secondary: bool) -> bool:
+        """Activate a focused item and tell the caller if the view must be rebuilt."""
+        if row.member == "" and row.entry.kind == "folder":
+            self.preview_second = secondary
+            pane.enter(row.path)
+            return True
+        if row.member == "" and row.entry.kind == "zip":
+            self.browse_zip(pane, row.path, secondary)
+            return True
+        if row.member == "" and row.entry.kind == "file":
+            self.desktop_action(ui, row.path, "open")
+        elif row.entry.kind == "zip-folder":
+            pane.toggle(index)
+        return False
+
+    def item_navigation(self, ui: Ui, pane: DesktopPane, entries: list[DesktopRow], visual: list[int], columns: int, row_height: int, body_height: int, secondary: bool) -> bool:
+        """Dispatch navigation to the focused item in the current virtual list."""
+        cards: bool = columns > 0
+        position: int = pane.focused_item
+        count: int = len(entries) if cards else len(visual)
+        if ui.focus_id == 0 or ui.popup_id != 0 or len(ui.modals) != 0 or position < 0 or position >= count:
+            return False
+        index: int = position if cards else visual[position]
+        if index < 0 or self.item_id(ui, entries[index], cards) != ui.focus_id:
+            return False
+        event: int = 0
+        while event + 3 < len(ui.events):
+            kind: int = ui.events[event]
+            key: int = ui.events[event + 1]
+            mods: int = ui.events[event + 2]
+            repeat: bool = ui.events[event + 3] != 0
+            event += DUI_EV_STRIDE
+            if kind != DUI_EV_KEY_DOWN or mods not in [0, DUI_MOD_SHIFT]:
+                continue
+            row: DesktopRow = entries[index]
+            if key == DUI_KEY_ENTER and mods == 0 and not repeat:
+                return self.open_focused_item(ui, row, pane, index, secondary)
+            target: int = position
+            stride: int = max(1, columns)
+            if key == DUI_KEY_HOME:
+                target = 0
+            elif key == DUI_KEY_END:
+                target = count - 1
+            elif key == DUI_KEY_UP or key == DUI_KEY_DOWN:
+                target += stride if key == DUI_KEY_DOWN else -stride
+            elif key == DUI_KEY_PAGE_DOWN or key == DUI_KEY_PAGE_UP:
+                page: int = max(1, body_height // row_height - 1) * stride
+                target += page if key == DUI_KEY_PAGE_DOWN else -page
+            elif key == DUI_KEY_LEFT or key == DUI_KEY_RIGHT:
+                if cards:
+                    target += 1 if key == DUI_KEY_RIGHT else -1
+                elif mods == 0:
+                    if key == DUI_KEY_RIGHT and row.expandable() and not row.expanded and row.branch_request == 0:
+                        pane.toggle(index)
+                        return False
+                    if key == DUI_KEY_LEFT and (row.expanded or row.branch_request != 0):
+                        pane.toggle(index)
+                        return False
+                    if key == DUI_KEY_RIGHT and position + 1 < count and visual[position + 1] >= 0 and entries[visual[position + 1]].depth > row.depth:
+                        target += 1
+                    elif key == DUI_KEY_LEFT and row.depth > 0:
+                        target -= 1
+                        while target >= 0 and (visual[target] < 0 or entries[visual[target]].depth >= row.depth):
+                            target -= 1
+            if target == position:
+                continue
+            target = max(0, min(count - 1, target))
+            step: int = 1 if target == 0 or target > position else -1
+            if not cards:
+                while target >= 0 and target < count and visual[target] < 0:
+                    target += step
+                if target < 0 or target >= count:
+                    continue
+            if target == position:
+                continue
+            position = target
+            index = position if cards else visual[position]
+            target_row: DesktopRow = entries[index]
+            if mods == DUI_MOD_SHIFT and pane.anchor == "":
+                pane.select(row)
+            if mods == DUI_MOD_SHIFT and cards:
+                pane.pick(target_row, entries, False, True, False)
+            elif mods == DUI_MOD_SHIFT:
+                range_items: list[DesktopRow] = []
+                for visible_index in visual:
+                    if visible_index >= 0:
+                        range_items.append(entries[visible_index])
+                pane.pick(target_row, range_items, False, True, False)
+            else:
+                pane.select(target_row)
+            self.preview_second = secondary
+            self.preview_scroll.jump(0)
+            pane.focused_item = position
+            ui.request_focus(self.item_id(ui, target_row, cards))
+            motion: ScrollMotion = pane.grid_scroll if cards else pane.list_scroll
+            y: int = position // stride * row_height
+            if y < motion.offset:
+                motion.jump(y)
+            elif y + row_height > motion.offset + body_height:
+                motion.jump(max(y + row_height - body_height, 0) if body_height >= row_height else y)
+        return False
+
     def draw_details(self, ui: Ui, pane: DesktopPane, x: int, width: int, height: int, secondary: bool, density: int, order: FolderOrder) -> int:
         """Draw the expandable list with metadata columns that fit the pane."""
         compact: bool = pane.mode == 4
@@ -2696,15 +2803,20 @@ class DesktopView:
         offset: int = (row_h - 37) // 2
         day: int = self.today() if pane.group == 1 else -1
         visible: list[int] = pane.details(day)
-        group_checks: list[int] = pane.checked_groups() if order.item_checkboxes and pane.group != 0 else []
         check_space: int = ITEM_CHECKBOX_SPACE if order.item_checkboxes else 0
         body_top: int = 195 if compact else 231
         body_end: int = height - 34
         body_height: int = max(1, body_end - body_top)
-        content: int = len(visible) * row_h
         if pane.detail_reveal >= 0:
             pane.list_scroll.jump(pane.detail_reveal * row_h)
             pane.detail_reveal = -1
+        if self.item_navigation(ui, pane, pane.rows, visible, 0, row_h, body_height, secondary):
+            ui.out.request_repaint(0)
+            return pane.detail_count
+        if not pane.detail_valid:
+            visible = pane.details(day)
+        group_checks: list[int] = pane.checked_groups() if order.item_checkboxes and pane.group != 0 else []
+        content: int = len(visible) * row_h
         scroll: int = self.advance_scroll(ui, pane.list_scroll, content, body_height, self.scroll_input(ui, x, body_top, width, body_height))
         ui.push_clip(x, body_top, width, body_height)
         if content > body_height and width >= 80:
@@ -2744,10 +2856,12 @@ class DesktopView:
             text_x: int = left + 48
             more_x: int = x + width - 111
             name_end: int = min(metadata_edge, more_x - 5) if row.branch_cursor != "" else metadata_edge
-            key: int = ui.make_id("###entry-" + row.path + chr(0) + row.member)
+            key: int = self.item_id(ui, row, False)
             ui.interact(key, x + 12, y, width - 24, row_h, DUI_SENSE_CLICK_DRAG | DUI_SENSE_HOVER | DUI_SENSE_FOCUS, "button")
             ui.inspect_label(key, row.entry.name)
             ui.inspect_bool(key, "selected", selected)
+            if ui.last.focused:
+                pane.focused_item = i
             if ui.last.focused or (ui.last.hovered and not selected):
                 outlined(ui, x + 12, y + 1, width - 24, row_h - 3, 8, ACTIVE if selected or ui.last.focused else BG, 0xFFE1DBF9 if ui.last.focused else SOFT_LINE)
             if selected:
@@ -3010,6 +3124,9 @@ class DesktopView:
                     pane.grid_scroll.jump(index // cols * tile_h)
                     break
             pane.grid_reveal = ""
+        if self.item_navigation(ui, pane, entries, [], cols, tile_h, body_height, secondary):
+            ui.out.request_repaint(0)
+            return len(entries)
         scroll: int = self.advance_scroll(ui, pane.grid_scroll, content, body_height, self.scroll_input(ui, x, top, width, body_height))
         ui.push_clip(x, top, width, body_height)
         if content > body_height and width >= 80:
@@ -3022,10 +3139,12 @@ class DesktopView:
             bx: int = x + 12 + (i % cols) * tile_w
             by: int = top + i // cols * tile_h - scroll
             selected: bool = pane.highlighted(row)
-            key: int = ui.make_id("tile-" + row.path)
+            key: int = self.item_id(ui, row, True)
             ui.interact(key, bx + 3, by + 3, tile_w - 10, tile_h - 9, DUI_SENSE_CLICK_DRAG | DUI_SENSE_HOVER | DUI_SENSE_FOCUS, "button")
             ui.inspect_label(key, row.entry.name)
             ui.inspect_bool(key, "selected", selected)
+            if ui.last.focused:
+                pane.focused_item = i
             if ui.last.press_began:
                 self.capture_drag(ui, pane, row, key)
             hit_y: int = max(top, by + 3)
