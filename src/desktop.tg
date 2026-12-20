@@ -10,6 +10,7 @@ from native_drop import NativeDrop
 from daomaiui.core.context import Ui
 from daomaiui.core.types import UiInput
 from daomaiui.render.raster import UiFramebuffer, dui_fb_to_ppm
+from update_worker import run_update_worker, start_staged_release
 from daomaiui.text.font_registry import dui_fonts_load_file
 from daomaiui.debug.snapshot import dui_debug_snapshot, dui_debug_accessibility_tree
 from native_inspector import poll_inspector
@@ -68,6 +69,14 @@ def main() -> None:
     """Open the platform window and render the shared DaoMaiUI workspace."""
     initialize_locale()
     args: list[str] = sys.argv[1:] if host.IS_WINDOWS else sys.argv
+    if len(args) == 2 and args[0] == "--update-worker":
+        run_update_worker(args[1])
+        return
+    try:
+        if start_staged_release(args):
+            return
+    except Exception:
+        pass
     if len(args) == 1 and args[0] == "--clipboard-read":
         clipboard_worker()
         return
@@ -173,6 +182,9 @@ def main() -> None:
     font_path: str = host.path_join(host.path_dir(host.module_path()), "assets/DejaVuSans.ttf")
     font_id: int = dui_fonts_load_file(font_path) if host.is_file(font_path) else -1
     app: DesktopView = DesktopView(root, font_id)
+    app.updates.load()
+    if len(args) == 1 and not detached_tab and app.updates.check_on_start:
+        app.updates.start(False, False)
     app.network.owner = clipboard_window(window)
     drop: NativeDrop = NativeDrop()
     drop.open(window)
@@ -388,6 +400,7 @@ def main() -> None:
                 next_app.machine_places = app.machine_places
                 next_app.network = app.network
                 next_app.portable = app.portable
+                next_app.updates = app.updates
                 next_app.previous_root = app.root
                 next_app.global_shortcut = app.global_shortcut
                 next_app.clipboard_native = app.clipboard_native
@@ -450,6 +463,7 @@ def main() -> None:
             print("DaoMaiUI native smoke passed")
             break
     app.search.close()
+    app.updates.close()
     app.tab_windows.close()
     app.tab_links.close()
     if app.tab_links.id != "":

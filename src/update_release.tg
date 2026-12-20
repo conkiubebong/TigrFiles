@@ -1,0 +1,105 @@
+"""Select the exact package for a newer stable GitHub Release."""
+
+from tigr_json import JsonArray, JsonObject, parse_array, parse_object
+
+MAX_RELEASE_JSON = 262144
+MAX_RELEASE_PACKAGE = 268435456
+
+def valid_update_repository(slug: str) -> bool:
+    """Accept a GitHub owner and repository, without arbitrary URLs."""
+    parts: list[str] = slug.split("/")
+    if len(parts) != 2 or len(parts[0]) == 0 or len(parts[0]) > 39 or len(parts[1]) == 0 or len(parts[1]) > 100:
+        return False
+    for char in parts[0]:
+        if char not in "0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ-":
+            return False
+    if parts[1] in [".", ".."] or parts[1].lower().endswith(".git"):
+        return False
+    for char in parts[1]:
+        if char not in "0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ-_.":
+            return False
+    return True
+
+def version_parts(version: str) -> list[int]:
+    """Decode a stable three-part version without accepting path characters."""
+    parts: list[str] = version.split(".")
+    if len(parts) != 3:
+        return []
+    result: list[int] = []
+    for part in parts:
+        if part == "" or len(part) > 8 or (len(part) > 1 and part.startswith("0")):
+            return []
+        for char in part:
+            if char not in "0123456789":
+                return []
+        result.append(int(part))
+    return result
+
+def version_is_newer(candidate: str, current: str) -> bool:
+    """Compare numerical components and refuse versions outside the stable format."""
+    left: list[int] = version_parts(candidate)
+    right: list[int] = version_parts(current)
+    if len(left) != 3 or len(right) != 3:
+        return False
+    for i in range(3):
+        if left[i] != right[i]:
+            return left[i] > right[i]
+    return False
+
+def valid_release_digest(value: str) -> bool:
+    """Accept the SHA-256 representation supplied by GitHub Releases."""
+    if len(value) != 64:
+        return False
+    for char in value:
+        if char not in "0123456789abcdef":
+            return False
+    return True
+
+class ReleasePackage:
+    """Result of selecting an asset. An available package carries size and digest."""
+
+    status: str
+    version: str
+    url: str
+    size: int
+    sha256: str
+
+    def __init__(self, status: str = "unavailable") -> None:
+        self.status = status
+        self.version = ""
+        self.url = ""
+        self.size = 0
+        self.sha256 = ""
+
+def select_release(source: str, repository: str, current: str, windows: bool) -> ReleasePackage:
+    """Require an uploaded platform asset with the exact publication URL and digest."""
+    release: JsonObject = parse_object(source, MAX_RELEASE_JSON, 16)
+    tag: str = release.text("tag_name", "")
+    version: str = tag[1:] if tag.startswith("v") else tag
+    if not valid_update_repository(repository) or len(version_parts(current)) != 3 or len(version_parts(version)) != 3:
+        return ReleasePackage()
+    if release.boolean("draft", True) or release.boolean("prerelease", True):
+        return ReleasePackage()
+    if not version_is_newer(version, current):
+        return ReleasePackage("current")
+    suffix: str = "-windows-x64.zip" if windows else "-linux-x64.tar.gz"
+    name: str = "tigr-files-" + version + suffix
+    url: str = "https://github.com/" + repository + "/releases/download/" + tag + "/" + name
+    assets: JsonArray = parse_array(release.raw("assets", ""), MAX_RELEASE_JSON, 16)
+    package: ReleasePackage = ReleasePackage()
+    for record in assets.values:
+        asset: JsonObject = parse_object(record, MAX_RELEASE_JSON, 12)
+        if asset.text("name", "") != name:
+            continue
+        digest: str = asset.text("digest", "")
+        size: int = asset.integer("size", 0)
+        if package.status == "available" or asset.text("browser_download_url", "") != url or asset.text("state", "") != "uploaded":
+            return ReleasePackage()
+        if not digest.startswith("sha256:") or not valid_release_digest(digest[7:]) or size <= 0 or size > MAX_RELEASE_PACKAGE:
+            return ReleasePackage()
+        package.status = "available"
+        package.version = version
+        package.url = url
+        package.size = size
+        package.sha256 = digest[7:]
+    return package

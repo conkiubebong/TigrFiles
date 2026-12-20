@@ -1,0 +1,166 @@
+"""Check GitHub and stage verified packages outside the running installation."""
+
+import browser_host as host
+from browser_fs import rename_unoccupied
+from browser_process import proc_run
+from build_info import BUILD_INFO, UPDATE_REPOSITORY
+from proc_command import ProcCommand, ProcResult
+from sha2 import Hasher, new_sha256
+from tigrfs.path import is_abs
+from update_release import MAX_RELEASE_JSON, ReleasePackage, select_release, valid_update_repository, version_is_newer
+
+UPDATE_VERSION: str = BUILD_INFO.split(" ")[0]
+
+def update_directory() -> str:
+    """Keep downloaded updates isolated by publisher and account."""
+    state: str = host.user_state_dir()
+    if not is_abs(state, host.IS_WINDOWS) or not valid_update_repository(UPDATE_REPOSITORY):
+        return ""
+    directory: str = host.path_join(host.path_join(state, "tigr-files"), "updates")
+    for part in UPDATE_REPOSITORY.split("/"):
+        directory = host.path_join(directory, part)
+    return directory
+
+def update_tool(name: str) -> str:
+    """Use the OS tools without searching a browsed folder or the user's PATH."""
+    if host.IS_WINDOWS:
+        root: str = host.environment_value("SystemRoot")
+        if not is_abs(root, True):
+            raise ValueError("Missing Windows system root")
+        return host.path_join(host.path_join(root, "System32"), name + ".exe")
+    return "/usr/bin/" + name
+
+def github_request(url: str, max_size: int, seconds: int) -> ProcCommand:
+    """Limit HTTPS requests, redirects, elapsed time, and response size."""
+    command: ProcCommand = ProcCommand(update_tool("curl"))
+    command.args = ["-q", "--fail", "--silent", "--show-error", "--location", "--max-redirs", "4",
+                    "--proto", "=https", "--proto-redir", "=https", "--connect-timeout", "8",
+                    "--max-time", str(seconds), "--max-filesize", str(max_size),
+                    "--user-agent", "Tigr-Files/" + UPDATE_VERSION, "--url", url]
+    command.timeout_ms = (seconds + 2) * 1000
+    command.max_output = MAX_RELEASE_JSON
+    return command
+
+def latest_package() -> ReleasePackage:
+    """Read the stable release from the package's configured GitHub repository."""
+    if not valid_update_repository(UPDATE_REPOSITORY):
+        return ReleasePackage("unconfigured")
+    if not host.is_file(update_tool("curl")):
+        return ReleasePackage("tools")
+    url: str = "https://api.github.com/repos/" + UPDATE_REPOSITORY + "/releases/latest"
+    command: ProcCommand = github_request(url, MAX_RELEASE_JSON, 18)
+    command.args += ["--header", "Accept: application/vnd.github+json"]
+    result: ProcResult = proc_run(command)
+    if not result.success() or result.stdout_truncated:
+        return ReleasePackage("unreachable")
+    return select_release(result.out_text(), UPDATE_REPOSITORY, UPDATE_VERSION, host.IS_WINDOWS)
+
+def package_digest(path: str, size: int) -> str:
+    """Check the exact length and hash the downloaded archive in bounded chunks."""
+    if not host.lstat(path).is_file() or host.lstat(path).size != size:
+        return ""
+    digest: Hasher = new_sha256()
+    offset: int = 0
+    while offset < size:
+        count: int = min(262144, size - offset)
+        data: list[int] = host.read_range(path, offset, count)
+        if len(data) != count:
+            return ""
+        digest.update(data)
+        offset += count
+    return digest.hexdigest()
+
+def package_entry(directory: str) -> str:
+    """Validate the executable and resources expected in a native package."""
+    binary: str = "tigr-files.exe" if host.IS_WINDOWS else "tigr-files-bin"
+    shell: str = "tigr_shell.dll" if host.IS_WINDOWS else "libtigr_shell.so"
+    if not host.lstat(directory).is_dir() or not host.lstat(host.path_join(directory, "assets")).is_dir() or not host.lstat(host.path_join(directory, "web")).is_dir():
+        raise ValueError("Missing package resources")
+    if not host.lstat(host.path_join(directory, binary)).is_file() or not host.lstat(host.path_join(directory, shell)).is_file():
+        raise ValueError("Missing native program")
+    launcher: str = host.path_join(directory, "tigr-files.exe" if host.IS_WINDOWS else "tigr-files")
+    if not host.lstat(launcher).is_file():
+        raise ValueError("Missing launcher")
+    return launcher
+
+def stage_release(package: ReleasePackage) -> str:
+    """Publish a verified version as one directory so a failed download changes no launch state."""
+    updates: str = update_directory()
+    if updates == "" or not host.is_file(update_tool("tar")):
+        return "tools"
+    host.create_dir_all(updates)
+    destination: str = host.path_join(updates, package.version)
+    if host.is_dir(destination):
+        package_entry(destination)
+        return "staged"
+    work: str = host.make_temp_dir(updates, ".download-")
+    try:
+        archive: str = host.path_join(work, "package.zip" if host.IS_WINDOWS else "package.tar.gz")
+        command: ProcCommand = github_request(package.url, package.size, 240)
+        command.args += ["--output", archive]
+        if not proc_run(command).success():
+            return "unreachable"
+        if package_digest(archive, package.size) != package.sha256:
+            return "checksum"
+        extract: ProcCommand = ProcCommand(update_tool("tar"))
+        extract.args = ["-xf", archive, "-C", work]
+        if not host.IS_WINDOWS:
+            extract.args += ["--no-same-owner", "--no-same-permissions"]
+        extract.timeout_ms = 20000
+        extract.max_output = 16384
+        if not proc_run(extract).success():
+            return "invalid"
+        target: str = "windows-x64" if host.IS_WINDOWS else "linux-x64"
+        payload: str = host.path_join(work, "tigr-files-" + target)
+        launcher: str = package_entry(payload)
+        verify: ProcCommand = ProcCommand(launcher).arg("--version").timeout(8000).limit_output(2048)
+        reported: str = proc_run(verify).out_text().split("\n")[0]
+        if not reported.startswith("Tigr Files " + package.version + " (") or " clean) " + target + " DaoMai " not in reported:
+            return "invalid"
+        try:
+            rename_unoccupied(payload, destination)
+        except Exception:
+            package_entry(destination)
+        return "staged"
+    finally:
+        try:
+            host.remove_all(work)
+        except Exception:
+            pass
+
+def run_update_worker(install_version: str) -> None:
+    """Report one bounded result and require the confirmed release version on install."""
+    try:
+        package: ReleasePackage = latest_package()
+        status: str = package.status
+        if package.status == "available" and install_version != "":
+            status = stage_release(package) if package.version == install_version else "changed"
+        print(status + "\n" + package.version)
+    except Exception:
+        print("invalid\n")
+
+def start_staged_release(args: list[str]) -> bool:
+    """Forward normal launches to the newest prepared version for this publisher."""
+    updates: str = update_directory()
+    if updates == "" or not host.is_dir(updates) or len(args) == 0 or len(args) > 3:
+        return False
+    at: int = 1 if args[0] in ["--select", "--show-folder", "--properties", "--browse-zip", "--launcher", "--global-shortcut"] else 0
+    literal: bool = at < len(args) and args[at] == "--"
+    if literal:
+        at += 1
+    if len(args) != at + 1 or (not literal and args[at].startswith("--")):
+        return False
+    launch: str = ""
+    newest: str = UPDATE_VERSION
+    for item in host.read_dir(updates):
+        if version_is_newer(item.name, newest):
+            try:
+                launch = package_entry(host.path_join(updates, item.name))
+                newest = item.name
+            except Exception:
+                pass
+    if launch == "":
+        return False
+    command: ProcCommand = ProcCommand(launch).add_args(args).limit_output(4096)
+    command.kill_tree = False
+    return proc_run(command).started

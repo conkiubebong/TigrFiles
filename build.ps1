@@ -1,7 +1,9 @@
 [CmdletBinding()]
 param(
     [string]$ModuleRoot = (Split-Path $PSScriptRoot -Parent),
-    [string]$HttpRepo = (Join-Path $ModuleRoot "tigr_http")
+    [string]$HttpRepo = (Join-Path $ModuleRoot "tigr_http"),
+    [ValidatePattern('^(?:[A-Za-z0-9-]{1,39}/[A-Za-z0-9_.-]{1,100})?$')]
+    [string]$ReleaseRepository = ""
 )
 
 $ErrorActionPreference = "Stop"
@@ -19,7 +21,7 @@ try {
     $toolchain = (& $compiler --version | Select-Object -First 1).Trim()
     if ($toolchain -ne $requested.toolchain) { throw "Cần $($requested.toolchain). Đang dùng $toolchain" }
 
-    $version = "0.131.0"
+    $version = "0.132.0"
     $output = (New-Item -ItemType Directory -Path out/dist -Force).FullName
     $stageRoot = (New-Item -ItemType Directory -Path "out/stage/$version" -Force).FullName
     $cache = (New-Item -ItemType Directory -Path out/sources -Force).FullName
@@ -131,7 +133,7 @@ try {
         $ext4Binary = if ($windows) { "rust-fs-ext4.exe" } else { "rust-fs-ext4" }
         Copy-Item -LiteralPath (Join-Path $ext4Build "$rustTarget/release/$ext4Binary") -Destination $stage -Force
         $stamp = (New-Item -ItemType Directory -Path (Join-Path $cache "$target-build-info") -Force).FullName
-        "BUILD_INFO: str = `"$version ($source $sourceState) $target $toolchain`"" |
+        @("BUILD_INFO: str = `"$version ($source $sourceState) $target $toolchain`"", "UPDATE_REPOSITORY: str = `"$ReleaseRepository`"") |
             Set-Content -LiteralPath (Join-Path $stamp "build_info.tg") -Encoding utf8
         $webName = if ($windows) { "tigr-files-web.exe" } else { "tigr-files-web" }
         $desktopName = if ($windows) { "tigr-files.exe" } else { "tigr-files-bin" }

@@ -49,6 +49,7 @@ from ext4_panel import EXT4, Ext4Panel
 from desktop_text_editor import EDIT_TEXT, TextEditor, TextPreview
 from text_revision import editable_name
 from workspace_settings import LAUNCHER_KEYS, SETTINGS, TRANSFER_MODES, WorkspaceSettings, global_chord_from_event, global_chord_from_text, global_chord_label, global_key_name, launcher_chord, GLOBAL_MODIFIERS
+from update_settings import UpdateSettings
 import browser_host as host
 from browser_core import BrowserEntry, BrowserListing, decode_path, resolve
 from folder_worker import FolderJob, SHORTCUT_LIMIT
@@ -341,6 +342,7 @@ class DesktopView:
     shortcut_mod: int
     shortcut_notice: str
     commands: CommandShortcuts
+    updates: UpdateSettings
     command_index: int
     command_value: str
     command_notice: str
@@ -460,6 +462,7 @@ class DesktopView:
         self.shortcut_mod = 0
         self.shortcut_notice = ""
         self.commands = CommandShortcuts()
+        self.updates = UpdateSettings()
         self.command_index = 0
         self.command_value = command_chord_label(self.commands.bindings[COMMANDS[0].id])
         self.command_notice = ""
@@ -1802,6 +1805,7 @@ class DesktopView:
         self.settings_page = ui.radio(tr("Duyệt tệp"), self.settings_page, 1)
         self.settings_page = ui.radio(tr("Phím tắt"), self.settings_page, 2)
         self.settings_page = ui.radio(tr("Truyền tệp"), self.settings_page, 3)
+        self.settings_page = ui.radio(tr("Cập nhật"), self.settings_page, 4)
         ui.end_row()
         ui.separator()
         if self.settings_page == 0:
@@ -1840,6 +1844,8 @@ class DesktopView:
         elif self.settings_page == 3:
             ui.set_next_width(190)
             self.settings.transfer_mode = ui.combo(tr("Chế độ truyền mặc định"), self.settings.transfer_mode, tr_options(TRANSFER_MODES))
+        elif self.settings_page == 4:
+            self.updates.draw(ui)
         else:
             ui.label(tr("Tìm nhanh trong cửa sổ"))
             ui.begin_row()
@@ -4569,6 +4575,8 @@ class DesktopView:
         self.draw_ext4_preview(ui)
         self.ext4.draw_editor(ui)
         self.draw_settings(ui)
+        self.updates.poll()
+        self.updates.draw_prompt(ui)
         self.draw_tab_destination(ui)
         self.draw_command_shortcuts(ui)
         self.draw_location_manager(ui, pane)

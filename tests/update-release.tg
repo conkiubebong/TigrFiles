@@ -1,0 +1,38 @@
+from update_release import select_release, valid_update_repository, version_is_newer
+
+REPOSITORY = "example/TigrFiles"
+DIGEST = "1234567890abcdef1234567890abcdef1234567890abcdef1234567890abcdef"
+
+def asset(version: str, suffix: str, digest: str, host: str = "https://github.com/") -> str:
+    name: str = "tigr-files-" + version + suffix
+    url: str = host + REPOSITORY + "/releases/download/v" + version + "/" + name
+    return '{"name":"' + name + '","state":"uploaded","size":123,"digest":"' + digest + '","browser_download_url":"' + url + '"}'
+
+def release(tag: str, assets: str, prerelease: bool = False) -> str:
+    flag: str = "true" if prerelease else "false"
+    return '{"tag_name":"' + tag + '","draft":false,"prerelease":' + flag + ',"assets":[' + assets + ']}'
+
+def main() -> None:
+    assert valid_update_repository(REPOSITORY)
+    assert not valid_update_repository("example/..")
+    assert not valid_update_repository("https://github.com/example/TigrFiles")
+    assert version_is_newer("0.100.0", "0.99.9")
+    assert not version_is_newer("0.99.9", "0.100.0")
+    assert not version_is_newer("0.100.01", "0.99.9")
+    windows: str = asset("0.101.0", "-windows-x64.zip", "sha256:" + DIGEST)
+    linux: str = asset("0.101.0", "-linux-x64.tar.gz", "sha256:" + DIGEST)
+    source: str = release("v0.101.0", windows + "," + linux)
+    assert select_release(source, REPOSITORY, "0.100.0", True).url.endswith("-windows-x64.zip")
+    assert select_release(source, REPOSITORY, "0.100.0", False).sha256 == DIGEST
+    assert select_release(source, REPOSITORY, "0.101.0", True).status == "current"
+    assert select_release(source, REPOSITORY, "0.102.0", True).status == "current"
+    assert select_release(release("v0.101.0", windows, True), REPOSITORY, "0.100.0", True).status == "unavailable"
+    assert select_release(release("v0.101.0", windows), REPOSITORY, "0.100.0", False).status == "unavailable"
+    assert select_release(release("v0.101.0", windows + "," + windows), REPOSITORY, "0.100.0", True).status == "unavailable"
+    changed_url: str = asset("0.101.0", "-windows-x64.zip", "sha256:" + DIGEST, "https://example.com/")
+    assert select_release(release("v0.101.0", changed_url), REPOSITORY, "0.100.0", True).status == "unavailable"
+    missing_digest: str = asset("0.101.0", "-windows-x64.zip", "")
+    assert select_release(release("v0.101.0", missing_digest), REPOSITORY, "0.100.0", True).status == "unavailable"
+    print("PASS stable release version, platform, origin and SHA-256 selection")
+
+main()

@@ -1,1 +1,1 @@
-from proc_linux import ProcChild, proc_spawn
+from proc_linux import ProcChild, proc_run, proc_spawn

@@ -1,0 +1,156 @@
+"""Persist account-wide update choices and drive the native confirmation dialog."""
+
+from app_locale import tr
+import browser_host as host
+from browser_process import ProcChild, proc_spawn
+from build_info import UPDATE_REPOSITORY
+from daomaiui.core.context import Ui
+from proc_command import ProcCommand
+from tigr_http._bytes import utf8
+from tigrfs.path import is_abs
+from update_release import version_is_newer
+from update_worker import UPDATE_VERSION
+from workspace_settings import SETTINGS
+
+UPDATE_PROMPT = "tigr-files-update-confirmation"
+
+class UpdateSettings:
+    """Account-wide options and the single in-flight update worker."""
+
+    check_on_start: bool
+    install_automatically: bool
+    settings_path: str
+    status: str
+    version: str
+    running: bool
+    child: ProcChild
+    manual: bool
+    prompt: bool
+    save_error: bool
+
+    def __init__(self) -> None:
+        self.check_on_start = True
+        self.install_automatically = False
+        self.settings_path = ""
+        self.status = "unconfigured" if UPDATE_REPOSITORY == "" else ""
+        self.version = ""
+        self.running = False
+        self.child = ProcChild()
+        self.manual = False
+        self.prompt = False
+        self.save_error = False
+
+    def load(self) -> None:
+        """Keep defaults when there is no valid saved preference."""
+        directory: str = host.user_state_dir()
+        if not is_abs(directory, host.IS_WINDOWS):
+            return
+        self.settings_path = host.path_join(host.path_join(directory, "tigr-files"), "updates.conf")
+        try:
+            if host.is_file(self.settings_path) and host.lstat(self.settings_path).size <= 32:
+                fields: list[str] = host.read_text(self.settings_path).strip().split("|")
+                if len(fields) == 2 and fields[0] in ["0", "1"] and fields[1] in ["0", "1"]:
+                    self.check_on_start = fields[0] == "1"
+                    self.install_automatically = fields[1] == "1"
+        except Exception:
+            pass
+
+    def save(self, check: bool, install: bool) -> None:
+        """Persist both choices together before applying them."""
+        try:
+            directory: str = host.path_dir(self.settings_path)
+            if self.settings_path == "":
+                raise ValueError("Missing update settings directory")
+            host.create_dir_all(directory)
+            record: str = ("1" if check else "0") + "|" + ("1" if install else "0") + "\n"
+            host.write_atomic(self.settings_path, utf8(record), 384)
+            self.check_on_start = check
+            self.install_automatically = install
+            self.save_error = False
+        except Exception:
+            self.save_error = True
+
+    def start(self, installing: bool, manual: bool) -> None:
+        """Run the network request outside the draw loop."""
+        if self.running:
+            return
+        if UPDATE_REPOSITORY == "":
+            self.status = "unconfigured"
+            return
+        try:
+            command: ProcCommand = ProcCommand(host.module_path())
+            command.args = ["--update-worker", self.version if installing else ""]
+            command.timeout_ms = 300000 if installing else 22000
+            command.max_output = 2048
+            self.child = proc_spawn(command)
+            self.running = True
+            self.status = "installing" if installing else "checking"
+            self.manual = manual
+        except Exception:
+            self.status = "unreachable"
+
+    def poll(self) -> None:
+        """Apply the user's current preference after the asynchronous check returns."""
+        if not self.running or self.child.pump(0):
+            return
+        self.running = False
+        fields: list[str] = self.child.result().out_text().replace("\r\n", "\n").split("\n")
+        self.status = fields[0] if len(fields) >= 2 else "unreachable"
+        self.version = fields[1] if len(fields) >= 2 else ""
+        if self.status == "available" and version_is_newer(self.version, UPDATE_VERSION):
+            if not self.manual and self.check_on_start and self.install_automatically:
+                self.start(True, False)
+            elif self.manual or self.check_on_start:
+                self.prompt = True
+
+    def draw(self, ui: Ui) -> None:
+        """Show update choices and progress inside Settings."""
+        ui.label(tr("Phiên bản đang dùng") + "  " + UPDATE_VERSION)
+        auto_check: bool = ui.checkbox(tr("Tự động kiểm tra cập nhật"), self.check_on_start)
+        auto_install: bool = ui.checkbox(tr("Tự động cài bản cập nhật"), self.install_automatically)
+        if auto_check != self.check_on_start or auto_install != self.install_automatically:
+            self.save(auto_check, auto_install)
+        ui.begin_disabled(self.running or self.settings_path == "" or self.status == "unconfigured")
+        if ui.button(tr("Kiểm tra ngay")):
+            self.start(False, True)
+        ui.end_disabled()
+        messages: dict[str, str] = {"unconfigured": "Bản này chưa được cấu hình nguồn phát hành GitHub.",
+            "checking": "Đang kiểm tra bản phát hành…", "current": "Bạn đang dùng phiên bản mới nhất.",
+            "available": "Có bản cập nhật", "installing": "Đang tải và kiểm tra gói cập nhật…",
+            "staged": "Bản cập nhật đã sẵn sàng. Hãy mở lại Tigr Files.",
+            "tools": "Thiếu curl hoặc tar để cập nhật.", "unreachable": "Không kết nối được với GitHub.",
+            "unavailable": "Bản phát hành chưa có gói tương thích và mã kiểm tra.",
+            "checksum": "Gói cập nhật không khớp mã SHA-256.", "invalid": "Không xác minh được gói cập nhật.",
+            "changed": "Bản phát hành đã thay đổi. Hãy kiểm tra lại."}
+        if self.status in messages:
+            caption: str = tr(messages[self.status])
+            ui.label_wrap(caption + ("  " + self.version if self.status == "available" else ""), 0)
+        if self.status == "available" and ui.button(tr("Cập nhật…")):
+            self.prompt = True
+        if self.save_error:
+            ui.label_wrap(tr("Không thể lưu tùy chọn cập nhật."), 0)
+
+    def draw_prompt(self, ui: Ui) -> None:
+        """Wait for the current operation dialog before showing the startup prompt."""
+        if self.prompt and (len(ui.modals) == 0 or (len(ui.modals) == 1 and ui.modal_is_open(SETTINGS))):
+            self.prompt = False
+            ui.open_modal(UPDATE_PROMPT)
+        if not ui.begin_modal(UPDATE_PROMPT, 396, dismiss_on_scrim=True):
+            return
+        ui.label(tr("Có bản cập nhật") + "  " + self.version)
+        ui.label_wrap(tr("Bạn có muốn tải bản cập nhật để dùng khi mở lại Tigr Files không?"), 0)
+        ui.begin_row()
+        if ui.button(tr("Cập nhật")):
+            self.start(True, self.manual)
+            ui.close_modal()
+        if ui.button(tr("Để sau")):
+            ui.close_modal()
+        ui.end_row()
+        ui.end_modal()
+
+    def close(self) -> None:
+        """Stop work on exit. A version is visible only after an atomic publish."""
+        if self.running:
+            self.child.kill()
+            self.child.wait()
+            self.running = False

@@ -22,6 +22,12 @@ Bản Web in URL phiên ra terminal. Mở nguyên URL, gồm cả phần sau d�
 
 Bấm dấu mũi tên để bung hoặc thu thư mục ngay tại hàng. Bấm đúp tên thư mục để chuyển vị trí tab. Bấm `+` để mở tab mới. Nút **Hai khung** mở danh sách thứ hai có điều hướng riêng. Dùng **Ghim / bỏ ghim** để lưu đường dẫn cho thư mục gốc đang mở. Nút **Xem trước** bật hoặc tắt khung bên phải.
 
+## Cập nhật
+
+Mở **Settings → Update** để kiểm tra ngay hoặc đổi hai tùy chọn của tài khoản. Theo mặc định, Tigr Files kiểm tra khi mở và hỏi trước khi tải. Bật **Automatically install updates** để chuẩn bị bản mới tự động khi tìm thấy. Mở lại ứng dụng để dùng bản mới. Các cửa sổ đang mở tiếp tục dùng bản đã khởi chạy.
+
+Bản đóng gói có nguồn cập nhật đọc GitHub Releases của repo được chỉ định khi build bằng `-ReleaseRepository owner/repo`. GitHub phải công bố gói đúng nền tảng và SHA-256 của asset. Trên Debian, luồng cập nhật dùng `curl` và `tar` từ hệ thống. Trên Windows, luồng này dùng `curl.exe` và `tar.exe` đi kèm hệ điều hành.
+
 ## Mở tệp từ hệ điều hành
 
 Truyền đường dẫn tệp cho chương trình native để mở thư mục chứa và chọn tệp. Với ZIP, Tigr Files mở nội dung ở cột Miller kế bên. Có thể gọi rõ bằng `--browse-zip -- PATH`. Dùng `--select` để chọn tệp ZIP hoặc thư mục trong thư mục cha. Truyền riêng đường dẫn thư mục để dùng nó làm gốc. Dấu `--` đứng ngay trước đường dẫn cho phép dùng tên giống cờ dòng lệnh.
@@ -284,7 +290,7 @@ Trình phát dùng libmpv cho video có tiếng, nội dung ngoài giới hạn 
 
 ```powershell
 pwsh -File ./build.ps1
-Get-Content out/dist/SHA256SUMS-0.131.0
+Get-Content out/dist/SHA256SUMS-0.132.0
 ```
 
 Nếu checkout module nằm ở vị trí khác, truyền `-ModuleRoot` và `-HttpRepo`. Script kiểm SHA-256 của nguồn libwebp trước khi biên dịch bộ giải mã CPU đi kèm. Hai gói portable chứa bộ giải mã, tài sản giao diện, font DejaVu và thông báo giấy phép. Mỗi gói ghi phiên bản compiler, commit, target và thời điểm build trong `build.json`.
