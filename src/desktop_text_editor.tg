@@ -136,11 +136,13 @@ class TextPreview:
             self.doc = DinTextDoc()
             self.doc.lines = text.replace("\r\n", "\n").split("\n")
         self.options.height_pt = max(1, height * 1000 // max(1, ui.scale_permille))
-        din_text_area(ui, tr("Văn bản xem trước") + "###preview-text-" + key, self.doc, self.options)
+        ui.push_id_str(key)
+        din_text_area(ui, tr("Văn bản xem trước"), self.doc, self.options)
         self.widget = ui.last.id
         if ui.inspect:
             ui.inspect_bool(self.widget, "read_only", True)
             ui.inspect_str(self.widget, "selection", self.doc.selected_text() if self.doc.has_selection() else "")
+        ui.pop_id()
 
     def finish(self) -> None:
         """Release the preview document when the text pane is no longer shown."""
