@@ -87,7 +87,7 @@ class WorkspaceSearch:
         """Publish finished builds and queries, even while another view is open."""
         if self.indexing or self.watching:
             alive: bool = self.builder.pump(0)
-            if self.revision == self.build_revision:
+            if self.revision == self.build_revision and (self.indexing or not alive):
                 lines: list[str] = decode_all(self.builder.out_buf.data).replace("\r\n", "\n").split("\n")[:-1]
                 now: int = host.monotonic_millis()
                 if self.indexing and "ready" in lines:

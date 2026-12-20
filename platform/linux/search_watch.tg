@@ -2,6 +2,7 @@
 
 import mem
 from tigrfs_linux import _cstr, __close, free
+from tigr_net.linux.sys import _l_poll
 
 @extern("C", dll="libc.so.6")
 def inotify_init1(flags: i32) -> i32:
@@ -9,10 +10,6 @@ def inotify_init1(flags: i32) -> i32:
 
 @extern("C", dll="libc.so.6")
 def inotify_add_watch(fd: i32, path: int, mask: u32) -> i32:
-    pass
-
-@extern("C", dll="libc.so.6")
-def poll(events: int, count: u64, timeout: i32) -> i32:
     pass
 
 WATCH_LIMIT = 4096
@@ -57,7 +54,7 @@ class SearchWatch:
             mem.write_u32(event, int(self.fd))
             mem.write_u16(event + 4, 1)
             mem.write_u16(event + 6, 0)
-            return poll(event, u64(1), i32(30000)) > i32(0)
+            return _l_poll(event, 1, i32(30000)) > i32(0)
         finally:
             mem.free(event)
 
