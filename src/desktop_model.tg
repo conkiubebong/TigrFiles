@@ -609,7 +609,6 @@ class DesktopPane:
             ordered: list[DesktopRow] = []
             self.reorder_level(0, len(self.rows), ordered)
             self.rows = ordered
-            self.grid_valid = False
             self.column_cache = {}
         self.revealed_path = path
         self.grid_valid = False

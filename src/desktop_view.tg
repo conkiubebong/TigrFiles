@@ -2578,9 +2578,10 @@ class DesktopView:
             for i in range(3):
                 button_w: int = [63, 49, 68][i]
                 key: str = "view-" + str(i)
+                id: int = ui.make_id(key)
                 if action(ui, key, tr(FILE_VIEW_LABELS[i]), pos, 131, button_w, 30, self.small, pane.mode == i):
                     pane.mode = i
-                ui.inspect_bool(ui.make_id(key), "selected", pane.mode == i)
+                ui.inspect_bool(id, "selected", pane.mode == i)
                 pos += button_w
             if action(ui, "view-compact", "⌄", pos, 131, 40, 30, self.small, pane.mode >= 4, True, tr("Kiểu xem")):
                 ui.open_popup("view-modes")
