@@ -77,6 +77,8 @@ Menu này cũng có **Hiện mục ẩn** và **Tính kích thước thư mục*
 
 Trong hộp thoại **Sao chép** hoặc **Di chuyển**, chọn **Tiêu chuẩn** để tính tổng dung lượng trước, hoặc **Ưu tiên tốc độ** để bắt đầu sao chép cây ngay và dùng đường sao chép của hệ điều hành khi phù hợp. Di chuyển qua ổ vẫn kiểm tra nguồn trước khi xóa. Vào **Settings → Transfers** để lưu chế độ mặc định theo từng không gian làm việc. Dán và kéo thả dùng mặc định này, còn lựa chọn trong hộp thoại chỉ áp dụng cho tác vụ đang mở. Khi có đủ mẫu tiến độ, hộp thoại hiển thị tốc độ truyền. Nếu biết tổng dung lượng, hộp thoại cũng ước tính thời gian còn lại của mục hiện tại.
 
+Chọn **Continue in background** để tiếp tục duyệt tệp. Có thể thêm lô bằng dán, kéo thả hoặc **Copy to…** và **Move to…**. **Transfer queue** ở chân danh sách mở lại lô đang chạy hoặc bỏ từng lô đang chờ. Các lô chạy theo thứ tự thêm. Nếu gặp tên trùng hay lỗi, lô hiện tại chờ bạn xử lý trước khi lô tiếp theo bắt đầu. Hàng đợi giữ tối đa 24 lô chờ trong cửa sổ hiện tại. Khi đóng cửa sổ, tác vụ đang ghi hoàn tất mục hiện tại và những lô chờ chưa chạy được bỏ.
+
 ## Sắp xếp và nhóm
 
 Trong khung duyệt, chọn **Sắp xếp** để đổi thứ tự theo tên, dung lượng, ngày sửa hoặc phần mở rộng. Có thể đảo chiều sắp xếp. Các thư mục và ZIP bung tại chỗ vẫn đứng trước tệp thông thường khi sắp xếp.
@@ -210,7 +212,7 @@ Bộ phát sử dụng libmpv nạp khi cần. Trên Debian 13, cài gói `libmp
 
 ```powershell
 pwsh -File ./build.ps1
-Get-Content out/dist/SHA256SUMS-0.74.0
+Get-Content out/dist/SHA256SUMS-0.75.0
 ```
 
 Nếu checkout module nằm ở vị trí khác, truyền `-ModuleRoot` và `-HttpRepo`. Script kiểm SHA-256 của nguồn libwebp trước khi biên dịch bộ giải mã CPU đi kèm. Hai gói portable chứa bộ giải mã, tài sản giao diện, font DejaVu và thông báo giấy phép. Mỗi gói ghi phiên bản compiler, commit, target và thời điểm build trong `build.json`.

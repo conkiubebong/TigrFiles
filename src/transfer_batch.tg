@@ -1,0 +1,21 @@
+"""The source, destination and settings captured when a transfer is submitted."""
+
+class TransferBatch:
+    """Represent one FIFO entry independently of changes in the active tab."""
+
+    verb: str
+    paths: list[str]
+    destination: str
+    external: bool
+    mode: int
+    absolute_sources: bool
+    clipboard_revision: int
+
+    def __init__(self, verb: str, paths: list[str], destination: str, mode: int, external: bool = False, absolute_sources: bool = False, clipboard_revision: int = -1) -> None:
+        self.verb = verb
+        self.paths = paths.copy()
+        self.destination = destination
+        self.external = external
+        self.mode = mode
+        self.absolute_sources = absolute_sources
+        self.clipboard_revision = clipboard_revision

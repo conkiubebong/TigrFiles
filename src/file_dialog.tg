@@ -15,9 +15,11 @@ from file_operations import nested_path, valid_name
 from tigrfs.path import is_abs
 from proc_command import ProcCommand, ProcResult
 from transfer_rate import TransferRate
+from transfer_batch import TransferBatch
 from workspace_settings import TRANSFER_MODES, WorkspaceSettings
 
 MODAL_NAME = "Tác vụ tệp"
+TRANSFER_DRAFT = "Chuẩn bị truyền tệp"
 
 def verb_label(verb: str) -> str:
     """Return the user-facing name of a supported action."""
@@ -106,10 +108,14 @@ class FileDialog:
     transfer_mode: int
     settings: WorkspaceSettings
     transfer_rate: TransferRate
+    background: bool
+    clipboard_revision: int
+    modal_name: str
+    proposal: TransferBatch | None
     archive_control: str
     archive_cancel: int
 
-    def __init__(self, root: str, settings: WorkspaceSettings) -> None:
+    def __init__(self, root: str, settings: WorkspaceSettings, draft: bool = False) -> None:
         self.root = root
         self.verb = ""
         self.source = ""
@@ -152,12 +158,26 @@ class FileDialog:
         self.transfer_mode = 0
         self.settings = settings
         self.transfer_rate = TransferRate()
+        self.background = False
+        self.clipboard_revision = -1
+        self.modal_name = TRANSFER_DRAFT if draft else MODAL_NAME
+        self.proposal = None
         self.archive_control = ""
         self.archive_cancel = 0
 
-    def open(self, ui: Ui, verb: str, source: str, destination: str, browse: bool = True) -> None:
+    def transfer_active(self) -> bool:
+        """Keep a started transfer active while it waits for a conflict decision."""
+        return self.verb in ["copy", "move"] and self.batch_started and not self.pending_close and (
+            self.running or self.continuing or self.conflict != "" or self.error != ""
+        )
+
+    def busy(self) -> bool:
+        """Protect a worker or paused transfer from being replaced."""
+        return self.running or self.continuing or self.transfer_active()
+
+    def open(self, ui: Ui, verb: str, source: str, destination: str, browse: bool = True, show: bool = True) -> None:
         """Capture the selected item and read the default destination."""
-        if self.running or (source == "" and verb != "mkdir"):
+        if self.busy() or (source == "" and verb != "mkdir"):
             return
         self.sources = [source]
         self.progress = 0
@@ -172,6 +192,8 @@ class FileDialog:
         self.undo_id = ""
         self.verb = verb
         self.transfer_mode = self.settings.transfer_mode
+        self.background = not show
+        self.clipboard_revision = -1
         self.source = source
         self.name = "" if verb == "mkdir" else source.split("/")[-1]
         self.archive_items = [source] if verb == "compress" else []
@@ -187,11 +209,12 @@ class FileDialog:
         self.browse_destination = browse
         if browse and verb not in ["rename", "mkdir", "undo", "trash"]:
             self.choose(destination)
-        ui.open_modal(MODAL_NAME)
+        if show:
+            ui.open_modal(self.modal_name)
 
     def open_undo(self, ui: Ui, id: str, current: str, original: str, guard: str, discard: bool) -> None:
         """Start a move reversal or ask before removing a created result."""
-        if self.running or self.continuing:
+        if self.busy():
             return
         self.open(ui, "undo-output" if discard else "undo", current, "" if discard else original, False)
         self.undo_id = id
@@ -199,11 +222,11 @@ class FileDialog:
         if not discard:
             self.start(False)
 
-    def open_items(self, ui: Ui, verb: str, items: list[str], destination: str, browse: bool = True) -> None:
+    def open_items(self, ui: Ui, verb: str, items: list[str], destination: str, browse: bool = True, show: bool = True) -> None:
         """Capture the chosen sources before browsing to a destination."""
-        if len(items) == 0 or self.running:
+        if len(items) == 0 or self.busy():
             return
-        self.open(ui, verb, items[0], destination, browse)
+        self.open(ui, verb, items[0], destination, browse, show)
         if verb == "compress":
             self.archive_items = items.copy()
             if len(items) > 1:
@@ -215,6 +238,7 @@ class FileDialog:
         """Advance only after this result is available to the workspace."""
         self.progress += 1
         if len(self.sources) <= 1:
+            self.pending_close = True
             return
         self.notice = str(self.succeeded) + " xong · " + str(self.skipped) + tr(" bỏ qua · ") + str(self.failed) + tr(" lỗi")
         if self.progress >= len(self.sources) or self.stopping:
@@ -325,7 +349,9 @@ class FileDialog:
             self.conflict = ""
         except Exception as error:
             self.close_archive_control()
-            self.error = str(error)
+            if self.verb in ["copy", "move"]:
+                self.batch_started = True
+            self.operation_error(str(error))
 
     def prepare_archive(self, cmd: ProcCommand, destination: str, policy: str) -> None:
         """Send selections over the worker pipe without extending the command line."""
@@ -491,18 +517,19 @@ class FileDialog:
     def draw(self, ui: Ui) -> None:
         """Render the normal, busy, error and conflict states in one modal."""
         if self.pending_close:
-            if ui.modal_is_open(MODAL_NAME):
+            if ui.modal_is_open(self.modal_name):
                 ui.close_modal()
             self.pending_close = False
-        if self.running and not ui.modal_is_open(MODAL_NAME):
-            ui.open_modal(MODAL_NAME)
+            self.batch_started = False
+        if self.busy() and not self.background and len(ui.modals) == 0:
+            ui.open_modal(self.modal_name)
         margin: int = ui.style.margin_pt
         radius: int = ui.style.radius_pt
         spacing: int = ui.style.spacing_pt
         ui.style.margin_pt = 20
         ui.style.radius_pt = 12
         ui.style.spacing_pt = 9
-        if not ui.begin_modal(MODAL_NAME, 572):
+        if not ui.begin_modal(self.modal_name, 572):
             ui.style.margin_pt = margin
             ui.style.radius_pt = radius
             ui.style.spacing_pt = spacing
@@ -547,6 +574,9 @@ class FileDialog:
             else:
                 ui.label(tr("Đang thực hiện. Hãy chờ tác vụ hoàn tất…"))
             ui.begin_row()
+            if self.transfer_active() and ui.button(tr("Tiếp tục trong nền")):
+                self.background = True
+                ui.close_modal()
             if self.archive_control != "" and self.archive_cancel == 0 and ui.button(tr("Hủy tác vụ ZIP")):
                 self.request_archive_cancel()
             if batch and not self.stopping and ui.button(tr("Dừng sau mục này")):
@@ -572,14 +602,19 @@ class FileDialog:
                     self.conflict = ""
                     self.advance()
                 else:
+                    self.conflict = ""
+                    self.batch_started = False
                     self.notice = tr("Đã bỏ qua mục trùng tên.")
                     ui.close_modal()
             if batch and ui.button(tr("Dừng lô")):
                 self.stopping = True
                 self.skipped += 1
                 self.advance()
+            if self.transfer_active() and ui.button(tr("Tiếp tục trong nền")):
+                self.background = True
+                ui.close_modal()
             ui.end_row()
-        elif batch and self.error != "" and self.batch_started:
+        elif self.error != "" and self.batch_started and (batch or self.transfer_active()):
             ui.label_wrap(self.error, 0)
             ui.begin_row()
             if not self.partial and primary(ui, tr("Thử lại")):
@@ -593,6 +628,9 @@ class FileDialog:
                 self.partial = False
                 self.failed += 1
                 self.advance()
+            if self.transfer_active() and ui.button(tr("Tiếp tục trong nền")):
+                self.background = True
+                ui.close_modal()
             ui.end_row()
         else:
             if self.verb == "undo":
@@ -625,8 +663,16 @@ class FileDialog:
             if self.error != "":
                 ui.label_wrap(self.error, 0)
             ui.begin_row()
-            if primary(ui, tr("Xóa kết quả") if self.verb == "undo-output" else verb_label(self.verb)):
-                self.start(False)
+            caption: str = tr("Thêm vào hàng đợi") if self.modal_name == TRANSFER_DRAFT else tr("Xóa kết quả") if self.verb == "undo-output" else verb_label(self.verb)
+            if primary(ui, caption):
+                if self.modal_name != TRANSFER_DRAFT:
+                    self.start(False)
+                elif self.external and not is_abs(self.external_path, host.IS_WINDOWS):
+                    self.error = tr("Hãy nhập đường dẫn tuyệt đối đến thư mục đích.")
+                else:
+                    destination: str = self.external_path if self.external else self.destination
+                    self.proposal = TransferBatch(self.verb, self.sources, destination, self.transfer_mode, self.external)
+                    ui.close_modal()
             if ui.button(tr("Hủy")):
                 ui.close_modal()
             ui.end_row()

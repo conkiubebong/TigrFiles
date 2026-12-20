@@ -12,7 +12,8 @@ from shell_actions import CHOOSE_APP, PROPERTIES, TRASH_VIEW, ShellActions
 from desktop_model import ColumnRows, DesktopPane, DesktopRow, parent_path, rebase_path
 from daomaiui.core.types import DUI_EV_KEY_DOWN, DUI_EV_WHEEL, DUI_EV_STRIDE, DUI_KEY_DELETE, DUI_KEY_ENTER, DUI_KEY_ESCAPE, DUI_KEY_UP, DUI_KEY_DOWN, DUI_KEY_SPACE, DUI_KEY_LEFT, DUI_KEY_RIGHT, DUI_KEY_TAB, DUI_CURSOR_RESIZE_H, DUI_CURSOR_GRAB, DUI_CURSOR_GRABBING, DUI_CURSOR_COPY, DUI_CURSOR_MOVE, DUI_CURSOR_NOT_ALLOWED, DUI_MOD_ALT, DUI_MOD_CTRL, DUI_MOD_SHIFT
 from daomaiui.views.columns import DvwColumns, dvw_columns_begin, dvw_columns_level, dvw_columns_count, dvw_columns_next, dvw_columns_end, dvw_columns_select
-from file_dialog import FileDialog, MODAL_NAME, verb_label
+from file_dialog import FileDialog, verb_label
+from transfer_batch import TransferBatch
 from workspace_history import HistoryEntry, WorkspaceHistory
 from workspace_search import WorkspaceSearch
 from launcher_apps import LauncherApps
@@ -44,6 +45,7 @@ from file_operations import nested_path, same_path
 from tigrfs.path import is_abs
 
 SURFACE = 0xFFFFFFFF
+TRANSFER_QUEUE = "Hàng đợi truyền tệp"
 BG = 0xFFF6F7FB
 CHROME = 0xFFE9EAF5
 LINE = 0xFFE0E2EE
@@ -231,7 +233,11 @@ class DesktopView:
     address_id: int
     clipboard_paths: list[str]
     clipboard_mode: str
-    clipboard_running: bool
+    clipboard_revision: int
+    paste_revision: int
+    transfer_queue: list[TransferBatch]
+    transfer_draft: FileDialog
+    transfer_page: int
     clipboard_native: bool
     clipboard: NativeClipboard
     clipboard_offer: list[str]
@@ -329,7 +335,11 @@ class DesktopView:
         self.address_id = 0
         self.clipboard_paths = []
         self.clipboard_mode = ""
-        self.clipboard_running = False
+        self.clipboard_revision = 0
+        self.paste_revision = 0
+        self.transfer_queue = []
+        self.transfer_draft = FileDialog(root, self.settings, True)
+        self.transfer_page = 0
         self.clipboard_native = False
         self.clipboard = NativeClipboard()
         self.clipboard_offer = []
@@ -646,7 +656,7 @@ class DesktopView:
             self.clipboard_offer = absolute
         self.clipboard_paths = paths
         self.clipboard_mode = "move" if cut else "copy"
-        self.clipboard_running = False
+        self.clipboard_revision += 1
         description: str = paths[0] if len(paths) == 1 else str(len(paths)) + tr(" mục")
         self.files.notice = (tr("Đã cắt ") if cut else tr("Đã sao chép ")) + description
 
@@ -668,32 +678,103 @@ class DesktopView:
             self.clipboard_paths = []
             self.clipboard_mode = ""
             self.clipboard_pasting = 0
+            self.clipboard_revision += 1
             self.files.notice = tr("Đã sao chép đường dẫn.") if len(absolute) == 1 else tr("Đã sao chép ") + str(len(absolute)) + tr(" đường dẫn.")
         except Exception as error:
             self.files.notice = str(error)
 
     def paste_selection(self, ui: Ui, pane: DesktopPane) -> None:
         """Request the desktop's current file list, then reuse the transfer queue."""
-        if self.files.running or self.files.continuing or self.clipboard_pasting > 0:
+        if (self.files.busy() and not self.files.transfer_active()) or self.clipboard_pasting > 0:
             return
         if self.clipboard_native:
             if self.clipboard.request():
                 self.paste_to = pane.location
                 self.paste_tab = self.tabs[self.active].tab_id
+                self.paste_revision = self.clipboard_revision
                 self.clipboard_pasting = host.monotonic_millis() + 3000
                 self.files.notice = tr("Đang đọc clipboard hệ điều hành…")
             else:
                 self.files.notice = tr("Không thể đọc clipboard hệ điều hành.")
             return
         if len(self.clipboard_paths) > 0:
-            self.start_paste(ui, self.clipboard_paths, pane.location, self.clipboard_mode)
+            self.start_paste(ui, self.clipboard_paths, pane.location, self.clipboard_mode, self.clipboard_revision)
 
-    def start_paste(self, ui: Ui, paths: list[str], destination: str, verb: str) -> None:
+    def start_paste(self, ui: Ui, paths: list[str], destination: str, verb: str, revision: int) -> None:
         """Use the same worker, history and conflict handling as ordinary transfers."""
-        self.files.open_items(ui, verb, paths, destination)
-        self.files.clipboard_batch = True
-        self.clipboard_running = True
+        self.submit_transfer(ui, TransferBatch(verb, paths, destination, self.settings.transfer_mode, False, True, revision))
+
+    def launch_transfer(self, ui: Ui, batch: TransferBatch, show: bool) -> None:
+        """Move one immutable queue entry into the existing worker and history flow."""
+        self.files.open_items(ui, batch.verb, batch.paths, "" if batch.external else batch.destination, False, show)
+        self.files.external = batch.external
+        self.files.external_path = batch.destination if batch.external else ""
+        self.files.clipboard_batch = batch.absolute_sources
+        self.files.clipboard_revision = batch.clipboard_revision
+        self.files.transfer_mode = batch.mode
         self.files.start(False)
+
+    def submit_transfer(self, ui: Ui, batch: TransferBatch) -> None:
+        """Start an idle transfer or append it after all previously accepted batches."""
+        if len(self.transfer_queue) >= 24:
+            self.files.notice = tr("Hàng đợi truyền tệp đã đầy.")
+        elif self.files.busy() or len(self.transfer_queue) > 0:
+            self.transfer_queue.append(batch)
+        else:
+            self.launch_transfer(ui, batch, True)
+
+    def run_transfer_queue(self, ui: Ui) -> None:
+        """Let the previous result reach history before starting the next batch."""
+        browsing_queue: bool = len(ui.modals) == 1 and ui.modal_is_open(tr(TRANSFER_QUEUE))
+        if len(self.transfer_queue) == 0 or self.files.busy() or (len(ui.modals) > 0 and not browsing_queue) or ui.popup_id != 0:
+            return
+        batch: TransferBatch = self.transfer_queue[0]
+        self.transfer_queue = self.transfer_queue[1:]
+        self.launch_transfer(ui, batch, False)
+
+    def draw_transfer_queue(self, ui: Ui) -> None:
+        """Show the current transfer and allow removal of individual waiting batches."""
+        if not ui.begin_modal(tr(TRANSFER_QUEUE), 560):
+            return
+        if self.files.transfer_active():
+            current: str = verb_label(self.files.verb) + " · " + host.path_base(self.files.source)
+            ui.label_fit(current, 0)
+            if self.files.conflict != "" or self.files.error != "":
+                ui.label(tr("Lô hiện tại đang chờ xử lý."))
+            if ui.button(tr("Xem tác vụ hiện tại")):
+                self.files.background = False
+                ui.close_modal()
+        count: int = len(self.transfer_queue)
+        self.transfer_page = min(self.transfer_page, max(0, count - 1) // 4)
+        first: int = self.transfer_page * 4
+        for i in range(first, min(first + 4, count)):
+            batch: TransferBatch = self.transfer_queue[i]
+            ui.push_id_int(i)
+            ui.separator()
+            source: str = host.path_base(batch.paths[0]) if len(batch.paths) == 1 else str(len(batch.paths)) + tr(" mục")
+            ui.label_fit(verb_label(batch.verb) + " · " + source + " → " + (batch.destination if batch.destination != "" else "/"), 0)
+            remove: bool = ui.button(tr("Bỏ lô đang chờ"))
+            ui.pop_id()
+            if remove:
+                self.transfer_queue = self.transfer_queue[:i] + self.transfer_queue[i + 1:]
+                break
+        if count == 0:
+            ui.label(tr("Không có lô đang chờ."))
+        ui.begin_row()
+        if count > 4:
+            ui.begin_disabled(self.transfer_page == 0)
+            if ui.button(tr("Trang trước")):
+                self.transfer_page -= 1
+            ui.end_disabled()
+            ui.begin_disabled(first + 4 >= count)
+            if ui.button(tr("Trang sau")):
+                self.transfer_page += 1
+            ui.end_disabled()
+        if ui.button(tr("Đóng hàng đợi")):
+            ui.close_modal()
+        ui.end_row()
+        ui.end_modal()
+
 
     def transfer_sources(self, paths: list[str]) -> list[str]:
         """Retain absolute external sources and collapse selected subtrees."""
@@ -728,7 +809,7 @@ class DesktopView:
         if status == -2 and host.monotonic_millis() < self.clipboard_pasting:
             return
         self.clipboard_pasting = 0
-        if self.files.running or self.files.continuing or self.tabs[self.active].tab_id != self.paste_tab or self.requested_root != "" or ui.modal_is_open(MODAL_NAME):
+        if (self.files.busy() and not self.files.transfer_active()) or self.tabs[self.active].tab_id != self.paste_tab or self.requested_root != "" or len(ui.modals) > 0:
             self.files.notice = tr("Đã hủy lượt dán clipboard.")
             return
         paths: list[str] = []
@@ -737,7 +818,8 @@ class DesktopView:
         if len(paths) == 0:
             self.files.notice = tr("Clipboard không có tệp để dán.") if status >= 0 else tr("Không thể đọc danh sách tệp từ clipboard.")
             return
-        self.start_paste(ui, paths, self.paste_to, "move" if self.clipboard.cut else "copy")
+        revision: int = self.paste_revision if self.clipboard.owned() else -1
+        self.start_paste(ui, paths, self.paste_to, "move" if self.clipboard.cut else "copy", revision)
 
     def tab_keys(self, ui: Ui) -> None:
         """Read Chrome-like shortcuts from the platform-independent key events."""
@@ -784,7 +866,7 @@ class DesktopView:
                     target: DesktopPane = current
                     if self.preview_second and current.tab_id in self.splits and self.splits[current.tab_id].enabled:
                         target = self.splits[current.tab_id].pane
-                    if key == ord("Z") and not self.files.running and not self.files.continuing:
+                    if key == ord("Z") and not self.files.busy():
                         self.undo_latest(ui)
                     elif key == ord("C") and mods & DUI_MOD_SHIFT != 0:
                         self.copy_path_text(self.root, target.chosen())
@@ -792,8 +874,7 @@ class DesktopView:
                         self.copy_selection(target, key == ord("X"))
                     elif key == ord("V"):
                         self.paste_selection(ui, target)
-                    elif key == ord("N") and mods & DUI_MOD_SHIFT != 0 and not self.files.running and target.mode != 3:
-                        self.clipboard_running = False
+                    elif key == ord("N") and mods & DUI_MOD_SHIFT != 0 and not self.files.busy() and target.mode != 3:
                         self.files.open(ui, "mkdir", "", target.location)
 
             i += DUI_EV_STRIDE
@@ -809,7 +890,7 @@ class DesktopView:
 
     def capture_drag(self, ui: Ui, pane: DesktopPane, row: DesktopRow, owner: int) -> None:
         """Record a drag candidate before changing the visible selection."""
-        if not self.files.running and not self.files.continuing and not ui.modal_is_open(MODAL_NAME):
+        if (not self.files.busy() or self.files.transfer_active()) and len(ui.modals) == 0:
             self.files_drag.capture(ui, pane, row, self.tabs[self.active].tab_id, owner)
 
     def file_row_target(self, row: DesktopRow, x: int, y: int, w: int, h: int) -> None:
@@ -824,7 +905,7 @@ class DesktopView:
         drag: FileDrag = self.files_drag
         if drag.owner == 0:
             return
-        if drag.tab_id != self.tabs[self.active].tab_id or self.files.running or self.files.continuing or len(ui.modals) > 0 or ui.popup_id != 0:
+        if drag.tab_id != self.tabs[self.active].tab_id or (self.files.busy() and not self.files.transfer_active()) or len(ui.modals) > 0 or ui.popup_id != 0:
             drag.clear()
             return
         match: bool = ui.drag_end_id == drag.owner if drag.released else ui.active_id == drag.owner
@@ -856,9 +937,7 @@ class DesktopView:
         verb: str = "copy" if copy else "move"
         if drag.released:
             if error == "":
-                self.clipboard_running = False
-                self.files.open_items(ui, verb, drag.sources, drag.destination, False)
-                self.files.start(False)
+                self.submit_transfer(ui, TransferBatch(verb, drag.sources, drag.destination, self.settings.transfer_mode))
             elif drag.rank > 0:
                 self.files.notice = error
             drag.clear()
@@ -881,7 +960,7 @@ class DesktopView:
 
     def copy_dropped_files(self, ui: Ui, drop: NativeDrop) -> None:
         """Send an incoming copy through the same stage and conflict flow as paste."""
-        if self.files.running or self.files.continuing or len(ui.modals) > 0 or ui.popup_id != 0:
+        if (self.files.busy() and not self.files.transfer_active()) or len(ui.modals) > 0 or ui.popup_id != 0:
             self.files.notice = tr("Không thể thả tệp khi đang thực hiện tác vụ.")
             return
         paths: list[str] = self.transfer_sources(drop.paths)
@@ -891,10 +970,7 @@ class DesktopView:
         if self.files_drag.rank == 0 or self.files_drag.destination == chr(0):
             self.files.notice = tr("Không có thư mục đích")
             return
-        self.files.open_items(ui, "copy", paths, self.files_drag.destination, False)
-        self.files.clipboard_batch = True
-        self.clipboard_running = False
-        self.files.start(False)
+        self.submit_transfer(ui, TransferBatch("copy", paths, self.files_drag.destination, self.settings.transfer_mode, False, True))
 
     def draw_tabs(self, ui: Ui, width: int) -> None:
         """Draw a compact browser-style strip with responsive widths and overflow."""
@@ -976,9 +1052,9 @@ class DesktopView:
                 self.shortcut_request = 0 if self.global_shortcut != 0 else system_chord
             if ui.menu_item(tr("Lịch sử thao tác")):
                 self.open_history(ui)
-            if ui.menu_item_enabled(tr("Duyệt Thùng rác"), not self.shell.running and not self.files.running and not self.files.continuing):
+            if ui.menu_item_enabled(tr("Duyệt Thùng rác"), not self.shell.running and not self.files.busy()):
                 self.desktop_action(ui, "", "trash-list")
-            if ui.menu_item_enabled(tr("Mở Thùng rác"), not self.shell.running and not self.files.running):
+            if ui.menu_item_enabled(tr("Mở Thùng rác"), not self.shell.running and not self.files.busy()):
                 self.desktop_action(ui, "", "open-trash")
             if ui.menu_item(tr("Dùng nền sáng") if self.night else tr("Dùng nền tối")):
                 self.night = not self.night
@@ -1275,7 +1351,7 @@ class DesktopView:
 
     def request_workspace(self, root: str, path: str = "", folder: bool = False) -> bool:
         """Request a workspace switch once the current file queue is idle."""
-        if self.files.running or self.files.continuing or self.shell.running:
+        if self.files.busy() or len(self.transfer_queue) > 0 or self.shell.running:
             self.files.notice = tr("Hãy đợi thao tác hiện tại hoàn tất.")
             return False
         self.requested_root = root
@@ -1611,14 +1687,15 @@ class DesktopView:
         if not saved:
             self.files.notice += tr(" · Không thể lưu lịch sử")
         updated_clipboard: list[str] = []
+        clipboard_transfer: bool = self.files.clipboard_revision >= 0 and self.files.clipboard_revision == self.clipboard_revision
         removed: bool = self.files.result_state == "done" and (self.files.verb in ["trash", "undo-output"] or (self.files.verb == "move" and new == ""))
         for path in self.clipboard_paths:
             if removed and (same_path(path, old) or (path.lower().startswith(old.lower() + "/") if host.IS_WINDOWS else path.startswith(old + "/"))):
                 continue
-            if not (self.clipboard_running and self.clipboard_mode == "move" and self.files.moved and path == old):
+            if not (clipboard_transfer and self.clipboard_mode == "move" and self.files.moved and path == old):
                 updated_clipboard.append(rebase_path(path, old, new) if new != "" else path)
         self.clipboard_paths = updated_clipboard
-        if self.clipboard_native and self.clipboard_running and self.files.moved and self.clipboard.owned():
+        if self.clipboard_native and clipboard_transfer and self.files.moved and self.clipboard.owned():
             source: str = old if is_abs(old, host.IS_WINDOWS) else host.path_join(self.root, old)
             pending: list[str] = []
             for offered in self.clipboard_offer:
@@ -1735,7 +1812,6 @@ class DesktopView:
 
     def start_undo(self, ui: Ui, entry: HistoryEntry) -> None:
         """Start a guarded reversal without placing anything on the clipboard."""
-        self.clipboard_running = False
         self.files.open_undo(ui, entry.id, entry.target, entry.source, entry.guard, entry.removes_output())
 
     def undo_latest(self, ui: Ui) -> None:
@@ -1768,7 +1844,7 @@ class DesktopView:
                 ui.label_fit(entry.source + "  →  " + destination, 0)
             else:
                 ui.label_fit(destination, 0)
-            if entry.reversible() and not self.files.running and not self.files.continuing:
+            if entry.reversible() and not self.files.busy():
                 if ui.button(tr("Hoàn tác mục này")):
                     requested = index
             if entry.verb == "trash" and ui.button(tr("Khôi phục trong Thùng rác…")):
@@ -1808,8 +1884,7 @@ class DesktopView:
 
     def confirm_trash(self, ui: Ui, pane: DesktopPane) -> None:
         """Ask before sending the selected physical items to the system Trash."""
-        if not self.files.running and not self.files.continuing and not self.shell.running:
-            self.clipboard_running = False
+        if not self.files.busy() and not self.shell.running:
             self.files.open_items(ui, "trash", pane.chosen(), "")
 
     def draw_file_menu(self, ui: Ui, pane: DesktopPane, secondary: bool, has_second: bool) -> None:
@@ -1825,7 +1900,9 @@ class DesktopView:
             clipboard_action: int = 0
             shell_action: str = ""
             open_zip: bool = False
-            host_ready: bool = item != "" and not self.shell.running and not self.files.running
+            idle: bool = not self.files.busy()
+            can_transfer: bool = idle or self.files.transfer_active()
+            host_ready: bool = item != "" and not self.shell.running and idle
             if ui.menu_item_enabled(tr("Mở"), host_ready):
                 shell_action = "open"
             if ui.menu_item_enabled(tr("Mở bằng…"), host_ready):
@@ -1835,34 +1912,34 @@ class DesktopView:
             if ui.menu_item_enabled(tr("Thuộc tính…"), host_ready):
                 shell_action = "properties"
             ui.menu_separator()
-            if ui.menu_item_enabled(tr("Tạo thư mục…"), pane.mode != 3 and not self.files.running):
+            if ui.menu_item_enabled(tr("Tạo thư mục…"), pane.mode != 3 and idle):
                 verb = "mkdir"
             if ui.menu_item_enabled(tr("Sao chép    Ctrl+C"), any_item):
                 clipboard_action = 1
             if ui.menu_item_enabled(tr("Cắt    Ctrl+X"), any_item):
                 clipboard_action = 2
-            if ui.menu_item_enabled(tr("Dán    Ctrl+V"), (self.clipboard_native or len(self.clipboard_paths) > 0) and not self.files.running):
+            if ui.menu_item_enabled(tr("Dán    Ctrl+V"), (self.clipboard_native or len(self.clipboard_paths) > 0) and can_transfer):
                 clipboard_action = 3
             if ui.menu_item_enabled(tr("Sao chép đường dẫn    Ctrl+Shift+C"), any_item and self.clipboard_native):
                 clipboard_action = 4
             ui.menu_separator()
-            if ui.menu_item_enabled(tr("Sao chép đến…"), any_item and not self.files.running):
+            if ui.menu_item_enabled(tr("Sao chép đến…"), any_item and can_transfer):
                 verb = "copy"
-            if ui.menu_item_enabled(tr("Di chuyển đến…"), any_item and not self.files.running):
+            if ui.menu_item_enabled(tr("Di chuyển đến…"), any_item and can_transfer):
                 verb = "move"
-            if ui.menu_item_enabled(tr("Đổi tên…"), item != "" and not self.files.running):
+            if ui.menu_item_enabled(tr("Đổi tên…"), item != "" and idle):
                 verb = "rename"
-            if ui.menu_item_enabled(tr("Nén ZIP…"), any_item and not self.files.running):
+            if ui.menu_item_enabled(tr("Nén ZIP…"), any_item and idle):
                 verb = "compress"
             archives: bool = any_item
             for path in pane.checked:
                 if not path.lower().endswith(".zip"):
                     archives = False
                     break
-            if ui.menu_item_enabled(tr("Giải nén ZIP…"), archives and not self.files.running):
+            if ui.menu_item_enabled(tr("Giải nén ZIP…"), archives and idle):
                 verb = "extract"
             ui.menu_separator()
-            if ui.menu_item_enabled(tr("Chuyển vào Thùng rác…"), any_item and not self.files.running and not self.shell.running):
+            if ui.menu_item_enabled(tr("Chuyển vào Thùng rác…"), any_item and idle and not self.shell.running):
                 verb = "trash"
             ui.end_popup()
             if open_zip:
@@ -1878,8 +1955,9 @@ class DesktopView:
             elif verb == "trash":
                 self.confirm_trash(ui, pane)
             elif verb != "":
-                self.clipboard_running = False
-                if verb in ["copy", "move", "compress", "extract"]:
+                if verb in ["copy", "move"] and (self.files.transfer_active() or len(self.transfer_queue) > 0):
+                    self.transfer_draft.open_items(ui, verb, pane.chosen(), destination)
+                elif verb in ["copy", "move", "compress", "extract"]:
                     self.files.open_items(ui, verb, pane.chosen(), destination)
                 else:
                     self.files.open(ui, verb, item, pane.location if verb == "mkdir" else destination)
@@ -1895,7 +1973,7 @@ class DesktopView:
         heading: str = tr("Trang chủ") if pane.mode == 3 else pane.name()
         label(ui, x + (54 if secondary else 20), 131, width - (355 if width >= 560 else 215), heading, self.title_font, INK)
         self.draw_modes(ui, pane, x + width - 102, width)
-        if action(ui, "file-actions-button", tr("Thao tác ›"), x + width - 96, 129, 82, 34, self.small, False, (pane.mode != 3 or len(pane.checked) > 0) and not self.files.running):
+        if action(ui, "file-actions-button", tr("Thao tác ›"), x + width - 96, 129, 82, 34, self.small, False, (pane.mode != 3 or len(pane.checked) > 0) and (not self.files.busy() or self.files.transfer_active())):
             ui.open_popup("file-actions")
         path_label: str = self.root if pane.location == "" else pane.location
         order: FolderOrder = FolderOrder()
@@ -1940,6 +2018,8 @@ class DesktopView:
             status += tr("    ·    Đã chọn ") + str(len(pane.checked))
         if self.files.running:
             status += tr("    ·    Đang thực hiện…")
+        elif self.files.transfer_active() and (self.files.conflict != "" or self.files.error != ""):
+            status += "    ·    " + tr("Lô hiện tại đang chờ xử lý.")
         elif self.files.notice != "":
             status += "    ·    " + self.files.notice
         elif self.shell.notice != "":
@@ -1950,6 +2030,14 @@ class DesktopView:
             caption: str = tr("Đang tải…") if pane.rows_next else tr("Tải thêm")
             if action(ui, "more-folder-items", caption, x + width - 134, height - 31, 120, 27, self.small, False, not pane.rows_next):
                 pane.rows_next = True
+        if not secondary and (self.files.transfer_active() or len(self.transfer_queue) > 0):
+            queue_width: int = min(154, width // 2)
+            caption: str = tr(TRANSFER_QUEUE)
+            if len(self.transfer_queue) > 0:
+                caption += " (" + str(len(self.transfer_queue)) + ")"
+            if action(ui, "transfer-queue", caption, x + width_for_status + 25 - queue_width, height - 31, queue_width, 27, self.small, access_name=tr(TRANSFER_QUEUE)):
+                ui.open_modal(tr(TRANSFER_QUEUE))
+            width_for_status -= queue_width
         label(ui, x + 20, height - 24, width_for_status, status, self.small, MUTED)
         ui.pop_clip()
         self.draw_file_menu(ui, pane, secondary, has_second)
@@ -3047,7 +3135,7 @@ class DesktopView:
                     self.ext4.open(ui, host.path_join(self.root, pane.preview_file))
                 return
             if local_actions and pane.preview_member == "" and editable_name(pane.preview_file):
-                if action(ui, "edit-text", tr(EDIT_TEXT), x + 23, top, min(158, width - 46), 30, self.small, False, not self.files.running and not self.files.continuing):
+                if action(ui, "edit-text", tr(EDIT_TEXT), x + 23, top, min(158, width - 46), 30, self.small, False, not self.files.busy()):
                     self.text_editor.open(ui, self.root, pane.preview_file)
                 top += 38
             page_format: str = "PDF" if ext == ".pdf" else ("TIFF" if ext in [".tif", ".tiff"] else "")
@@ -3140,6 +3228,7 @@ class DesktopView:
                 self.launcher_prefs.change(self.launcher_pending, "open")
             self.launcher_pending = LauncherEntry()
         self.poll_clipboard(ui)
+        self.run_transfer_queue(ui)
         if self.pending_properties != "":
             self.desktop_action(ui, self.pending_properties, "properties")
             self.pending_properties = ""
@@ -3223,7 +3312,7 @@ class DesktopView:
             self.copy_dropped_files(ui, drop)
         else:
             self.finish_drag(ui, drop)
-        if self.text_editor.draw(ui, self.files.running or self.files.continuing):
+        if self.text_editor.draw(ui, self.files.busy()):
             self.files.notice = tr("Đã lưu văn bản.")
             self.file_dirty = True
         self.ext4.draw(ui)
@@ -3250,6 +3339,12 @@ class DesktopView:
         self.shell.draw_chooser(ui, self.root)
         self.shell.draw_trash(ui, self.root)
         self.files.draw(ui)
+        self.transfer_draft.draw(ui)
+        proposal: TransferBatch | None = self.transfer_draft.proposal
+        if proposal is not None:
+            self.transfer_draft.proposal = None
+            self.submit_transfer(ui, proposal)
+        self.draw_transfer_queue(ui)
         self.draw_launcher(ui, pane)
         self.media.finish(self.root)
         if not ui.modal_is_open(EXT4_MEDIA) and not self.ext4.job.running and not self.media.preview.running and not self.media.video.key.startswith("-1/"):
