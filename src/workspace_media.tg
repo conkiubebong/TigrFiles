@@ -3,6 +3,7 @@
 from app_locale import tr
 import browser_host as host
 from browser_process import ProcChild, proc_spawn
+from browser_core import PREVIEW_LIMIT
 from daomaiui.render.images import UiImages
 from preview_animation import PreviewAnimation
 from preview_packet import ANIMATION_BYTES, PACKET_ANIMATION, PACKET_HEADER, PACKET_PAGED, PACKET_PAGE_ERROR, PACKET_PIXELS, PACKET_TEXT, PAGE_HEADER, PREVIEW_EDGE, THUMB_EDGE, preview_u32
@@ -241,7 +242,8 @@ class WorkspaceMedia:
 
     def thumbnail(self, root: str, path: str, size: int, modified: int) -> int:
         """Request an image only when its tile is being drawn."""
-        if native_preview_type(path) == "":
+        format: str = native_preview_type(path)
+        if format == "" or (format == "video/mp4" and size > PREVIEW_LIMIT):
             return 0
         key: str = root + chr(0) + path + chr(0) + str(size) + "/" + str(modified)
         if key in self.thumb_ids:

@@ -3577,7 +3577,17 @@ class DesktopView:
             ui.inspect_int(frame_id, "position", video.position)
             ui.inspect_int(frame_id, "duration", video.duration)
             self.paint_media(ui, video.image, x + 23, top + 93, width - 46, frame_height)
-        elif video.error != "":
+        if not active and not staging and format == 0:
+            poster: int = self.media.request_preview(pane.preview_root(), pane.preview_key(), pane.preview_file, pane.preview_member)
+            if poster > 0:
+                frame_height: int = max(1, height - top - 93)
+                poster_id: int = ui.make_id("video-poster")
+                ui.interact(poster_id, x + 23, top + 69, width - 46, frame_height, 0, "image")
+                ui.inspect_label(poster_id, tr("Ảnh tĩnh video"))
+                ui.inspect_int(poster_id, "image_width", self.media.images.width(poster))
+                ui.inspect_int(poster_id, "image_height", self.media.images.height(poster))
+                self.paint_media(ui, poster, x + 23, top + 69, width - 46, frame_height)
+        if video.error != "":
             label(ui, x + 24, top + 37, width - 48, video.error, self.small, MUTED)
         elif staging:
             label(ui, x + 24, top + 37, width - 48, tr("Đang chuẩn bị phát từ ZIP…"), self.small, MUTED)

@@ -1,0 +1,93 @@
+"""Generate a bounded MP4 AVC still in the existing preview worker."""
+
+from dmiv import h264_annexb_y4m, mp4_track_packets, probe_bytes
+from dmiv._avc import _append_nal, _avc_configurations, _read_nal_length
+from dmiv._mp4_packets import Mp4PacketIndex
+from preview_packet import pixel_packet
+from tigr_http._bytes import decode_all
+
+MAX_POSTER_PACKETS = 32000
+MAX_POSTER_SAMPLE = 2097152
+MAX_POSTER_Y4M = 14680064
+
+def first_avc_picture(data: list[int]) -> list[int]:
+    """Decode one sync sample, preserving its configured SPS and PPS."""
+    index: Mp4PacketIndex = Mp4PacketIndex(0, "", 0)
+    found: bool = False
+    info = probe_bytes(data)
+    for track in range(len(info.tracks)):
+        if info.tracks[track].kind == "video":
+            index = mp4_track_packets(data, track, MAX_POSTER_PACKETS)
+            found = True
+            break
+    if not found:
+        return []
+    configs = _avc_configurations(data, index, 0)
+    for packet in index.packets:
+        if not packet.sync or packet.size == 0:
+            continue
+        if packet.size > MAX_POSTER_SAMPLE:
+            return []
+        config = configs[packet.description - 1]
+        stream: list[int] = config.parameter_sets[:]
+        offset: int = packet.offset
+        end: int = offset + packet.size
+        idr: bool = False
+        while offset < end:
+            count: int = _read_nal_length(data, offset, end, config.length_bytes)
+            offset += config.length_bytes
+            idr = idr or (data[offset] & 31) == 5
+            _append_nal(data, offset, count, stream)
+            offset += count
+        if idr:
+            return h264_annexb_y4m(stream, 1, 1, MAX_POSTER_Y4M)
+    return []
+
+def poster_channel(value: int) -> int:
+    """Clamp one converted color component to an octet."""
+    return max(0, min(255, value >> 8))
+
+def avc_poster_packet(data: list[int], bound: int) -> list[int]:
+    """Sample the cropped I420 still emitted by DMIV into a BGRA packet."""
+    picture: list[int] = first_avc_picture(data)
+    newline: int = -1
+    for index in range(min(128, len(picture))):
+        if picture[index] == 10:
+            newline = index
+            break
+    if newline < 0:
+        return []
+    fields: list[str] = decode_all(picture[:newline]).split(" ")
+    if len(fields) < 3 or fields[0] != "YUV4MPEG2" or not fields[1].startswith("W") or not fields[2].startswith("H"):
+        return []
+    width: int = int(fields[1][1:])
+    height: int = int(fields[2][1:])
+    if width <= 0 or height <= 0 or width > 4096 or height > 4096:
+        return []
+    offset: int = newline + 7
+    cwidth: int = (width + 1) // 2
+    cheight: int = (height + 1) // 2
+    u_at: int = offset + width * height
+    v_at: int = u_at + cwidth * cheight
+    if picture[newline + 1:offset] != [70, 82, 65, 77, 69, 10] or len(picture) != v_at + cwidth * cheight:
+        return []
+    edge: int = max(width, height)
+    scale: int = min(edge, bound)
+    target_w: int = max(1, width * scale // edge)
+    target_h: int = max(1, height * scale // edge)
+    result: list[int] = pixel_packet(target_w, target_h)
+    for y in range(target_h):
+        source_y: int = y * height // target_h
+        for x in range(target_w):
+            source_x: int = x * width // target_w
+            # Y4M contains planar 4:2:0. Use the standard limited-range BT.601
+            # matrix as the poster default when the stream's color metadata is absent.
+            chroma: int = source_y // 2 * cwidth + source_x // 2
+            luma: int = max(0, picture[offset + source_y * width + source_x] - 16) * 298 + 128
+            u: int = picture[u_at + chroma] - 128
+            v: int = picture[v_at + chroma] - 128
+            result.append(poster_channel(luma + 516 * u))
+            result.append(poster_channel(luma - 100 * u - 208 * v))
+            result.append(poster_channel(luma + 409 * v))
+            result.append(255)
+    return result

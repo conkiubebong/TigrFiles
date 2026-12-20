@@ -9,6 +9,7 @@ from jpeg import JpegImage, jpeg_decode
 from preview_orientation import RasterFit, jpeg_orientation
 from preview_webp import webp_packet
 from preview_pdf import pdf_packet
+from preview_avc import avc_poster_packet
 from preview_tiff import tiff_packet
 from preview_packet import ANIMATION_EDGE, ANIMATION_FRAMES, ANIMATION_PIXELS, PACKET_ANIMATION, PACKET_TEXT, PAGE_EDGES, PREVIEW_EDGE, THUMB_EDGE, append_preview_u32, pixel_packet
 from preview_pipe import write_preview_packet
@@ -20,6 +21,8 @@ MAX_ANIMATION_SOURCE_PIXELS = 16000000
 def native_preview_type(name: str) -> str:
     """Identify formats rendered as pixels in both native builds."""
     extension: str = host.path_ext(name).lower()
+    if extension in [".mp4", ".m4v", ".mov"]:
+        return "video/mp4"
     if extension == ".pdf":
         return "application/pdf"
     if extension == ".png":
@@ -146,6 +149,8 @@ def load_preview(root: str, path: str, member: str, thumb: bool, page: int = 0, 
             if len(packet) == 0 and not thumb:
                 return text_packet(tr("PDF được bảo vệ bằng mật khẩu."))
             return packet
+        if image_type == "video/mp4":
+            return avc_poster_packet(data, bound)
         if image_type == "image/png":
             return png_packet(data, bound)
         if image_type == "image/jpeg":
