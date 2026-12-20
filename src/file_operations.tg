@@ -6,7 +6,7 @@ from browser_core import resolve
 from archive_task import ArchiveCancelled, ArchiveTask
 from archive_request import ZIP_BYTES, ZIP_ENTRIES
 from undo_guard import guard_digest, undo_fingerprint
-from browser_fs import begin_undo, end_undo, mount_key, mtp_location, mtp_write, rename_unoccupied, require_safe_write
+from browser_fs import archive_zone, begin_undo, end_undo, mount_key, mtp_location, mtp_write, rename_unoccupied, require_safe_write, write_archive_zone
 from copy_transfer import copy_with_progress
 from transfer_progress import TransferProgress
 from tigrfs.types import FileInfo, FsError, KIND_CROSS_DEVICE, KIND_EXISTS, KIND_NOT_FOUND, KIND_NOT_EMPTY
@@ -183,7 +183,7 @@ def zip_preflight(zip: ZipFile, task: ArchiveTask) -> int:
             folders[key] = folder
     return output
 
-def unpack_entry(zip: ZipFile, index: int, target: str, task: ArchiveTask) -> None:
+def unpack_entry(zip: ZipFile, index: int, target: str, task: ArchiveTask, zone: list[int]) -> None:
     """Stream each verified entry into the private stage and count bytes written."""
     entry: ZipFileEntry = zip.entries[index]
     if entry.is_dir():
@@ -207,9 +207,11 @@ def unpack_entry(zip: ZipFile, index: int, target: str, task: ArchiveTask) -> No
                 task.pulse()
     finally:
         sys_close(output)
+    write_archive_zone(target, zone)
 
 def unpack_zip(source: str, destination: str, task: ArchiveTask) -> None:
     """Decode, validate and count the archive in a private stage."""
+    zone: list[int] = archive_zone(source)
     zip: ZipFile = ZipFile(source)
     try:
         task.total = zip_preflight(zip, task)
@@ -221,9 +223,11 @@ def unpack_zip(source: str, destination: str, task: ArchiveTask) -> None:
             task.check()
             entry: ZipFileEntry = zip.entries[index]
             name: str = entry.name[0:len(entry.name) - 1] if entry.is_dir() and entry.name.endswith("/") else entry.name
-            unpack_entry(zip, index, host.path_join(destination, name), task)
+            unpack_entry(zip, index, host.path_join(destination, name), task, zone)
             task.count += 1
             task.pulse()
+        if archive_zone(source) != zone:
+            raise ValueError(tr("Dấu nguồn tải xuống của ZIP đã thay đổi trong khi giải nén."))
         task.pulse(True)
     finally:
         zip.close()

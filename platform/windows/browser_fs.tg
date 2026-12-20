@@ -1,6 +1,7 @@
 """Atomic no-replace publish for Windows file operations."""
 
 from app_locale import tr
+import browser_host as host
 from win32.file import MoveFileExW
 from win32.text import wide
 from checksums.crc32 import crc32
@@ -9,7 +10,31 @@ from tigr_http._bytes import utf8
 from win32.errors import last_error
 from win32.process import WaitForSingleObject
 from win32.file import CloseHandle
-from tigrfs.types import FsError, kind_of_win32
+from tigrfs.types import FsError, KIND_NOT_FOUND, kind_of_win32
+
+ZONE_STREAM = ":Zone.Identifier:$DATA"
+ZONE_LIMIT = 65536
+
+def archive_zone(path: str) -> list[int]:
+    """Read the original Windows download mark without interpreting its contents."""
+    try:
+        zone: list[int] = host.read_range(path + ZONE_STREAM, 0, ZONE_LIMIT + 1)
+        if len(zone) > ZONE_LIMIT:
+            raise ValueError(tr("Dấu nguồn tải xuống của ZIP vượt giới hạn cho phép."))
+        return zone
+    except FsError as error:
+        # Some sources without named streams report an unsupported or invalid stream name.
+        if error.kind == KIND_NOT_FOUND or error.code in [1, 50, 123]:
+            return []
+        raise ValueError(tr("Không đọc được dấu nguồn tải xuống của ZIP.") + " " + path)
+
+def write_archive_zone(path: str, zone: list[int]) -> None:
+    """Keep the mark on a staged file or fail before publishing it."""
+    if len(zone) > 0:
+        try:
+            host.write_file(path + ZONE_STREAM, zone)
+        except FsError:
+            raise ValueError(tr("Không giữ được dấu nguồn tải xuống ở thư mục đích."))
 
 @extern("C", dll="kernel32.dll")
 def CreateMutexW(attributes: int, owner: i32, name: list[u16]) -> int:

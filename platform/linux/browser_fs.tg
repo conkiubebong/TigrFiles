@@ -6,6 +6,14 @@ import mem
 from tigrfs_linux import _cstr, _errno, _sync_dir, __close, calloc, chmod, free, open64, path_dir, rename_path, statx
 from tigrfs.types import FsError, kind_of_errno
 
+def archive_zone(path: str) -> list[int]:
+    """Linux file paths do not use Windows Zone.Identifier streams."""
+    return []
+
+def write_archive_zone(path: str, zone: list[int]) -> None:
+    """Leave the native Linux extraction path unchanged."""
+    pass
+
 @extern("C", dll="libc.so.6")
 def renameat2(old_base: i32, source: int, new_base: i32, target: int, flags: u32) -> i32:
     pass
