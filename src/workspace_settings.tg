@@ -12,6 +12,10 @@ TRANSFER_MODES: list[str] = ["Tiêu chuẩn", "Ưu tiên tốc độ"]
 GLOBAL_SHORTCUT_DEFAULT = DUI_MOD_CTRL * 256 + 32
 GLOBAL_MODIFIERS: list[str] = ["Ctrl", "Ctrl+Shift", "Alt", "Alt+Shift", "Ctrl+Alt", "Ctrl+Alt+Shift"]
 
+def launcher_chord(index: int) -> int:
+    """Encode the built-in quick-launch choice for conflict checks."""
+    return GLOBAL_SHORTCUT_DEFAULT if index == 0 else DUI_MOD_CTRL * 256 + ord("K") if index == 1 else 0
+
 def valid_global_chord(mods: int, key: int) -> bool:
     """Match the modifier and key codes supported by both native backends."""
     return 2 <= mods <= 7 and (key == 32 or 48 <= key <= 57 or 65 <= key <= 90 or 112 <= key <= 123)

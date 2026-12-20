@@ -10,10 +10,11 @@ from preview_packet import PAGE_EDGES, PAGE_ZOOM, PREVIEW_EDGE
 from workspace_video import WorkspaceVideo, video_format, video_time
 from shell_actions import CHOOSE_APP, PROPERTIES, TRASH_VIEW, ShellActions
 from desktop_model import ColumnRows, DesktopPane, DesktopRow, parent_path, rebase_path
-from daomaiui.core.types import DUI_EV_KEY_DOWN, DUI_EV_WHEEL, DUI_EV_STRIDE, DUI_KEY_DELETE, DUI_KEY_ENTER, DUI_KEY_ESCAPE, DUI_KEY_UP, DUI_KEY_DOWN, DUI_KEY_SPACE, DUI_KEY_LEFT, DUI_KEY_RIGHT, DUI_KEY_TAB, DUI_CURSOR_RESIZE_H, DUI_CURSOR_GRAB, DUI_CURSOR_GRABBING, DUI_CURSOR_COPY, DUI_CURSOR_MOVE, DUI_CURSOR_NOT_ALLOWED, DUI_MOD_ALT, DUI_MOD_CTRL, DUI_MOD_SHIFT
+from daomaiui.core.types import DUI_EV_KEY_DOWN, DUI_EV_WHEEL, DUI_EV_STRIDE, DUI_KEY_ENTER, DUI_KEY_ESCAPE, DUI_KEY_UP, DUI_KEY_DOWN, DUI_KEY_LEFT, DUI_KEY_RIGHT, DUI_CURSOR_RESIZE_H, DUI_CURSOR_GRAB, DUI_CURSOR_GRABBING, DUI_CURSOR_COPY, DUI_CURSOR_MOVE, DUI_CURSOR_NOT_ALLOWED, DUI_MOD_CTRL, DUI_MOD_SHIFT
 from daomaiui.views.columns import DvwColumns, dvw_columns_begin, dvw_columns_level, dvw_columns_count, dvw_columns_next, dvw_columns_end, dvw_columns_select
 from file_dialog import FileDialog, verb_label
 from transfer_batch import TransferBatch
+from command_shortcuts import COMMANDS, COMMAND_SHORTCUTS, CommandShortcuts, command_chord_from_event, command_chord_from_text, command_chord_label
 from workspace_history import HistoryEntry, WorkspaceHistory
 from workspace_search import WorkspaceSearch
 from launcher_apps import LauncherApps
@@ -36,7 +37,7 @@ from ext4_media import EXT4_MEDIA
 from ext4_panel import EXT4, Ext4Panel
 from desktop_text_editor import EDIT_TEXT, TextEditor
 from text_revision import editable_name
-from workspace_settings import LAUNCHER_KEYS, SETTINGS, TRANSFER_MODES, VIEW_LABELS, WorkspaceSettings, global_chord_from_event, global_chord_from_text, global_chord_label, global_key_name, GLOBAL_MODIFIERS
+from workspace_settings import LAUNCHER_KEYS, SETTINGS, TRANSFER_MODES, VIEW_LABELS, WorkspaceSettings, global_chord_from_event, global_chord_from_text, global_chord_label, global_key_name, launcher_chord, GLOBAL_MODIFIERS
 import browser_host as host
 from browser_core import BrowserEntry, BrowserListing, decode_path, resolve
 from folder_worker import FolderJob, SHORTCUT_LIMIT
@@ -262,6 +263,10 @@ class DesktopView:
     shortcut_key: str
     shortcut_mod: int
     shortcut_notice: str
+    commands: CommandShortcuts
+    command_index: int
+    command_value: str
+    command_notice: str
     text_editor: TextEditor
     ext4: Ext4Panel
     launcher_result: int
@@ -362,6 +367,10 @@ class DesktopView:
         self.shortcut_key = ""
         self.shortcut_mod = 0
         self.shortcut_notice = ""
+        self.commands = CommandShortcuts()
+        self.command_index = 0
+        self.command_value = command_chord_label(self.commands.bindings[COMMANDS[0].id])
+        self.command_notice = ""
         self.text_editor = TextEditor()
         self.ext4 = Ext4Panel()
         self.launcher_query = ""
@@ -429,6 +438,7 @@ class DesktopView:
         restored: list[DesktopPane] = []
         original_locations: dict[str, bool] = {}
         active: int = 0
+        command_record: list[str] = []
         for line in lines:
             fields: list[str] = line.split("|")
             try:
@@ -447,6 +457,8 @@ class DesktopView:
                     self.settings.restore_file_view(fields)
                 elif fields[0] == "transfer-mode":
                     self.settings.restore_transfer_mode(fields)
+                elif fields[0] == "command-shortcuts":
+                    command_record = fields
                 elif fields[0] in ["pin", "recent"] and len(fields) == 2:
                     path: str = decode_path(fields[1])
                     places: list[str] = self.pins if fields[0] == "pin" else self.recent
@@ -505,6 +517,7 @@ class DesktopView:
                         viewer.restoring_columns = len(viewer.column_trail) > 0
             except Exception:
                 continue
+        self.commands.restore(command_record, self.reserved_shortcuts())
         self.update_search_scope()
         if len(restored) > 0:
             self.tabs = restored
@@ -514,7 +527,7 @@ class DesktopView:
     def session_state(self) -> str:
         """Capture layout and navigable paths without storing search terms."""
         flags: str = ("s" if self.sidebar_open else "") + ("p" if self.show_preview else "") + ("d" if self.night else "")
-        rows: list[str] = ["layout|" + str(self.active) + "|" + str(self.side_width) + "|" + str(self.preview_width) + "|" + flags, self.settings.record(), self.settings.global_record(), self.settings.file_view_record(), self.settings.transfer_record()]
+        rows: list[str] = ["layout|" + str(self.active) + "|" + str(self.side_width) + "|" + str(self.preview_width) + "|" + flags, self.settings.record(), self.settings.global_record(), self.settings.file_view_record(), self.settings.transfer_record(), self.commands.record()]
         for tab in self.tabs:
             line: str = "tab|" + str(tab.mode) + "|" + encode_path(tab.location)
             if tab.tab_id in self.splits:
@@ -821,62 +834,79 @@ class DesktopView:
         revision: int = self.paste_revision if self.clipboard.owned() else -1
         self.start_paste(ui, paths, self.paste_to, "move" if self.clipboard.cut else "copy", revision)
 
+    def selected_pane(self) -> DesktopPane:
+        """Return the focused pane for selection commands."""
+        active: DesktopPane = self.tabs[self.active]
+        if self.preview_second and active.tab_id in self.splits and self.splits[active.tab_id].enabled:
+            return self.splits[active.tab_id].pane
+        return active
+
+    def begin_transfer_command(self, ui: Ui, pane: DesktopPane, verb: str, destination: str) -> None:
+        """Use the same destination and queue controls from a menu or shortcut."""
+        if self.files.transfer_active() or len(self.transfer_queue) > 0:
+            self.transfer_draft.open_items(ui, verb, pane.chosen(), destination)
+        else:
+            self.files.open_items(ui, verb, pane.chosen(), destination)
+
+    def selection_shortcut(self, ui: Ui, id: str, target: DesktopPane) -> None:
+        """Route file commands through the existing clipboard and worker checks."""
+        if id == "properties":
+            self.pending_properties = target.selected_item()
+        elif id == "trash":
+            self.confirm_trash(ui, target)
+        elif id == "undo" and not self.files.busy():
+            self.undo_latest(ui)
+        elif id == "copy-path":
+            self.copy_path_text(self.root, target.chosen())
+        elif id in ["copy", "cut"]:
+            self.copy_selection(target, id == "cut")
+        elif id == "paste":
+            self.paste_selection(ui, target)
+        elif id == "new-folder" and not self.files.busy() and target.mode != 3:
+            self.files.open(ui, "mkdir", "", target.location)
+        elif id == "rename" and not self.files.busy() and target.selected_item() != "":
+            self.files.open(ui, "rename", target.selected_item(), target.location)
+        elif id in ["copy-to", "move-to"] and (not self.files.busy() or self.files.transfer_active()):
+            main: DesktopPane = self.tabs[self.active]
+            destination: str = target.location
+            if main.tab_id in self.splits and self.splits[main.tab_id].enabled:
+                destination = main.location if self.preview_second else self.splits[main.tab_id].pane.location
+            self.begin_transfer_command(ui, target, "copy" if id == "copy-to" else "move", destination)
+
     def tab_keys(self, ui: Ui) -> None:
-        """Read Chrome-like shortcuts from the platform-independent key events."""
-        if len(ui.modals) > 0:
+        """Dispatch one configured workspace command per native key press."""
+        if len(ui.modals) > 0 or ui.popup_id != 0:
             return
+        editing: bool = self.address_edit or (ui.focus_id != 0 and ui.focus_id in [self.filter_id, self.search_id, self.address_id])
         i: int = 0
         while i + 3 < len(ui.events):
-            key: int = ui.events[i + 1]
-            mods: int = ui.events[i + 2]
-            new_key: bool = ui.events[i] == DUI_EV_KEY_DOWN and ui.events[i + 3] == 0
-            if new_key and key == DUI_KEY_ENTER and mods & DUI_MOD_ALT != 0:
-                active_pane: DesktopPane = self.tabs[self.active]
-                if self.preview_second and active_pane.tab_id in self.splits and self.splits[active_pane.tab_id].enabled:
-                    active_pane = self.splits[active_pane.tab_id].pane
-                self.pending_properties = active_pane.selected_item()
-            elif new_key and key == DUI_KEY_DELETE and mods == 0 and not self.address_edit and (ui.focus_id == 0 or ui.focus_id not in [self.filter_id, self.search_id, self.address_id]):
-                selected: DesktopPane = self.tabs[self.active]
-                if self.preview_second and selected.tab_id in self.splits and self.splits[selected.tab_id].enabled:
-                    selected = self.splits[selected.tab_id].pane
-                self.confirm_trash(ui, selected)
-            elif new_key and mods & DUI_MOD_CTRL != 0:
-                if self.settings.launch_key(key) and mods == DUI_MOD_CTRL:
+            if ui.events[i] == DUI_EV_KEY_DOWN and ui.events[i + 3] == 0:
+                chord: int = command_chord_from_event(ui.events[i + 2], ui.events[i + 1])
+                if chord != 0 and chord == launcher_chord(self.settings.launcher_key):
                     self.open_launcher(ui)
                     return
-                elif key == ord("T"):
-                    if mods & DUI_MOD_SHIFT != 0:
-                        self.reopen_tab()
-                    else:
-                        self.add_tab(self.tabs[self.active].location)
-                elif key == ord("L"):
+                id: str = self.commands.owner(chord)
+                if id == "new-tab":
+                    self.add_tab(self.tabs[self.active].location)
+                elif id == "reopen-tab":
+                    self.reopen_tab()
+                elif id == "close-tab":
+                    self.close_tab(self.active)
+                elif id in ["next-tab", "previous-tab"]:
+                    step: int = 1 if id == "next-tab" else -1
+                    self.activate((self.active + step + len(self.tabs)) % len(self.tabs))
+                elif id == "address":
                     pane: DesktopPane = self.tabs[self.active]
                     self.address = self.root if pane.location == "" else host.path_join(self.root, pane.location)
                     self.address_edit = True
                     self.address_focus = True
-                elif key == ord("H"):
+                elif id == "history":
                     self.open_history(ui)
-                elif key == ord("W"):
-                    self.close_tab(self.active)
-                elif key == DUI_KEY_TAB:
-                    step: int = -1 if mods & DUI_MOD_SHIFT != 0 else 1
-                    self.activate((self.active + step + len(self.tabs)) % len(self.tabs))
-                elif (self.filter_id == 0 or ui.focus_id != self.filter_id) and (self.address_id == 0 or ui.focus_id != self.address_id) and (self.search_id == 0 or ui.focus_id != self.search_id):
-                    current: DesktopPane = self.tabs[self.active]
-                    target: DesktopPane = current
-                    if self.preview_second and current.tab_id in self.splits and self.splits[current.tab_id].enabled:
-                        target = self.splits[current.tab_id].pane
-                    if key == ord("Z") and not self.files.busy():
-                        self.undo_latest(ui)
-                    elif key == ord("C") and mods & DUI_MOD_SHIFT != 0:
-                        self.copy_path_text(self.root, target.chosen())
-                    elif key == ord("C") or key == ord("X"):
-                        self.copy_selection(target, key == ord("X"))
-                    elif key == ord("V"):
-                        self.paste_selection(ui, target)
-                    elif key == ord("N") and mods & DUI_MOD_SHIFT != 0 and not self.files.busy() and target.mode != 3:
-                        self.files.open(ui, "mkdir", "", target.location)
-
+                    return
+                elif id != "" and not editing:
+                    self.selection_shortcut(ui, id, self.selected_pane())
+                    if len(ui.modals) > 0:
+                        return
             i += DUI_EV_STRIDE
 
     def reorder_tab(self, first: int, target: int) -> None:
@@ -1252,9 +1282,17 @@ class DesktopView:
         else:
             ui.label(tr("Tìm nhanh trong cửa sổ"))
             ui.begin_row()
+            choice: int = self.settings.launcher_key
             for i in range(len(LAUNCHER_KEYS)):
-                self.settings.launcher_key = ui.radio(tr(LAUNCHER_KEYS[i]), self.settings.launcher_key, i)
+                choice = ui.radio(tr(LAUNCHER_KEYS[i]), choice, i)
             ui.end_row()
+            if choice != self.settings.launcher_key:
+                owner: str = self.commands.owner(launcher_chord(choice))
+                if owner == "":
+                    self.settings.launcher_key = choice
+                    self.shortcut_notice = ""
+                else:
+                    self.shortcut_notice = tr("Tổ hợp này đã dùng cho ") + self.commands.caption(owner)
             ui.separator()
             enabled: bool = self.global_shortcut != 0
             if ui.checkbox(tr("Bật phím tắt toàn hệ thống"), enabled) != enabled:
@@ -1272,6 +1310,9 @@ class DesktopView:
                 self.shortcut_notice = ""
             if self.shortcut_notice != "":
                 ui.label_wrap(self.shortcut_notice, 0)
+            if ui.button(tr("Phím tắt lệnh…")):
+                self.load_command_chord()
+                ui.open_modal(COMMAND_SHORTCUTS)
         if self.settings_page != 2:
             self.shortcut_edit = False
             self.shortcut_capture = False
@@ -1299,6 +1340,8 @@ class DesktopView:
             chord: int = global_chord_from_text(self.shortcut_mod + 2, self.shortcut_key)
             if chord == 0:
                 self.shortcut_notice = tr("Phím chính không hợp lệ.")
+            elif self.commands.owner(chord) != "" and chord != self.settings.global_chord:
+                self.shortcut_notice = tr("Tổ hợp này đã dùng cho ") + self.commands.caption(self.commands.owner(chord))
             else:
                 self.shortcut_edit = False
                 self.shortcut_capture = False
@@ -1311,6 +1354,57 @@ class DesktopView:
             self.shortcut_edit = False
             self.shortcut_capture = False
         ui.end_row()
+
+    def reserved_shortcuts(self) -> list[int]:
+        """Protect both launcher bindings and any system chord still active."""
+        return [launcher_chord(self.settings.launcher_key), self.settings.global_chord, self.global_shortcut]
+
+    def load_command_chord(self) -> None:
+        chord: int = self.commands.bindings[COMMANDS[self.command_index].id]
+        self.command_value = command_chord_label(chord) if chord != 0 else ""
+        self.command_notice = ""
+
+    def save_command_chord(self, chord: int) -> None:
+        """Keep the previous assignment when a proposed chord is occupied."""
+        self.command_notice = self.commands.bind(COMMANDS[self.command_index].id, chord, self.reserved_shortcuts())
+        if self.command_notice == "":
+            self.load_command_chord()
+            self.command_notice = tr("Đã lưu phím tắt.")
+
+    def draw_command_shortcuts(self, ui: Ui) -> None:
+        """Edit command bindings with a platform-neutral shortcut spelling."""
+        if not ui.begin_modal(COMMAND_SHORTCUTS, 560):
+            return
+        ui.set_next_width_fill()
+        choice: int = ui.combo(tr("Lệnh"), self.command_index, [tr(command.title) for command in COMMANDS])
+        if choice != self.command_index:
+            self.command_index = choice
+            self.load_command_chord()
+        opts: DinLineOpts = DinLineOpts()
+        opts.placeholder = "Ctrl+J"
+        opts.width_pt = 220
+        opts.select_all_on_focus = True
+        ui.label(tr("Tổ hợp phím"))
+        self.command_value = din_line_edit(ui, "##command-shortcut", self.command_value, opts)[:48]
+        ui.inspect_label(ui.last.id, tr("Tổ hợp phím"))
+        ui.label_wrap(tr("Nhập Ctrl, Alt hoặc Shift cùng phím chính. F1–F12 và Delete có thể dùng riêng."), 0)
+        ui.begin_row()
+        if ui.button(tr("Lưu phím tắt")) or opts.submitted:
+            chord: int = command_chord_from_text(self.command_value)
+            if chord == 0:
+                self.command_notice = tr("Tổ hợp phím không hợp lệ.")
+            else:
+                self.save_command_chord(chord)
+        if ui.button(tr("Tắt phím tắt")):
+            self.save_command_chord(0)
+        if ui.button(tr("Về mặc định")):
+            self.save_command_chord(COMMANDS[self.command_index].chord)
+        ui.end_row()
+        if self.command_notice != "":
+            ui.label_wrap(self.command_notice, 0)
+        if ui.button(tr("Đóng trình sửa phím tắt")):
+            ui.close_modal()
+        ui.end_modal()
 
     def capture_global_chord(self, ui: Ui) -> None:
         """Accept one portable chord while the shortcut editor has focus."""
@@ -1914,20 +2008,20 @@ class DesktopView:
             ui.menu_separator()
             if ui.menu_item_enabled(tr("Tạo thư mục…"), pane.mode != 3 and idle):
                 verb = "mkdir"
-            if ui.menu_item_enabled(tr("Sao chép    Ctrl+C"), any_item):
+            if ui.menu_item_enabled(self.commands.caption("copy"), any_item):
                 clipboard_action = 1
-            if ui.menu_item_enabled(tr("Cắt    Ctrl+X"), any_item):
+            if ui.menu_item_enabled(self.commands.caption("cut"), any_item):
                 clipboard_action = 2
-            if ui.menu_item_enabled(tr("Dán    Ctrl+V"), (self.clipboard_native or len(self.clipboard_paths) > 0) and can_transfer):
+            if ui.menu_item_enabled(self.commands.caption("paste"), (self.clipboard_native or len(self.clipboard_paths) > 0) and can_transfer):
                 clipboard_action = 3
-            if ui.menu_item_enabled(tr("Sao chép đường dẫn    Ctrl+Shift+C"), any_item and self.clipboard_native):
+            if ui.menu_item_enabled(self.commands.caption("copy-path"), any_item and self.clipboard_native):
                 clipboard_action = 4
             ui.menu_separator()
-            if ui.menu_item_enabled(tr("Sao chép đến…"), any_item and can_transfer):
+            if ui.menu_item_enabled(self.commands.caption("copy-to"), any_item and can_transfer):
                 verb = "copy"
-            if ui.menu_item_enabled(tr("Di chuyển đến…"), any_item and can_transfer):
+            if ui.menu_item_enabled(self.commands.caption("move-to"), any_item and can_transfer):
                 verb = "move"
-            if ui.menu_item_enabled(tr("Đổi tên…"), item != "" and idle):
+            if ui.menu_item_enabled(self.commands.caption("rename"), item != "" and idle):
                 verb = "rename"
             if ui.menu_item_enabled(tr("Nén ZIP…"), any_item and idle):
                 verb = "compress"
@@ -1955,9 +2049,9 @@ class DesktopView:
             elif verb == "trash":
                 self.confirm_trash(ui, pane)
             elif verb != "":
-                if verb in ["copy", "move"] and (self.files.transfer_active() or len(self.transfer_queue) > 0):
-                    self.transfer_draft.open_items(ui, verb, pane.chosen(), destination)
-                elif verb in ["copy", "move", "compress", "extract"]:
+                if verb in ["copy", "move"]:
+                    self.begin_transfer_command(ui, pane, verb, destination)
+                elif verb in ["compress", "extract"]:
                     self.files.open_items(ui, verb, pane.chosen(), destination)
                 else:
                     self.files.open(ui, verb, item, pane.location if verb == "mkdir" else destination)
@@ -3319,6 +3413,7 @@ class DesktopView:
         self.draw_ext4_preview(ui)
         self.ext4.draw_editor(ui)
         self.draw_settings(ui)
+        self.draw_command_shortcuts(ui)
         self.draw_location_manager(ui, pane)
         network_path: str = self.network.draw(ui)
         if network_path != "":

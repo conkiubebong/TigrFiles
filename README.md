@@ -69,6 +69,8 @@ Mở **Cài đặt** trong menu trên dải tab. Mục **Giao diện** đổi n�
 
 Mục **Phím tắt** chọn **Ctrl+Space**, **Ctrl+K** hoặc **Tắt** cho Tìm nhanh trong cửa sổ. Chọn **Đổi tổ hợp toàn hệ thống**, nhập phím chính và chọn phím bổ trợ, hoặc dùng **Nhận phím bấm**. Có thể chọn Ctrl hoặc Alt cùng một chữ, số, Space hoặc F1–F12 và thêm Shift. Tổ hợp được lưu theo không gian làm việc. **Bật phím tắt toàn hệ thống** áp dụng cho phiên chạy hiện tại. Nếu tổ hợp mới đang bận, ứng dụng giữ tổ hợp đang hoạt động.
 
+Vào **Settings → Shortcuts → Command shortcuts…** để gán phím cho 18 lệnh trong cửa sổ. Chọn lệnh, nhập tổ hợp như **Ctrl+J** hoặc **F2**, rồi chọn **Save shortcut**. Có thể tắt hoặc đặt lại từng phím. Các phím được lưu theo không gian làm việc, hiện trong menu tệp khi áp dụng và được kiểm tra trùng với lệnh khác hoặc với Tìm nhanh.
+
 ## Cách hiển thị theo thư mục
 
 Trong menu **Sắp xếp**, chọn một trong năm cỡ hàng Danh sách và Cột với chiều cao 24, 28, 30, 40 hoặc 48 px. Chữ và biểu tượng đổi cỡ theo hàng. Giữ **Ctrl** và cuộn trong khung tệp để đổi cỡ hàng hoặc chọn một trong ba cỡ Lưới. Tigr Files lưu cỡ theo thư mục. Nút mũi tên vẫn mở cây thư mục tại chỗ.
@@ -212,7 +214,7 @@ Bộ phát sử dụng libmpv nạp khi cần. Trên Debian 13, cài gói `libmp
 
 ```powershell
 pwsh -File ./build.ps1
-Get-Content out/dist/SHA256SUMS-0.75.0
+Get-Content out/dist/SHA256SUMS-0.76.0
 ```
 
 Nếu checkout module nằm ở vị trí khác, truyền `-ModuleRoot` và `-HttpRepo`. Script kiểm SHA-256 của nguồn libwebp trước khi biên dịch bộ giải mã CPU đi kèm. Hai gói portable chứa bộ giải mã, tài sản giao diện, font DejaVu và thông báo giấy phép. Mỗi gói ghi phiên bản compiler, commit, target và thời điểm build trong `build.json`.

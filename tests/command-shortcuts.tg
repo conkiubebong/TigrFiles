@@ -1,0 +1,36 @@
+"""Verify canonical chords, collision checks and session restoration."""
+
+from command_shortcuts import CommandShortcuts, command_chord_from_event, command_chord_from_text, command_chord_label
+from daomaiui.core.types import DUI_KEY_DELETE, DUI_KEY_F1, DUI_KEY_TAB, DUI_MOD_CTRL, DUI_MOD_SHIFT
+
+def main() -> None:
+    shortcuts: CommandShortcuts = CommandShortcuts()
+    tab: int = command_chord_from_text(" ctrl + shift + tab ")
+    assert tab == command_chord_from_event(DUI_MOD_CTRL | DUI_MOD_SHIFT, DUI_KEY_TAB)
+    assert command_chord_label(tab) == "Ctrl+Shift+Tab"
+    assert command_chord_from_text("Delete") == command_chord_from_event(0, DUI_KEY_DELETE)
+    assert command_chord_from_text("F1") == command_chord_from_event(0, DUI_KEY_F1)
+    assert command_chord_from_text("A") == 0
+    assert command_chord_from_text("Ctrl+Ctrl+J") == 0
+    assert command_chord_from_text("Ctrl+Esc") == 0
+    assert command_chord_from_text("") == 0
+    original: int = command_chord_from_text("Ctrl+T")
+    close: int = command_chord_from_text("Ctrl+W")
+    launcher: int = command_chord_from_text("Ctrl+Space")
+    assert shortcuts.bind("new-tab", close, [launcher]) != ""
+    assert shortcuts.bind("new-tab", launcher, [launcher]) != ""
+    assert shortcuts.owner(original) == "new-tab"
+    assert shortcuts.bind("close-tab", 0, [launcher]) == ""
+    assert shortcuts.bind("new-tab", close, [launcher]) == ""
+    assert shortcuts.bind("close-tab", original, [launcher]) == ""
+    reloaded: CommandShortcuts = CommandShortcuts()
+    reloaded.restore(shortcuts.record().split("|"), [launcher])
+    assert reloaded.owner(close) == "new-tab"
+    assert reloaded.owner(original) == "close-tab"
+    reloaded.restore(["command-shortcuts", "new-tab=" + str(launcher)], [launcher])
+    assert reloaded.owner(close) == "new-tab"
+    reloaded.restore(["command-shortcuts", "new-tab=invalid"], [])
+    assert reloaded.owner(close) == "new-tab"
+    print("Command chord normalization, collisions and saved overrides passed")
+
+main()

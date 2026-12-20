@@ -1,0 +1,158 @@
+"""Persistent command bindings shared by the Win32 and X11 workspace."""
+
+from app_locale import tr
+from daomaiui.core.types import DUI_KEY_DELETE, DUI_KEY_ENTER, DUI_KEY_TAB
+from workspace_settings import global_chord_from_event, global_chord_from_text, global_chord_label
+
+COMMAND_SHORTCUTS = "Phím tắt lệnh"
+
+class Command:
+    """One workspace action, with a stable session identifier and default chord."""
+
+    id: str
+    title: str
+    chord: int
+
+    def __init__(self, id: str, title: str, chord: int = 0) -> None:
+        self.id = id
+        self.title = title
+        self.chord = chord
+
+def valid_command_chord(chord: int) -> bool:
+    """Reserve typing keys without Ctrl or Alt for normal text entry."""
+    mods: int = chord // 256
+    code: int = chord % 256
+    if mods < 0 or mods > 7:
+        return False
+    if code == 127 or 112 <= code <= 123:
+        return True
+    return mods >= 2 and (code in [9, 13, 32] or 48 <= code <= 57 or 65 <= code <= 90)
+
+def command_chord_from_text(value: str) -> int:
+    """Parse a shortcut written as modifier names followed by the key."""
+    value = value.strip().upper()
+    if value == "":
+        return 0
+    parts: list[str] = value.split("+")
+    mods: int = 0
+    for part in parts[:-1]:
+        name: str = part.strip()
+        bit: int = 1 if name == "SHIFT" else 2 if name == "CTRL" else 4 if name == "ALT" else 0
+        if bit == 0 or mods & bit != 0:
+            return 0
+        mods |= bit
+    name: str = parts[-1].strip()
+    code: int = 9 if name == "TAB" else 13 if name == "ENTER" else 127 if name == "DELETE" else global_chord_from_text(2, name) % 256
+    chord: int = mods * 256 + code
+    return chord if valid_command_chord(chord) else 0
+
+def command_chord_from_event(mods: int, key: int) -> int:
+    """Map DaoMaiUI events to the same stable chord encoding."""
+    code: int = 9 if key == DUI_KEY_TAB else 13 if key == DUI_KEY_ENTER else 127 if key == DUI_KEY_DELETE else global_chord_from_event(2, key) % 256
+    chord: int = mods * 256 + code
+    return chord if valid_command_chord(chord) else 0
+
+def command_chord_label(chord: int) -> str:
+    """Show special key names and the localized disabled state."""
+    if chord == 0:
+        return tr("Tắt")
+    code: int = chord % 256
+    if code not in [9, 13, 127]:
+        return global_chord_label(chord)
+    prefix: str = global_chord_label(chord - code + 65)[:-1]
+    return prefix + ("Tab" if code == 9 else "Enter" if code == 13 else "Delete")
+
+COMMANDS: list[Command] = [
+    Command("new-tab", "Tab mới", command_chord_from_text("Ctrl+T")),
+    Command("reopen-tab", "Mở lại tab vừa đóng", command_chord_from_text("Ctrl+Shift+T")),
+    Command("close-tab", "Đóng tab", command_chord_from_text("Ctrl+W")),
+    Command("next-tab", "Tab kế tiếp", command_chord_from_text("Ctrl+Tab")),
+    Command("previous-tab", "Tab trước", command_chord_from_text("Ctrl+Shift+Tab")),
+    Command("address", "Nhập địa chỉ", command_chord_from_text("Ctrl+L")),
+    Command("history", "Lịch sử thao tác", command_chord_from_text("Ctrl+H")),
+    Command("undo", "Hoàn tác", command_chord_from_text("Ctrl+Z")),
+    Command("copy", "Sao chép", command_chord_from_text("Ctrl+C")),
+    Command("cut", "Cắt", command_chord_from_text("Ctrl+X")),
+    Command("paste", "Dán", command_chord_from_text("Ctrl+V")),
+    Command("copy-path", "Sao chép đường dẫn", command_chord_from_text("Ctrl+Shift+C")),
+    Command("new-folder", "Tạo thư mục…", command_chord_from_text("Ctrl+Shift+N")),
+    Command("properties", "Thuộc tính…", command_chord_from_text("Alt+Enter")),
+    Command("trash", "Chuyển vào Thùng rác…", command_chord_from_text("Delete")),
+    Command("rename", "Đổi tên…"),
+    Command("copy-to", "Sao chép đến…"),
+    Command("move-to", "Di chuyển đến…"),
+]
+
+class CommandShortcuts:
+    """Hold the effective bindings and persist only overrides."""
+
+    bindings: dict[str, int]
+
+    def __init__(self) -> None:
+        self.bindings = {}
+        self.reset()
+
+    def reset(self) -> None:
+        """Restore the shipped shortcut for every command."""
+        for command in COMMANDS:
+            self.bindings[command.id] = command.chord
+
+    def owner(self, chord: int) -> str:
+        """Look up an enabled chord, returning an empty command for unknown keys."""
+        if chord != 0:
+            for command in COMMANDS:
+                if self.bindings[command.id] == chord:
+                    return command.id
+        return ""
+
+    def caption(self, id: str) -> str:
+        """Keep menu hints synchronized with the active binding."""
+        for command in COMMANDS:
+            if command.id == id:
+                chord: int = self.bindings[id]
+                return tr(command.title) + ("    " + command_chord_label(chord) if chord != 0 else "")
+        return ""
+
+    def bind(self, id: str, chord: int, reserved: list[int]) -> str:
+        """Apply a valid unclaimed chord or return a localized explanation."""
+        if id not in self.bindings or (chord != 0 and not valid_command_chord(chord)):
+            return tr("Tổ hợp phím không hợp lệ.")
+        if chord != 0 and chord in reserved and self.bindings[id] != chord:
+            return tr("Tổ hợp này đã dùng cho Tìm nhanh.")
+        other: str = self.owner(chord)
+        if other != "" and other != id:
+            return tr("Tổ hợp này đã dùng cho ") + self.caption(other)
+        self.bindings[id] = chord
+        return ""
+
+    def record(self) -> str:
+        """Serialize modified commands in their stable display order."""
+        rows: list[str] = ["command-shortcuts"]
+        for command in COMMANDS:
+            if self.bindings[command.id] != command.chord:
+                rows.append(command.id + "=" + str(self.bindings[command.id]))
+        return "|".join(rows)
+
+    def restore(self, fields: list[str], reserved: list[int]) -> None:
+        """Validate the full record before applying changes, including swapped bindings."""
+        changed: dict[str, int] = {}
+        try:
+            for field in fields[1:]:
+                pair: list[str] = field.split("=")
+                if len(pair) != 2 or pair[0] in changed:
+                    return
+                if pair[0] in self.bindings:
+                    changed[pair[0]] = int(pair[1])
+            seen: dict[int, bool] = {}
+            for command in COMMANDS:
+                chord: int = changed[command.id] if command.id in changed else command.chord
+                if chord == 0:
+                    continue
+                if not valid_command_chord(chord) or chord in seen or (chord != command.chord and chord in reserved):
+                    return
+                seen[chord] = True
+        except Exception:
+            return
+        self.reset()
+        for id in changed:
+            self.bindings[id] = changed[id]
