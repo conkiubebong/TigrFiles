@@ -40,6 +40,8 @@ from archive_smoke import ArchiveSmoke
 from clipboard_smoke import ClipboardSmoke
 from history_smoke import HistorySmoke
 from workspace_settings import global_chord_label
+from tab_window_host import tab_window_pid
+from tab_windows import TAB_WINDOW_READY, tab_window_state
 from desktop_view import DesktopView, ACCENT, ACTIVE, BG, INK, LINE, MUTED, SURFACE
 
 def update_global_shortcut(window: UiWindow, app: DesktopView, chord: int) -> None:
@@ -102,7 +104,8 @@ def main() -> None:
     browse_zip: bool = len(args) > 0 and args[0] == "--browse-zip"
     launch_search: bool = len(args) > 0 and args[0] == "--launcher"
     global_shortcut: bool = len(args) > 0 and args[0] == "--global-shortcut"
-    if select_target or browse_zip or launch_search or global_shortcut:
+    detached_tab: bool = len(args) > 0 and args[0] == "--tab-window"
+    if select_target or browse_zip or launch_search or global_shortcut or detached_tab:
         args = args[1:]
     literal_path: bool = len(args) > 0 and args[0] == "--"
     if literal_path:
@@ -110,6 +113,8 @@ def main() -> None:
     if len(args) < 1 or (not literal_path and args[0] in ["--help", "--version"]):
         print("Tigr Files " + BUILD_INFO)
         print("Usage: tigr-files [--select | --browse-zip | --launcher | --global-shortcut] [--] PATH [--inspect PORT | --smoke OUTPUT_PREFIX | --smoke-ops OUTPUT_PREFIX | --smoke-layout OUTPUT_PREFIX | --smoke-media OUTPUT_PREFIX | --smoke-batch OUTPUT_PREFIX]")
+        return
+    if detached_tab and (not literal_path or (len(args) != 1 and (len(args) != 3 or args[1] != "--inspect"))):
         return
     root: str = ""
     launch_item: str = ""
@@ -119,6 +124,8 @@ def main() -> None:
         info = host.lstat(target_path)
         if not info.is_file() and not info.is_dir():
             raise ValueError("Choose an existing file or folder")
+        if detached_tab and not info.is_dir():
+            return
         zip_path: bool = info.is_file() and host.path_ext(target_path).lower() == ".zip"
         if browse_zip and not zip_path:
             print(tr("Hãy chọn tệp ZIP."))
@@ -134,6 +141,11 @@ def main() -> None:
     except Exception:
         print("Choose an existing file or folder")
         return
+    handed_off: list[str] = []
+    if detached_tab:
+        handed_off = tab_window_state(root)
+        if len(handed_off) == 0:
+            return
     window: UiWindow = UiWindow()
     if not window.open("Tigr Files", 1240, 780):
         print("No native display. Run the Web launcher instead.")
@@ -168,7 +180,9 @@ def main() -> None:
     smoke_session: bool = len(args) == 3 and args[1] in ["--smoke-session-write", "--smoke-session-read"]
     directory: str = args[2] if smoke_session or smoke_reveal else args[4] if smoke_locations or smoke_mount else args[3] if smoke_history or smoke_trash else workspace_state_directory() if persistent else ""
     session: SessionStore = SessionStore(root, directory)
-    if persistent:
+    if detached_tab:
+        app.restore_tab_window(handed_off)
+    elif persistent:
         app.restore_session(session.load())
     if persistent or smoke_history or smoke_trash:
         app.history.load(session)
@@ -208,6 +222,7 @@ def main() -> None:
     if launch_search:
         app.open_launcher(ui)
     inspect: bool = len(args) == 3 and args[1] == "--inspect"
+    app.tab_windows.inspect = inspect
     if global_shortcut:
         update_global_shortcut(window, app, app.settings.global_chord)
         print("Global " + global_chord_label(app.global_shortcut) + " registered" if app.global_shortcut != 0 else app.files.notice)
@@ -293,6 +308,7 @@ def main() -> None:
         if watch_volumes and tigr_volume_watch_poll(volume_handle) != i32(0):
             app.machine_places.request(False, 250)
         app.poll_files()
+        app.poll_tab_windows()
         ui.begin_frame(frame)
         if app.global_shortcut != 0 and poll_global_shortcut(window) and len(ui.modals) == 0:
             app.open_launcher(ui)
@@ -304,6 +320,8 @@ def main() -> None:
             app.shortcut_request = -1
         present(window, pixels, ui.draw, app.media.images)
         count += 1
+        if detached_tab and count == 1:
+            print(TAB_WINDOW_READY + str(tab_window_pid()))
         if server.fd >= 0:
             poll_inspector(server, token, ui, pixels)
         if app.requested_root != "":
@@ -319,12 +337,13 @@ def main() -> None:
                     raise ValueError(tr("Thư mục không còn truy cập được."))
                 if item != "":
                     resolve(target, item)
-                if not session.save(app.session_state()):
+                if not detached_tab and not session.save(app.session_state()):
                     raise ValueError(tr("Không thể lưu phiên làm việc."))
                 next_app: DesktopView = DesktopView(target, font_id)
                 next_session: SessionStore = SessionStore(target, directory)
                 next_app.restore_session(next_session.load())
                 next_app.history.load(next_session)
+                next_app.tab_windows = app.tab_windows
                 next_app.text_editor = app.text_editor
                 next_app.ext4 = app.ext4
                 next_app.machine_places = app.machine_places
@@ -391,6 +410,7 @@ def main() -> None:
             print("DaoMaiUI native smoke passed")
             break
     app.search.close()
+    app.tab_windows.close()
     app.close_folder_workers()
     app.machine_places.tree.job.close()
     app.machine_places.inventory.close()
@@ -404,7 +424,7 @@ def main() -> None:
     app.files.request_archive_cancel()
     while app.files.running:
         app.poll_files(50)
-    saved: bool = not persistent or session.save(app.session_state())
+    saved: bool = not persistent or detached_tab or session.save(app.session_state())
     if not saved:
         print(tr("Không thể lưu phiên làm việc."))
     if smoke_session:

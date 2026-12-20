@@ -36,6 +36,22 @@ def encode_path(relative: str) -> str:
     """Encode a relative name for writing to a line-oriented state file."""
     return bytes_to_hex(utf8(relative))
 
+def encode_navigation(paths: list[str]) -> str:
+    """Carry the newest sixteen entries, including the workspace root."""
+    return ",".join(["p" + encode_path(path) for path in paths[max(0, len(paths) - 16):]])
+
+def decode_navigation(root: str, encoded: str) -> list[str]:
+    """Restore only navigation entries that still point inside the workspace."""
+    paths: list[str] = []
+    entries: list[str] = encoded.split(",")
+    if len(entries) <= 16:
+        for entry in entries:
+            if entry.startswith("p"):
+                path: str = decode_path(entry[1:])
+                if folder_available(root, path):
+                    paths.append(path)
+    return paths
+
 def encode_column_trail(trail: list[str], budget: int) -> str:
     """Record a prefix of the route that fits in the bounded workspace state."""
     parts: list[str] = []

@@ -14,6 +14,7 @@ from daomaiui.core.types import DUI_EV_KEY_DOWN, DUI_EV_WHEEL, DUI_EV_STRIDE, DU
 from daomaiui.views.columns import DvwColumns, dvw_columns_begin, dvw_columns_level, dvw_columns_count, dvw_columns_next, dvw_columns_end, dvw_columns_select
 from file_dialog import FileDialog, verb_label
 from transfer_batch import TransferBatch
+from tab_windows import TabWindows
 from command_shortcuts import COMMANDS, COMMAND_SHORTCUTS, CommandShortcuts, command_chord_from_event, command_chord_from_text, command_chord_label
 from workspace_history import HistoryEntry, WorkspaceHistory
 from workspace_search import WorkspaceSearch
@@ -31,7 +32,7 @@ from search_worker import SEARCH_PLACES
 from tigr_http._bytes import utf8
 from folder_order import DENSITY_LABELS, GRID_SIZE_LABELS, DATE_GROUPS, GROUP_LABELS, SORT_LABELS, TYPE_GROUPS, FolderOrder, calendar_day, modified_text
 from browser_calendar import current_seconds
-from workspace_session import MAX_PINS, MAX_RECENT, MAX_TABS, MAX_STATE, MAX_COLUMN_STATE, decode_column_trail, encode_column_trail, encode_path, folder_available, restore_location
+from workspace_session import MAX_PINS, MAX_RECENT, MAX_TABS, MAX_STATE, MAX_COLUMN_STATE, decode_column_trail, encode_column_trail, decode_navigation, encode_navigation, encode_path, folder_available, restore_location
 from ext4_image import image_name
 from ext4_media import EXT4_MEDIA
 from ext4_panel import EXT4, Ext4Panel
@@ -220,6 +221,8 @@ class DesktopView:
     active: int
     tab_first: int
     next_tab_id: int
+    tab_windows: TabWindows
+    tab_menu_id: int
     restore_tabs: list[DesktopPane]
     sidebar_open: bool
     side_width: int
@@ -327,6 +330,8 @@ class DesktopView:
         self.active = 0
         self.tab_first = 0
         self.next_tab_id = 1
+        self.tab_windows = TabWindows()
+        self.tab_menu_id = -1
         self.restore_tabs = []
         self.sidebar_open = True
         self.side_width = 184
@@ -524,11 +529,13 @@ class DesktopView:
             self.next_tab_id = len(restored)
             self.activate(max(0, min(active, len(restored) - 1)))
 
-    def session_state(self) -> str:
+    def session_state(self, tab_index: int = -1) -> str:
         """Capture layout and navigable paths without storing search terms."""
+        tabs: list[DesktopPane] = self.tabs if tab_index < 0 else [self.tabs[tab_index]]
+        active: int = self.active if tab_index < 0 else 0
         flags: str = ("s" if self.sidebar_open else "") + ("p" if self.show_preview else "") + ("d" if self.night else "")
-        rows: list[str] = ["layout|" + str(self.active) + "|" + str(self.side_width) + "|" + str(self.preview_width) + "|" + flags, self.settings.record(), self.settings.global_record(), self.settings.file_view_record(), self.settings.transfer_record(), self.commands.record()]
-        for tab in self.tabs:
+        rows: list[str] = ["layout|" + str(active) + "|" + str(self.side_width) + "|" + str(self.preview_width) + "|" + flags, self.settings.record(), self.settings.global_record(), self.settings.file_view_record(), self.settings.transfer_record(), self.commands.record()]
+        for tab in tabs:
             line: str = "tab|" + str(tab.mode) + "|" + encode_path(tab.location)
             if tab.tab_id in self.splits:
                 split: TabSplit = self.splits[tab.tab_id]
@@ -536,6 +543,12 @@ class DesktopView:
             else:
                 line += "|none||0|0"
             rows.append(line)
+            if tab_index >= 0:
+                rows.append(self.tab_window_pane(tab, 0))
+                if tab.tab_id in self.splits:
+                    rows.append(self.tab_window_pane(self.splits[tab.tab_id].pane, 1))
+                if tab_index == self.active and self.preview_second:
+                    rows.append("tab-window-focus|1")
         for folder in self.orders:
             order: FolderOrder = self.orders[folder]
             rows.append("order|" + encode_path(folder) + "|" + str(order.sort_field) + "|" + str(int(order.reverse)) + "|" + str(order.group))
@@ -555,8 +568,8 @@ class DesktopView:
         header_size: int = len("TIGR-FILES-SESSION-1|\n") + len(encode_path(identity))
         column_budget: int = min(MAX_COLUMN_STATE, MAX_STATE - len(utf8(base)) - header_size)
         routes: list[str] = []
-        for index in range(len(self.tabs)):
-            tab: DesktopPane = self.tabs[index]
+        for index in range(len(tabs)):
+            tab: DesktopPane = tabs[index]
             for side in range(2):
                 viewer: DesktopPane = tab
                 if side == 1:
@@ -570,6 +583,30 @@ class DesktopView:
                         routes.append(prefix + trail + "\n")
                         column_budget -= len(prefix) + len(trail) + 1
         return base + "".join(routes)
+
+    def tab_window_pane(self, pane: DesktopPane, side: int) -> str:
+        """Record window handoff details that are intentionally private to a live tab."""
+        selected: str = pane.selected_item() if pane.mode < 2 else ""
+        return "tab-window-pane|" + str(side) + "|" + encode_path(pane.filter[:512]) + "|" + encode_path(selected) + "|" + encode_navigation(pane.back_stack) + "|" + encode_navigation(pane.forward_stack)
+
+    def restore_tab_window(self, lines: list[str]) -> None:
+        """Restore the tab, split, column trail and live navigation history."""
+        self.restore_session(lines)
+        for line in lines:
+            fields: list[str] = line.split("|")
+            if fields[0] == "tab-window-focus" and len(fields) == 2 and fields[1] == "1":
+                self.preview_second = 0 in self.splits and self.splits[0].enabled
+            if fields[0] != "tab-window-pane" or len(fields) != 6 or fields[1] not in ["0", "1"]:
+                continue
+            pane: DesktopPane = self.tabs[0]
+            if fields[1] == "1":
+                if pane.tab_id not in self.splits:
+                    continue
+                pane = self.splits[pane.tab_id].pane
+            pane.filter = decode_path(fields[2], 2048)
+            pane.pending_reveal = decode_path(fields[3])
+            pane.back_stack = decode_navigation(self.root, fields[4])
+            pane.forward_stack = decode_navigation(self.root, fields[5])
 
     def activate(self, index: int) -> None:
         """Switch to a tab without discarding its view or history."""
@@ -635,12 +672,43 @@ class DesktopView:
             if expired in self.splits:
                 del self.splits[expired]
             self.restore_tabs = self.restore_tabs[1:]
+        self.remove_tab(index)
+
+    def remove_tab(self, index: int) -> None:
+        """Remove a tab after closing it or handing it to another window."""
         self.tabs = self.tabs[0:index] + self.tabs[index + 1:]
         if len(self.tabs) == 0:
             self.add_tab("")
         else:
             next: int = self.active - 1 if self.active > index else self.active
             self.activate(min(next, len(self.tabs) - 1))
+
+    def can_detach_tab(self, index: int) -> bool:
+        """Only move available tabs with a stable workspace and another tab left."""
+        return len(self.tabs) > 1 and 0 <= index < len(self.tabs) and self.requested_root == "" and not self.tab_windows.pending(self.tabs[index].tab_id)
+
+    def detach_tab(self, index: int) -> None:
+        """Request a new window without removing the source tab on launch failure."""
+        if self.can_detach_tab(index):
+            if not self.tab_windows.start(self.root, self.tabs[index].tab_id, self.session_state(index)):
+                self.files.notice = tr("Không mở được cửa sổ mới.")
+
+    def poll_tab_windows(self) -> None:
+        """Remove only the original, unchanged tab once the second window has painted."""
+        for job in self.tab_windows.poll():
+            if not job.ready:
+                self.files.notice = tr("Không mở được cửa sổ mới.")
+                continue
+            for index in range(len(self.tabs)):
+                if self.tabs[index].tab_id != job.tab:
+                    continue
+                if len(self.tabs) > 1 and self.session_state(index) == job.snapshot:
+                    if job.tab in self.splits:
+                        del self.splits[job.tab]
+                    self.remove_tab(index)
+                else:
+                    self.files.notice = tr("Tab đã thay đổi khi mở cửa sổ mới. Cả hai bản vẫn đang mở.")
+                break
 
     def reopen_tab(self) -> None:
         """Restore the last closed tab with its path and view state."""
@@ -1046,11 +1114,18 @@ class DesktopView:
             if ui.last.middle_clicked:
                 self.close_tab(i)
                 return
+            if ui.last.secondary_clicked:
+                self.tab_menu_id = pane.tab_id
+                ui.open_popup_at("tab-actions", ui.pointer_x, ui.pointer_y)
             if pane.mode != 3:
                 self.files_drag.target(pane.location, 3, x + 3, 18, tab_w - 33, 35)
             if ui.last.drag_released:
-                reorder_from = i
-                reorder_to = max(self.tab_first, min(end - 1, self.tab_first + (ui.pointer_x - first_x) // tab_w))
+                outside: bool = ui.pointer_y < 0 or ui.pointer_y >= 88 or ui.pointer_x < 0 or ui.pointer_x >= width
+                if outside:
+                    self.detach_tab(i)
+                else:
+                    reorder_from = i
+                    reorder_to = max(self.tab_first, min(end - 1, self.tab_first + (ui.pointer_x - first_x) // tab_w))
             file_icon(ui, x + 10, 26, "folder")
             label(ui, x + 35, 27, tab_w - 66, pane.name(), self.small, INK if active else MUTED)
             if tab_close(ui, "close-tab-" + str(pane.tab_id), pane.name(), x + tab_w - 30, 20):
@@ -1066,6 +1141,13 @@ class DesktopView:
             self.open_launcher(ui)
         if action(ui, "tab-overflow", "⌄", width - 44, 17, 33, 33, self.font, len(self.tabs) > slots):
             ui.open_popup("tabs")
+        if ui.begin_popup("tab-actions"):
+            for index in range(len(self.tabs)):
+                if self.tabs[index].tab_id == self.tab_menu_id:
+                    if ui.menu_item_enabled(tr("Chuyển tab sang cửa sổ mới"), self.can_detach_tab(index)):
+                        self.detach_tab(index)
+                    break
+            ui.end_popup()
         if ui.begin_popup("tabs"):
             for index in range(len(self.tabs)):
                 ui.push_id_int(self.tabs[index].tab_id)
@@ -1074,6 +1156,8 @@ class DesktopView:
                 ui.pop_id()
             if ui.menu_item_enabled(tr("Mở lại tab vừa đóng"), len(self.restore_tabs) > 0):
                 self.reopen_tab()
+            if ui.menu_item_enabled(tr("Chuyển tab sang cửa sổ mới"), self.can_detach_tab(self.active)):
+                self.detach_tab(self.active)
             ui.menu_separator()
             if ui.menu_item(self.settings.launcher_label()):
                 self.open_launcher(ui)
@@ -1445,7 +1529,7 @@ class DesktopView:
 
     def request_workspace(self, root: str, path: str = "", folder: bool = False) -> bool:
         """Request a workspace switch once the current file queue is idle."""
-        if self.files.busy() or len(self.transfer_queue) > 0 or self.shell.running:
+        if self.files.busy() or len(self.transfer_queue) > 0 or self.shell.running or self.tab_windows.pending():
             self.files.notice = tr("Hãy đợi thao tác hiện tại hoàn tất.")
             return False
         self.requested_root = root

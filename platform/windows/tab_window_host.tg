@@ -1,0 +1,21 @@
+"""Read a tab handoff from the process that opened this Win32 window."""
+
+from daomaiui.debug.mcp.mcp_stdin import prepare_input, read_byte
+from win32.process import process_id
+
+def read_tab_handoff(limit: int) -> list[int]:
+    """Read at most one bounded packet from the launcher's binary input."""
+    prepare_input()
+    data: list[int] = []
+    for i in range(limit + 1):
+        byte: int = read_byte()
+        if byte < 0:
+            return data
+        if i == limit:
+            return []
+        data.append(byte)
+    return []
+
+def tab_window_pid() -> int:
+    """Identify the native window process in diagnostic output."""
+    return process_id()
