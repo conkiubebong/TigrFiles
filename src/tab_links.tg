@@ -1,12 +1,13 @@
-"""Exchange tab snapshots between running windows in the same workspace."""
+"""Exchange tab snapshots between running windows with overlapping workspaces."""
 
 import browser_host as host
 from browser_calendar import current_seconds
 from browser_core import decode_path
-from file_operations import rename_unoccupied
+from file_operations import rename_unoccupied, same_path
 from hexcodec import bytes_to_hex
 from tab_window_host import create_tab_link_directory, private_tab_link_directory, tab_window_pid
 from tab_windows import TAB_WINDOW_HEADER, decode_tab_window_state
+from tab_rebase import rebase_tab_state, tab_roots_overlap
 from tigr_http._bytes import decode_all, utf8, utf8_valid
 from tigrfs.path import is_abs
 from workspace_session import MAX_STATE, encode_path
@@ -50,11 +51,13 @@ class TabPeer:
     id: str
     title: str
     pid: str
+    root: str
 
-    def __init__(self, id: str, title: str, pid: str) -> None:
+    def __init__(self, id: str, title: str, pid: str, root: str) -> None:
         self.id = id
         self.title = title
         self.pid = pid
+        self.root = root
 
 class TabOffer:
     """Retain the source snapshot until the target paints the imported tab."""
@@ -64,13 +67,15 @@ class TabOffer:
     address: str
     deadline: int
     ready: bool
+    cross_root: bool
 
-    def __init__(self, tab: int, snapshot: str, address: str) -> None:
+    def __init__(self, tab: int, snapshot: str, address: str, cross_root: bool) -> None:
         self.tab = tab
         self.snapshot = snapshot
         self.address = address
         self.deadline = host.monotonic_millis() + OFFER_TTL * 1000
         self.ready = False
+        self.cross_root = cross_root
 
 class IncomingTab:
     """One claimed request and its decoded single-tab state."""
@@ -154,22 +159,26 @@ class TabLinks:
             pass
 
     def peer(self, id: str) -> TabPeer | None:
-        """Resolve one live registration for this workspace only."""
+        """Resolve a live registration whose root overlaps this workspace."""
         if self.directory == "" or id == self.id or not link_id(id):
             return None
         path: str = host.path_join(self.directory, id)
         if not private_tab_link_directory(path):
             return None
         data: list[str] = read_record(host.path_join(path, "live"), MAX_STATE, LINK_TTL).split("\n")
-        if len(data) != 4 or data[0] != self.identity or len(data[2]) > 12 or data[2] == "" or data[3] != "":
+        if len(data) != 4 or len(data[2]) > 12 or data[2] == "" or data[3] != "":
             return None
         for digit in data[2]:
             if digit < "0" or digit > "9":
                 return None
-        title: str = decode_path(data[1], 512)
-        if title == "" or chr(0) in title:
-            return None
-        return TabPeer(id, title, data[2])
+        try:
+            title: str = decode_path(data[1], 512)
+            root: str = decode_path(data[0])
+            if title != "" and chr(0) not in title and chr(0) not in root and is_abs(root, host.IS_WINDOWS) and tab_roots_overlap(self.root, root):
+                return TabPeer(id, title, data[2], root)
+        except Exception:
+            pass
+        return None
 
     def discover(self) -> None:
         """Refresh picker choices from current registrations."""
@@ -195,20 +204,45 @@ class TabLinks:
         return False
 
     def send(self, peer_id: str, tab: int, snapshot: str, drop_x: int = -1) -> bool:
-        """Publish a request only to a live receiver for this workspace."""
-        if len(self.offers) >= MAX_OFFERS or self.pending(tab) or self.peer(peer_id) is None:
+        """Publish a request for the observed receiver root and retain the original state."""
+        if len(self.offers) >= MAX_OFFERS or self.pending(tab):
+            return False
+        peer: TabPeer | None = self.peer(peer_id)
+        if peer is None:
             return False
         try:
             route: str = self.id if drop_x < 0 else self.id + "|" + str(min(drop_x, 99999))
-            data: list[int] = utf8(route + "\n" + TAB_WINDOW_HEADER + "\n" + snapshot)
+            roots: str = "roots|" + encode_path(self.root) + "|" + encode_path(peer.root)
+            data: list[int] = utf8(route + "\n" + TAB_WINDOW_HEADER + "\n" + roots + "\n" + snapshot)
             if len(data) > MAX_STATE:
                 return False
             address: str = host.path_join(host.path_join(self.directory, peer_id), bytes_to_hex(host.os_random_bytes(16)))
             host.write_atomic(address + ".offer", data, 384)
-            self.offers.append(TabOffer(tab, snapshot, address))
+            self.offers.append(TabOffer(tab, snapshot, address, not same_path(peer.root, self.root)))
             return True
         except Exception:
             return False
+
+    def accept_snapshot(self, peer: TabPeer, text: str) -> list[str]:
+        """Verify sender and intended receiver roots before interpreting tab paths."""
+        start: int = len(TAB_WINDOW_HEADER) + 1
+        if not text.startswith(TAB_WINDOW_HEADER + "\nroots|"):
+            return decode_tab_window_state(self.root, utf8(text)) if same_path(self.root, peer.root) else []
+        try:
+            end: int = text[start:].find("\n")
+            if end < 0:
+                return []
+            fields: list[str] = text[start:start + end].split("|")
+            if len(fields) != 3:
+                return []
+            source: str = decode_path(fields[1])
+            target: str = decode_path(fields[2])
+            if not same_path(source, peer.root) or not same_path(target, self.root):
+                return []
+            packet: list[int] = utf8(text)
+            return decode_tab_window_state(self.root, packet) if same_path(source, self.root) else rebase_tab_state(source, self.root, packet)
+        except Exception:
+            return []
 
     def results(self) -> list[TabOffer]:
         """Publish acknowledgements to the UI and clear finished outgoing records."""
@@ -250,9 +284,10 @@ class TabLinks:
                 end: int = text.find("\n")
                 if 32 <= end <= 38:
                     route: list[str] = text[:end].split("|")
-                    if self.peer(route[0]) is not None:
+                    peer: TabPeer | None = self.peer(route[0])
+                    if peer is not None:
                         if len(route) == 1:
-                            return IncomingTab(address, decode_tab_window_state(self.root, utf8(text[end + 1:])))
+                            return IncomingTab(address, self.accept_snapshot(peer, text[end + 1:]))
                         if len(route) == 2 and 1 <= len(route[1]) <= 5:
                             drop_x: int = 0
                             for digit in route[1]:
@@ -261,7 +296,7 @@ class TabLinks:
                                     break
                                 drop_x = drop_x * 10 + ord(digit) - ord("0")
                             if drop_x >= 0:
-                                return IncomingTab(address, decode_tab_window_state(self.root, utf8(text[end + 1:])), drop_x)
+                                return IncomingTab(address, self.accept_snapshot(peer, text[end + 1:]), drop_x)
                 self.finish(address, False)
         except Exception:
             pass

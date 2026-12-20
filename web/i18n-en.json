@@ -73,6 +73,8 @@
   "Cửa sổ nhận tab": "Destination window",
   "Chuyển tab sang cửa sổ đang mở…": "Move tab to open window…",
   "Chuyển tab sang cửa sổ đang mở": "Move tab to open window",
+  "Không có cửa sổ đang mở với thư mục gốc phù hợp.": "No open window has a compatible workspace root.",
+  "Cửa sổ đích không nhận tab. Các thư mục và lịch sử phải nằm trong phạm vi đích.": "The window did not accept the tab. Its folders and navigation history must be inside the destination workspace.",
   "Cửa sổ đích không nhận tab.": "The destination window did not accept the tab.",
   "Không có cửa sổ khác đang mở cùng không gian làm việc.": "No other windows are open for this workspace.",
   "Làm mới cửa sổ": "Refresh windows",

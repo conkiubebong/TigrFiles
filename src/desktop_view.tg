@@ -876,7 +876,8 @@ class DesktopView:
         for job in self.tab_windows.poll():
             self.complete_tab_move(job.tab, job.snapshot, job.ready, "Không mở được cửa sổ mới.")
         for offer in self.tab_links.results():
-            self.complete_tab_move(offer.tab, offer.snapshot, offer.ready, "Cửa sổ đích không nhận tab.")
+            failure: str = "Cửa sổ đích không nhận tab. Các thư mục và lịch sử phải nằm trong phạm vi đích." if offer.cross_root else "Cửa sổ đích không nhận tab."
+            self.complete_tab_move(offer.tab, offer.snapshot, offer.ready, failure)
 
     def complete_tab_move(self, tab: int, snapshot: str, ready: bool, failure: str) -> None:
         """Preserve the source when a transfer fails or its live state has changed."""
@@ -943,7 +944,7 @@ class DesktopView:
             ui.open_modal(TAB_DESTINATION)
 
     def draw_tab_destination(self, ui: Ui) -> None:
-        """Choose an open window for the current workspace."""
+        """Choose an open window with a compatible workspace root."""
         if not ui.begin_modal(TAB_DESTINATION, 485):
             return
         ui.label(tr("Chuyển tab sang cửa sổ đang mở"))
@@ -953,13 +954,14 @@ class DesktopView:
                 index = i
                 break
         if len(self.tab_links.peers) == 0:
-            ui.label_wrap(tr("Không có cửa sổ khác đang mở cùng không gian làm việc."), 0)
+            ui.label_wrap(tr("Không có cửa sổ đang mở với thư mục gốc phù hợp."), 0)
         self.tab_peer_page = min(self.tab_peer_page, max(0, len(self.tab_links.peers) - 1) // 7)
         offset: int = self.tab_peer_page * 7
         ui.begin_disabled(not self.can_detach_tab(index))
         for peer in self.tab_links.peers[offset:offset + 7]:
             ui.push_id_str(peer.id)
-            if ui.button(peer.title + " · " + peer.pid):
+            title: str = peer.title if same_path(peer.root, self.root) else peer.title + " · " + host.path_base(peer.root)
+            if ui.button(title + " · " + peer.pid):
                 if self.tab_links.send(peer.id, self.tab_offer_id, self.session_state(index)):
                     ui.close_modal()
                 else:

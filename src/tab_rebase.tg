@@ -1,0 +1,62 @@
+"""Preserve the filesystem targets of a tab moving between overlapping workspaces."""
+
+import browser_host as host
+from browser_core import decode_path, resolve
+from file_operations import nested_path, same_path
+from tab_windows import TAB_WINDOW_HEADER, decode_tab_window_state
+from tigr_http._bytes import utf8
+from workspace_session import decode_navigation, encode_navigation, encode_path
+
+def tab_roots_overlap(left: str, right: str) -> bool:
+    """Restrict shared windows to roots that are equal or one inside the other."""
+    return nested_path(left, right) or nested_path(right, left)
+
+def tab_relative(source: str, target: str, path: str) -> str:
+    """Resolve one real path through both roots using normal browser boundaries."""
+    actual: str = resolve(source, path)
+    if not nested_path(target, actual):
+        raise ValueError("The tab path is outside the destination workspace")
+    prefix: str = target if target.endswith(host.SEP) else target + host.SEP
+    relative: str = "" if same_path(target, actual) else actual[len(prefix):].replace(host.SEP, "/")
+    if not same_path(resolve(target, relative), actual):
+        raise ValueError("The tab path resolves differently in the destination")
+    return relative
+
+def tab_navigation(source: str, target: str, encoded: str) -> str:
+    """Move surviving history entries without dropping any live path at the boundary."""
+    return encode_navigation([tab_relative(source, target, path) for path in decode_navigation(source, encoded)])
+
+def rebase_tab_state(source: str, target: str, packet: list[int]) -> list[str]:
+    """Convert one validated snapshot while keeping tab-relative column identities."""
+    if not tab_roots_overlap(source, target) or not same_path(host.real_path(source), source) or not host.is_dir(source):
+        return []
+    original: list[str] = decode_tab_window_state(source, packet)
+    lines: list[str] = []
+    folder_settings: dict[str, str] = {}
+    for line in original:
+        fields: list[str] = line.split("|")
+        if fields[0] == "tab":
+            if fields[1] == "3":
+                return []
+            fields[2] = encode_path(tab_relative(source, target, decode_path(fields[2])))
+            if fields[3] != "none":
+                fields[4] = encode_path(tab_relative(source, target, decode_path(fields[4])))
+        elif fields[0] == "tab-window-pane" and len(fields) == 6:
+            if fields[3] != "":
+                fields[3] = encode_path(tab_relative(source, target, decode_path(fields[3])))
+            fields[4] = tab_navigation(source, target, fields[4])
+            fields[5] = tab_navigation(source, target, fields[5])
+        elif fields[0] in ["order", "sizing", "presentation", "item-checkboxes", "column-layout"] and len(fields) > 1:
+            key: str = fields[1]
+            if key not in folder_settings:
+                try:
+                    folder_settings[key] = encode_path(tab_relative(source, target, decode_path(key)))
+                except Exception:
+                    folder_settings[key] = "-"
+            if folder_settings[key] == "-":
+                continue
+            fields[1] = folder_settings[key]
+        elif fields[0] not in ["layout", "tab-pin", "tab-window-focus", "columns"]:
+            continue
+        lines.append("|".join(fields))
+    return decode_tab_window_state(target, utf8(TAB_WINDOW_HEADER + "\n" + "\n".join(lines) + "\n"))

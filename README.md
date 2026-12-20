@@ -58,7 +58,7 @@ Bấm chuột phải vào tab để ghim nó ở đầu dải hoặc bỏ ghim. 
 
 Khi có từ hai tab, kéo một tab ra khỏi dải tab hoặc chọn **Move tab to new window** từ menu chuột phải của tab. Cửa sổ mới giữ thư mục, chế độ xem, hai khung, đường Cột và lịch sử điều hướng gần đây của tab. Tigr Files chỉ gỡ tab khỏi cửa sổ cũ sau khi cửa sổ mới hiển thị. Cửa sổ mới dùng chung lịch sử thao tác tệp và giữ bố cục riêng trong phiên đang mở.
 
-Để gộp vào cửa sổ Tigr Files đang mở cùng thư mục gốc, thả tab lên dải tab của cửa sổ đó. Tab được chèn gần vị trí thả. Bạn cũng có thể chọn **Move tab to open window…** rồi chọn cửa sổ theo tên tab hiện tại và mã tiến trình. Tab nguồn chỉ được gỡ sau khi đích nhận và hiển thị tab. Nếu đích đóng, đầy tab hoặc thư mục nguồn đã biến mất, tab ở cửa sổ nguồn vẫn còn.
+Để gộp vào cửa sổ Tigr Files đang mở, thả tab lên dải tab của cửa sổ đó hoặc chọn **Move tab to open window…**. Hai cửa sổ có thể dùng cùng thư mục gốc hoặc hai thư mục gốc lồng nhau. Với hai gốc lồng nhau, tab thư mục giữ cả hai khung, chế độ xem và lịch sử điều hướng khi các đường dẫn còn dùng được trong phạm vi đích. Tab nguồn chỉ được gỡ sau khi đích nhận và hiển thị tab. Nếu đích đóng, đầy tab hoặc phạm vi đích thiếu thư mục cần thiết, tab nguồn vẫn còn.
 
 Chọn **Details**, **Grid** hoặc **Columns** ở đầu khung tệp. Menu **View** có thêm **List**, **Tiles** và **Content**. Details và List đều bung thư mục tại chỗ. List dành nhiều chỗ cho tên và dùng hàng thấp hơn. Tiles đặt tên và dung lượng cạnh hình thu nhỏ, còn Content thêm ngày sửa trong một cột. Chế độ Cột mở từng cấp sang bên phải. Phiên native lưu đường đang duyệt trong Cột của từng tab và từng khung, kể cả mục trong ZIP. Khi mở lại, Tigr Files dừng ở cấp gần nhất còn tồn tại nếu một mục trên đường đã đổi tên hoặc bị xóa. Grid dùng hình thu nhỏ khi có và biểu tượng theo loại cho các mục còn lại. **Trang chủ** mở thư mục gốc và các vị trí ghim. Có thể thu thanh vị trí thành dải hẹp, hoặc chọn nền sáng/tối trong menu tab. Bản Web dùng giao diện dự phòng chỉ đọc.
 
@@ -230,7 +230,7 @@ Tigr Files dùng DMIV để tạo ảnh thu nhỏ và ảnh tĩnh trong khung xe
 
 ```powershell
 pwsh -File ./build.ps1
-Get-Content out/dist/SHA256SUMS-0.92.0
+Get-Content out/dist/SHA256SUMS-0.93.0
 ```
 
 Nếu checkout module nằm ở vị trí khác, truyền `-ModuleRoot` và `-HttpRepo`. Script kiểm SHA-256 của nguồn libwebp trước khi biên dịch bộ giải mã CPU đi kèm. Hai gói portable chứa bộ giải mã, tài sản giao diện, font DejaVu và thông báo giấy phép. Mỗi gói ghi phiên bản compiler, commit, target và thời điểm build trong `build.json`.
