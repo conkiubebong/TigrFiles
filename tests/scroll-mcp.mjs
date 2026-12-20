@@ -273,6 +273,7 @@ async function verifyTypeahead(app) {
   await type();
   await until(app, w => w.some(x => chosen(x, jumpName, left)) && w.some(x => chosen(x, jumpName, right)));
   await hit(app, "Split view");
+  await until(app, w => w.filter(x => x.enabled && x.label === fileList).length === 1);
 
   for (const mode of ["List", "Tiles", "Content", "Grid"]) {
     if (mode !== "Grid") await hit(app, "View");
