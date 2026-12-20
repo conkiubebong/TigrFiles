@@ -30,6 +30,8 @@ Windows dùng thông báo đổi tên trong cây từ [ReadDirectoryChangesW](ht
 
 Danh sách thư mục đang mở trong mỗi khung cũng dùng thông báo của hệ điều hành. Tigr đọc lại toàn bộ phần đã tải qua **Load more** trước khi cập nhật danh sách hiển thị. Sau khi tải lại, Tigr giữ vị trí cuộn dọc, mục còn trong vùng dữ liệu đã tải và các nhánh bung tại chỗ có dấu nhận dạng thư mục còn khớp.
 
+Hộp xung đột tên trong lô nhiều mục cho phép áp dụng **Keep both** hoặc **Skip** cho các xung đột còn lại của lô hiện tại. Lựa chọn được xóa khi bắt đầu lô mới. Đích đã có vẫn giữ nguyên nội dung.
+
 Details, List, Grid, Tiles và Content hỗ trợ điều hướng theo hàng hoặc ô, chọn dải và cuộn theo trang bằng bàn phím. Details và List cũng bung và thu nhánh tại chỗ bằng phím mũi tên. Cột Miller dùng điều hướng bàn phím của DaoMaiUI.
 
 Ảnh thu nhỏ native được dùng lại qua các phiên. Cache giới hạn 256 ô, kiểm quyền đọc, định danh ổ và tệp, dung lượng, thời điểm ghi, thời điểm đổi metadata và checksum của ảnh. Giao diện đọc kết quả từ tiến trình nền.

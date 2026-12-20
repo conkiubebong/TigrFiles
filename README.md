@@ -113,7 +113,7 @@ Menu **Sort** cũng có **Hiện mục ẩn** và **Tính kích thước thư m�
 
 Trong hộp thoại **Sao chép** hoặc **Di chuyển**, chọn **Tiêu chuẩn** để tính tổng dung lượng trước, hoặc **Ưu tiên tốc độ** để bắt đầu sao chép cây ngay và dùng đường sao chép của hệ điều hành khi phù hợp. Di chuyển qua ổ vẫn kiểm tra nguồn trước khi xóa. Vào **Settings → Transfers** để lưu chế độ mặc định theo từng không gian làm việc. Dán và kéo thả dùng mặc định này, còn lựa chọn trong hộp thoại chỉ áp dụng cho tác vụ đang mở. Khi có đủ mẫu tiến độ, hộp thoại hiển thị tốc độ truyền. Nếu biết tổng dung lượng, hộp thoại cũng ước tính thời gian còn lại của mục hiện tại.
 
-Chọn **Continue in background** để tiếp tục duyệt tệp. Có thể thêm lô bằng dán, kéo thả hoặc **Copy to…** và **Move to…**. **Transfer queue** ở chân danh sách mở lại lô đang chạy hoặc bỏ từng lô đang chờ. Các lô chạy theo thứ tự thêm. Nếu gặp tên trùng hay lỗi, lô hiện tại chờ bạn xử lý trước khi lô tiếp theo bắt đầu. Hàng đợi giữ tối đa 24 lô chờ trong cửa sổ hiện tại. Khi đóng cửa sổ, tác vụ đang ghi hoàn tất mục hiện tại và những lô chờ chưa chạy được bỏ.
+Chọn **Continue in background** để tiếp tục duyệt tệp. Có thể thêm lô bằng dán, kéo thả hoặc **Copy to…** và **Move to…**. **Transfer queue** ở chân danh sách mở lại lô đang chạy hoặc bỏ từng lô đang chờ. Các lô chạy theo thứ tự thêm. Nếu lô hiện tại gặp lỗi hoặc tên trùng cần quyết định, các lô sau chờ đến khi lô đó kết thúc. Hàng đợi giữ tối đa 24 lô chờ trong cửa sổ hiện tại. Khi đóng cửa sổ, tác vụ đang ghi hoàn tất mục hiện tại và những lô chờ chưa chạy được bỏ.
 
 ## Sắp xếp và nhóm
 
@@ -146,6 +146,8 @@ Chọn một mục rồi dùng Ctrl+C để sao chép hoặc Ctrl+X để cắt.
 Chọn một hàng rồi mở **Thao tác** hoặc bấm chuột phải. Chọn **Sao chép đến…**, **Di chuyển đến…**, **Đổi tên…**, **Nén ZIP…** hoặc **Giải nén ZIP…**. Với hai khung đang mở, thao tác sao chép hoặc di chuyển đề xuất thư mục ở khung còn lại. Chọn **Tạo thư mục…** hoặc nhấn Ctrl+Shift+N để tạo bên trong vị trí đang duyệt.
 
 Chọn thư mục đích trong hộp thoại hoặc nhập đường dẫn tuyệt đối để chọn một ổ đĩa khác. Khi trùng tên, chọn **Giữ cả hai** để thêm `(2)`, `(3)` trước phần mở rộng, hoặc **Bỏ qua** để giữ nguyên cả hai vị trí. Nén tạo một ZIP từ cả vùng chọn. Đặt tên tệp ZIP trong hộp thoại và theo dõi số mục cùng số byte nguồn đã nén. Nếu hai mục ở các thư mục khác nhau có chung tên, các mục trong ZIP được thêm hậu tố để giữ đủ nội dung. Giải nén tạo một thư mục cùng tên với mỗi ZIP. Các thao tác chạy trong một tiến trình riêng để cửa sổ vẫn phản hồi.
+
+Trong lô nhiều mục, bật **Apply to remaining name conflicts in this batch** để dùng lựa chọn **Keep both** hoặc **Skip** cho các tên trùng còn lại. Mục có tên đích còn trống tiếp tục chạy. Lô mới sẽ hỏi lại nếu gặp xung đột.
 
 ## Chọn nhiều mục và chạy theo lô
 
@@ -262,7 +264,7 @@ Trình phát dùng libmpv cho video có tiếng, nội dung ngoài giới hạn 
 
 ```powershell
 pwsh -File ./build.ps1
-Get-Content out/dist/SHA256SUMS-0.116.0
+Get-Content out/dist/SHA256SUMS-0.117.0
 ```
 
 Nếu checkout module nằm ở vị trí khác, truyền `-ModuleRoot` và `-HttpRepo`. Script kiểm SHA-256 của nguồn libwebp trước khi biên dịch bộ giải mã CPU đi kèm. Hai gói portable chứa bộ giải mã, tài sản giao diện, font DejaVu và thông báo giấy phép. Mỗi gói ghi phiên bản compiler, commit, target và thời điểm build trong `build.json`.
