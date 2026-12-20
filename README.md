@@ -1,6 +1,6 @@
 # Tigr Files
 
-Trình duyệt tệp cho Windows x64 và Debian x64. Cửa sổ chính dùng DaoMaiUI native, với tab ở mép trên, thư mục và ZIP bung ngay trong danh sách, thanh vị trí, mục ghim và thư mục gần đây, thanh đường dẫn, hai khung duyệt và khu vực xem trước. Bản Web cục bộ dùng cùng lõi tệp, hữu ích khi chạy Linux không có X11.
+Trình duyệt tệp cho Windows x64 và Debian x64. Launcher mặc định chạy ứng dụng DaoMaiUI native, dùng raster CPU qua Win32 hoặc X11. Cửa sổ có tab ở mép trên, thư mục và ZIP bung ngay trong danh sách, thanh vị trí, mục ghim và thư mục gần đây, thanh đường dẫn, hai khung duyệt và khu vực xem trước. Launcher Web chạy máy chủ HTTP cục bộ riêng và dùng chung lõi tệp.
 
 ## Chạy
 
