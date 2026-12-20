@@ -18,9 +18,9 @@ __declspec(dllexport) DWORD tigr_network_prompt(uint64_t owner, const WCHAR *res
         wcslen(resource) > CREDUI_MAX_MESSAGE_LENGTH)
         return ERROR_INVALID_PARAMETER;
     const WCHAR *end = wcschr(resource + 2, L'\\');
-    if (!end || end == resource + 2 || end - (resource + 2) > CREDUI_MAX_DOMAIN_LENGTH)
+    WCHAR server[254] = {0};
+    if (!end || end == resource + 2 || (size_t)(end - (resource + 2)) >= ARRAYSIZE(server))
         return ERROR_INVALID_PARAMETER;
-    WCHAR server[CREDUI_MAX_DOMAIN_LENGTH + 1] = {0};
     memcpy(server, resource + 2, (end - (resource + 2)) * sizeof(WCHAR));
 
     CREDUI_INFOW dialog = {0};
