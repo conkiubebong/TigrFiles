@@ -66,7 +66,7 @@ if (match) {
       assert(expected.length > 0, "The published copy must contain nonempty data");
       const local = await mkdtemp(join(tmpdir(), "tigr-mtp-copy-"));
       async function operate(root, verb, item, destination, name, policy = "stop") {
-        const entry = verb === "move" ? "--file-op-transfer" : "--file-op-framed";
+        const entry = verb === "move" || verb === "rename" ? "--file-op-transfer" : "--file-op-framed";
         const {stdout} = await exec(binary, [entry, root, verb, item, destination, name, policy],
           {env: {...process.env, TIGR_FILES_LANGUAGE: "en"}, timeout: 25000});
         const [state, path, message] = stdout.split(/\r?\n/);
@@ -126,10 +126,30 @@ if (match) {
         assert.equal(invalidTree.state, "error");
         assert(!(await readdir(remote)).includes("Invalid tree"));
         assert.deepEqual(await readFile(join(tree, nested, "Bản ghi.txt")), second);
-        const rejected = await operate(source, "rename", name, "", name + ".renamed");
-        assert.equal(rejected.state, "error");
-        assert.match(rejected.message, /This operation is not supported at the MTP location/);
+        assert.equal((await operate(created.path,"rename",uploadName,"",basename(alternate.path))).state,"conflict");
+        const renameFile = "Tệp sau đổi tên.txt";
+        const renamed = await operate(created.path,"rename",basename(alternate.path),"",renameFile);
+        const expectedRename = process.env.TIGR_MTP_EXPECT_RENAME;
+        if (expectedRename) assert.equal(renamed.state,expectedRename,renamed.message);
+        if (renamed.state === "done") {
+          assert.deepEqual(await readFile(join(remote,renameFile)),second);
+          assert(!(await readdir(remote)).includes(basename(alternate.path)));
+          const renamedCopy = await operate(created.path,"copy",renameFile,"absolute:"+roundTrip,"");
+          assert.equal(renamedCopy.state,"done",renamedCopy.message);
+          assert.deepEqual(await readFile(renamedCopy.path),second);
+          const renameTree = "Cây sau đổi tên";
+          const renamedTree = await operate(created.path,"rename",basename(alternateTree.path),"",renameTree);
+          assert.equal(renamedTree.state,"done",renamedTree.message);
+          assert(!(await readdir(remote)).includes(basename(alternateTree.path)));
+          assert.deepEqual(await readFile(join(remote,renameTree,nested,"Bản ghi.txt")),second);
+        } else {
+          assert.equal(renamed.state,"error",renamed.message);
+          assert.deepEqual(await readFile(join(remote,basename(alternate.path))),second);
+          assert(!(await readdir(remote)).includes(renameFile));
+        }
+        assert.deepEqual(await readFile(join(remote,uploadName)),first);
         assert.deepEqual(await readFile(fixture), expected);
+        console.log(`MTP USB provider rename ${renamed.state === "done" ? "succeeded" : "returned an error and preserved source data"}`);
         const moveFolder = await operate(created.path, "mkdir", "", "", "Move target");
         assert.equal(moveFolder.state, "done", moveFolder.message);
         const moved = await operate(created.path, "move", uploadName, "absolute:" + moveFolder.path, "");
