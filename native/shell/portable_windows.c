@@ -81,21 +81,27 @@ static HRESULT object_keys(IPortableDeviceKeyCollection **keys) {
     return status;
 }
 
+static int folder_type(IPortableDeviceValues *values, const GUID *type) {
+    if (IsEqualGUID(type, &WPD_CONTENT_TYPE_FOLDER)) return 1;
+    GUID category = {0};
+    return IsEqualGUID(type, &WPD_CONTENT_TYPE_FUNCTIONAL_OBJECT) &&
+           SUCCEEDED(IPortableDeviceValues_GetGuidValue(values, &WPD_FUNCTIONAL_OBJECT_CATEGORY, &category)) &&
+           IsEqualGUID(&category, &WPD_FUNCTIONAL_CATEGORY_STORAGE);
+}
+
 static int append_object(IPortableDeviceProperties *props, IPortableDeviceKeyCollection *keys,
-                         const wchar_t *id, int root, char *out, int capacity, int used) {
+                         const wchar_t *id, int root, int strict, char *out, int capacity, int used) {
     IPortableDeviceValues *values = NULL;
     if (FAILED(IPortableDeviceProperties_GetValues(props, id, keys, &values))) return used;
-    GUID type = {0}, category = {0};
-    IPortableDeviceValues_GetGuidValue(values, &WPD_OBJECT_CONTENT_TYPE, &type);
+    GUID type = {0};
+    HRESULT type_status = IPortableDeviceValues_GetGuidValue(values, &WPD_OBJECT_CONTENT_TYPE, &type);
     const int functional = IsEqualGUID(&type, &WPD_CONTENT_TYPE_FUNCTIONAL_OBJECT);
-    if (functional) IPortableDeviceValues_GetGuidValue(values, &WPD_FUNCTIONAL_OBJECT_CATEGORY, &category);
-    const int folder = IsEqualGUID(&type, &WPD_CONTENT_TYPE_FOLDER) ||
-                       (functional && IsEqualGUID(&category, &WPD_FUNCTIONAL_CATEGORY_STORAGE));
+    const int folder = folder_type(values, &type);
     PWSTR name = NULL;
     if (!folder && !functional && !root)
         IPortableDeviceValues_GetStringValue(values, &WPD_OBJECT_ORIGINAL_FILE_NAME, &name);
     if (!name && folder) IPortableDeviceValues_GetStringValue(values, &WPD_OBJECT_NAME, &name);
-    if (name && *name) {
+    if (name && *name && (!strict || (SUCCEEDED(type_status) && (!functional || folder)))) {
         ULONGLONG size;
         wchar_t number[32] = L"";
         if (!folder && SUCCEEDED(IPortableDeviceValues_GetUnsignedLargeIntegerValue(values, &WPD_OBJECT_SIZE, &size)))
@@ -107,7 +113,7 @@ static int append_object(IPortableDeviceProperties *props, IPortableDeviceKeyCol
     return used;
 }
 
-static int list_objects(IPortableDeviceContent *content, const wchar_t *parent, int skip,
+static int list_objects(IPortableDeviceContent *content, const wchar_t *parent, int skip, int strict,
                         char *out, int capacity, int *next) {
     IEnumPortableDeviceObjectIDs *objects = NULL;
     IPortableDeviceProperties *props = NULL;
@@ -117,19 +123,32 @@ static int list_objects(IPortableDeviceContent *content, const wchar_t *parent, 
                                                         NULL, &objects);
     if (SUCCEEDED(status)) status = IPortableDeviceContent_Properties(content, &props);
     if (SUCCEEDED(status)) status = object_keys(&keys);
+    if (SUCCEEDED(status) && strict) {
+        IPortableDeviceValues *values = NULL;
+        GUID type = {0};
+        status = IPortableDeviceProperties_GetValues(props, parent, keys, &values);
+        if (SUCCEEDED(status)) status = IPortableDeviceValues_GetGuidValue(values, &WPD_OBJECT_CONTENT_TYPE, &type);
+        if (SUCCEEDED(status) && !folder_type(values, &type)) status = E_INVALIDARG;
+        RELEASE(values, IPortableDeviceValues);
+    }
     int visited = 0, listed = 0, used = 0;
     while (SUCCEEDED(status) && used >= 0) {
         PWSTR batch[16] = {0};
         DWORD count = 0;
         status = IEnumPortableDeviceObjectIDs_Next(objects, 16, batch, &count);
-        for (DWORD i = 0; i < count && SUCCEEDED(status) && batch[i]; ++i) {
+        for (DWORD i = 0; i < count && SUCCEEDED(status); ++i) {
+            if (!batch[i]) {
+                if (strict) used = -1;
+                break;
+            }
             if (visited++ < skip) continue;
             if (listed >= PORTABLE_PAGE) {
                 *next = visited - 1;
                 break;
             }
             const int previous = used;
-            used = append_object(props, keys, batch[i], root, out, capacity, used);
+            used = append_object(props, keys, batch[i], root, strict, out, capacity, used);
+            if (strict && used == previous) used = -1;
             if (used < 0) break;
             if (used > previous) ++listed;
         }
@@ -357,7 +376,7 @@ static int export_object(IPortableDeviceContent *content, const wchar_t *id, con
 }
 
 __declspec(dllexport) int tigr_portable_windows(const wchar_t *device_id, const wchar_t *object_id,
-    const wchar_t *output_file, int skip, char *out, int capacity, int *next) {
+    const wchar_t *output_file, int skip, char *out, int capacity, int *next, int strict) {
     if (!device_id || !object_id || !output_file || !out || !next || capacity <= 0 || skip < 0) return -1;
     *next = 0;
     HRESULT apartment = CoInitializeEx(NULL, COINIT_MULTITHREADED);
@@ -372,7 +391,7 @@ __declspec(dllexport) int tigr_portable_windows(const wchar_t *device_id, const 
         if (SUCCEEDED(status)) status = IPortableDevice_Content(device, &content);
         if (SUCCEEDED(status)) {
             result = *output_file ? export_object(content, object_id, output_file)
-                                  : list_objects(content, object_id, skip, out, capacity, next);
+                                  : list_objects(content, object_id, skip, strict, out, capacity, next);
         }
         RELEASE(content, IPortableDeviceContent);
         if (device) IPortableDevice_Close(device);

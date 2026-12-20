@@ -6,7 +6,7 @@ from app_locale import tr
 from browser_core import decode_path
 from browser_process import ProcChild, proc_spawn
 from clipboard_data import read_packet
-from file_operations import alternate_name, clean_stage, held_name, publish, valid_name
+from file_operations import MAX_DEPTH, alternate_name, clean_stage, held_name, publish, valid_name
 from hexcodec import bytes_to_hex
 from portable_host import portable_request, portable_write
 from proc_command import ProcCommand
@@ -14,12 +14,13 @@ from tigr_http._bytes import utf8
 from tigrfs.path import is_abs
 
 PORTABLE_BYTES = 262144
+PORTABLE_TREE_ENTRIES = 10000
 
-def portable_folder(output: int, size: int, cursor: int) -> None:
-    """Read complete native records before writing an ASCII worker reply."""
-    if size < 0 or size > PORTABLE_BYTES or cursor < 0:
+def portable_rows(output: int, size: int) -> list[PortableRow]:
+    """Read complete native records and reject truncated data."""
+    if size < 0 or size > PORTABLE_BYTES:
         raise ValueError(tr("Không đọc được thiết bị. Hãy mở khóa và chọn chế độ truyền tệp."))
-    rows: list[str] = []
+    rows: list[PortableRow] = []
     record: list[str] = []
     start: int = 0
     for index in range(size):
@@ -29,21 +30,91 @@ def portable_folder(output: int, size: int, cursor: int) -> None:
             if len(record) == 4:
                 if record[0] not in ["device", "folder", "file"] or record[1] == "" or record[2] == "":
                     raise ValueError(tr("Không đọc được danh sách thiết bị."))
-                rows.append(record[0] + "|" + bytes_to_hex(utf8(record[1])) + "|" + bytes_to_hex(utf8(record[2])) + "|" + record[3])
+                rows.append(PortableRow(record[0], record[1], record[2], int(record[3]) if record[3] != "" else -1))
                 record = []
     if start != size or len(record) != 0:
         raise ValueError(tr("Không đọc được danh sách thiết bị."))
+    return rows
+
+def portable_folder(output: int, size: int, cursor: int) -> None:
+    """Print an ASCII reply for the device or folder list."""
+    rows: list[PortableRow] = portable_rows(output, size)
     print("rows|" + str(cursor))
     for row in rows:
-        print(row)
+        print(row.kind + "|" + bytes_to_hex(utf8(row.id)) + "|" + bytes_to_hex(utf8(row.name)) + "|" + (str(row.size) if row.size >= 0 else ""))
 
-def save_portable(args: list[str], buffer: int, next: int) -> str:
+def save_portable_file(device: str, item: str, target: str, expected: int, buffer: int, next: int) -> None:
+    """Copy one WPD resource and compare its reported size if available."""
+    if portable_request(device, item, target, 0, buffer, PORTABLE_BYTES, next) < 0:
+        raise ValueError(tr("Không thể sao chép tệp từ thiết bị."))
+    if expected >= 0 and host.lstat(target).size != expected:
+        raise ValueError(tr("Dung lượng bản sao không khớp với tệp trên thiết bị."))
+
+class PortableTree:
+    """Stage device children with bounded depth, pagination and no duplicate objects."""
+
+    device: str
+    buffer: int
+    next: int
+    seen: dict[str, bool]
+
+    def __init__(self, device: str, root: str, buffer: int, next: int) -> None:
+        self.device = device
+        self.buffer = buffer
+        self.next = next
+        self.seen = {root: True}
+
+    def children(self, item: str) -> list[PortableRow]:
+        rows: list[PortableRow] = []
+        cursor: int = 0
+        while True:
+            size: int = portable_request(self.device, item, "", cursor, self.buffer, PORTABLE_BYTES, self.next, True)
+            rows += portable_rows(self.buffer, size)
+            following: int = int(mem.read_u32(self.next))
+            if len(rows) > PORTABLE_TREE_ENTRIES or following > PORTABLE_TREE_ENTRIES:
+                raise ValueError(tr("Thư mục trên thiết bị vượt giới hạn 10.000 mục hoặc 64 cấp."))
+            if following == 0:
+                return rows
+            if following <= cursor:
+                raise ValueError(tr("Không đọc được danh sách thiết bị."))
+            cursor = following
+        return rows
+
+    def save(self, item: str, target: str, depth: int) -> None:
+        if depth >= MAX_DEPTH:
+            raise ValueError(tr("Thư mục trên thiết bị vượt giới hạn 10.000 mục hoặc 64 cấp."))
+        rows: list[PortableRow] = self.children(item)
+        host.create_dir(target)
+        for row in rows:
+            if len(self.seen) > PORTABLE_TREE_ENTRIES:
+                raise ValueError(tr("Thư mục trên thiết bị vượt giới hạn 10.000 mục hoặc 64 cấp."))
+            if row.id in self.seen or row.kind not in ["file", "folder"] or not valid_name(row.name):
+                raise ValueError(tr("Thư mục trên thiết bị có mục trùng hoặc tên không thể lưu."))
+            self.seen[row.id] = True
+            child: str = host.path_join(target, row.name)
+            if held_name(child):
+                raise ValueError(tr("Thư mục trên thiết bị có mục trùng hoặc tên không thể lưu."))
+            if row.kind == "folder":
+                self.save(row.id, child, depth + 1)
+            else:
+                if row.size < 0:
+                    raise ValueError(tr("Thiết bị không báo dung lượng của tệp cần sao chép."))
+                save_portable_file(self.device, row.id, child, row.size, self.buffer, self.next)
+        current: list[PortableRow] = self.children(item)
+        if len(current) != len(rows):
+            raise ValueError(tr("Danh sách trên thiết bị đã thay đổi trong khi sao chép."))
+        for i in range(len(rows)):
+            old: PortableRow = rows[i]
+            row: PortableRow = current[i]
+            if old.id != row.id or old.kind != row.kind or old.name != row.name or old.size != row.size:
+                raise ValueError(tr("Danh sách trên thiết bị đã thay đổi trong khi sao chép."))
+
+def save_portable(args: list[str], buffer: int, next: int, tree: bool) -> str:
     """Stage a complete copy in the selected destination and publish without replacing."""
     device: str = args[0]
     item: str = args[1]
     directory: str = args[2]
     name: str = args[3]
-    expected: int = int(args[4])
     keep: bool = args[5] == "keep"
     if not is_abs(directory, host.IS_WINDOWS) or not valid_name(name) or chr(0) in directory:
         raise ValueError(tr("Chọn thư mục đích tuyệt đối và tên tệp hợp lệ."))
@@ -57,11 +128,12 @@ def save_portable(args: list[str], buffer: int, next: int) -> str:
     path: str = ""
     issue: str = ""
     try:
-        if portable_request(device, item, payload, 0, buffer, PORTABLE_BYTES, next) < 0:
-            raise ValueError(tr("Không thể sao chép tệp từ thiết bị."))
-        if expected >= 0 and host.lstat(payload).size != expected:
-            raise ValueError(tr("Dung lượng bản sao không khớp với tệp trên thiết bị."))
-        result = publish(payload, destination, name, False, keep)
+        if tree:
+            copy: PortableTree = PortableTree(device, item, buffer, next)
+            copy.save(item, payload, 0)
+        else:
+            save_portable_file(device, item, payload, int(args[4]), buffer, next)
+        result = publish(payload, destination, name, tree, keep)
         if result.state != "done":
             raise ValueError(tr("Tên đích đã có. Hãy đổi tên hoặc chọn giữ cả hai."))
         path = result.path
@@ -110,8 +182,8 @@ def run_portable(command: str, args: list[str]) -> None:
                 raise ValueError(tr("Không đọc được danh sách thiết bị."))
         next: int = block + PORTABLE_BYTES
         mem.write_u32(next, 0)
-        if command == "save" and len(args) == 6 and host.IS_WINDOWS and args[0] != "" and args[1] != "":
-            path: str = save_portable(args, block, next)
+        if command in ["save", "save-tree"] and len(args) == 6 and host.IS_WINDOWS and args[0] != "" and args[1] != "":
+            path: str = save_portable(args, block, next, command == "save-tree")
             print("saved")
             print(bytes_to_hex(utf8(path)))
         elif command in ["upload", "mkdir"] and len(args) == 4 and host.IS_WINDOWS and args[0] != "" and args[1] != "":
@@ -181,7 +253,7 @@ class PortableJob:
         try:
             command: ProcCommand = ProcCommand(host.module_path())
             command.args = ["--portable-worker", operation] + args
-            command.timeout_ms = -1 if operation in ["save", "upload", "mkdir"] else 18000
+            command.timeout_ms = -1 if operation in ["save", "save-tree", "upload", "mkdir"] else 18000
             command.max_output = PORTABLE_BYTES * 2 + 1024
             self.child = proc_spawn(command)
             self.running = True

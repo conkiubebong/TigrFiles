@@ -38,6 +38,8 @@ if (process.platform === "win32") {
   assert.equal(rejectedUpload.error, "Choose an absolute path to a local file.");
   const invalidFolder = await worker("mkdir", "unopened-device", "unopened-folder", "../outside", "stop");
   assert.equal(invalidFolder.error, "The destination name is too long or contains invalid characters.");
+  const invalidExport = await worker("save-tree", "unopened-device", "unopened-folder", ".", "valid", "-1", "stop");
+  assert.equal(invalidExport.error, "Choose an absolute destination and a valid filename.");
 }
 if (match) {
   const device = devices.rows.find(row => row.name.toLowerCase().includes(match.toLowerCase()));

@@ -99,7 +99,7 @@ class PortablePanel:
                 self.write_form = ""
             self.selected = -1
             self.next = self.job.next
-        elif self.operation == "save":
+        elif self.operation in ["save", "save-tree"]:
             self.notice = tr("Đã lưu bản sao từ thiết bị.") + " " + self.job.path
             self.saved = True
         elif self.operation in ["upload", "mkdir"]:
@@ -125,7 +125,7 @@ class PortablePanel:
                 ui.label(tr("Đang chép và xác minh tệp trên thiết bị…"))
             elif self.operation == "mkdir":
                 ui.label(tr("Đang tạo thư mục trên thiết bị…"))
-            elif self.operation == "save":
+            elif self.operation in ["save", "save-tree"]:
                 ui.label(tr("Đang sao chép từ thiết bị…"))
             else:
                 ui.label(tr("Đang đọc thiết bị…"))
@@ -142,6 +142,10 @@ class PortablePanel:
                 self.read_folder(self.trail[:-1])
             else:
                 self.scan()
+        if browsing and len(self.trail) > 0 and ui.button(tr("Lưu thư mục này…")):
+            self.write_form = "" if self.write_form == "save-tree" else "save-tree"
+            self.selected = -1
+            self.filename = self.trail[-1].name
         ui.end_row()
         if browsing:
             title: str = self.device.name
@@ -184,7 +188,7 @@ class PortablePanel:
             self.write_form = "" if self.write_form == "mkdir" else "mkdir"
             self.selected = -1
         ui.end_row()
-        if browsing and len(self.trail) > 0 and self.write_form != "":
+        if browsing and len(self.trail) > 0 and self.write_form in ["upload", "mkdir"]:
             ui.separator()
             creating: bool = self.write_form == "mkdir"
             write_options: DinLineOpts = DinLineOpts()
@@ -206,22 +210,23 @@ class PortablePanel:
                 self.notice = ""
             ui.end_disabled()
             ui.end_row()
-        if browsing and self.selected >= 0 and self.selected < len(self.rows):
-            item: PortableRow = self.rows[self.selected]
+        tree: bool = self.write_form == "save-tree" and len(self.trail) > 0
+        if browsing and (tree or (self.selected >= 0 and self.selected < len(self.rows))):
+            item: PortableRow = self.trail[-1] if tree else self.rows[self.selected]
             ui.separator()
             options: DinLineOpts = DinLineOpts()
             options.placeholder = tr("Thư mục đích")
             options.width_pt = max(135, min(584, ui.screen_w * 1000 // max(1, ui.scale_permille) - 48))
             self.folder = din_line_edit(ui, "##portable-destination", self.folder, options)
             ui.inspect_label(ui.last.id, tr("Thư mục đích"))
-            options.placeholder = tr("Tên tệp")
+            options.placeholder = tr("Tên thư mục") if tree else tr("Tên tệp")
             self.filename = din_line_edit(ui, "##portable-file", self.filename, options)
-            ui.inspect_label(ui.last.id, tr("Tên tệp"))
+            ui.inspect_label(ui.last.id, options.placeholder)
             self.keep = ui.checkbox(tr("Giữ cả hai"), self.keep)
-            if ui.button(tr("Lưu bản sao từ thiết bị")) and self.job.start("save", [
+            if ui.button(tr("Lưu bản sao thư mục") if tree else tr("Lưu bản sao từ thiết bị")) and self.job.start("save-tree" if tree else "save", [
                 self.device.id, item.id, self.folder, self.filename, str(item.size), "keep" if self.keep else "stop"
             ]):
-                self.operation = "save"
+                self.operation = "save-tree" if tree else "save"
                 self.notice = ""
         ui.end_disabled()
         if ui.button(tr("Đóng")) or path != "":
@@ -230,4 +235,4 @@ class PortablePanel:
         return path
 
     def close(self) -> None:
-        self.job.close(self.operation in ["save", "upload", "mkdir"])
+        self.job.close(self.operation in ["save", "save-tree", "upload", "mkdir"])
