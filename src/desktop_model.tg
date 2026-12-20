@@ -145,6 +145,7 @@ class DesktopPane:
     anchor: str
     preview_name: str
     preview_path: str
+    preview_workspace: str
     preview_text: str
     preview_file: str
     preview_member: str
@@ -187,6 +188,7 @@ class DesktopPane:
         self.anchor = ""
         self.preview_name = ""
         self.preview_path = ""
+        self.preview_workspace = ""
         self.preview_text = ""
         self.preview_file = ""
         self.preview_member = ""
@@ -558,6 +560,7 @@ class DesktopPane:
         self.anchor = ""
         self.preview_name = ""
         self.preview_path = ""
+        self.preview_workspace = ""
         self.preview_text = ""
         self.preview_file = ""
         self.preview_member = ""
@@ -575,6 +578,7 @@ class DesktopPane:
     def focus_row(self, row: DesktopRow) -> None:
         """Update the preview without changing the checked paths."""
         self.selection = row.path + chr(0) + row.member
+        self.preview_workspace = ""
         self.preview_name = row.entry.name
         self.preview_path = row.path if row.member == "" else row.path + "  ›  " + row.member
         self.preview_revision += 1
@@ -593,9 +597,20 @@ class DesktopPane:
             self.preview_file = row.path
             self.preview_member = row.member
 
+    def select_external_result(self, row: DesktopRow) -> None:
+        """Preview a search hit without making it an operation source in this workspace."""
+        self.clear_selection()
+        self.focus_row(row)
+        self.preview_workspace = row.workspace
+        self.preview_path = host.path_join(row.workspace, row.path)
+
+    def preview_root(self) -> str:
+        """Return the validated search root for an external preview, or this pane's root."""
+        return self.preview_workspace if self.preview_workspace != "" else self.root
+
     def preview_key(self) -> str:
         """Identify this exact selection when publishing worker results."""
-        return str(self.tab_id) + "/" + str(self.preview_revision) + "/" + self.selection
+        return str(self.tab_id) + "/" + str(self.preview_revision) + "/" + self.preview_workspace + chr(0) + self.selection
 
     def highlighted(self, row: DesktopRow) -> bool:
         """Highlight physical selections and the focused virtual row."""

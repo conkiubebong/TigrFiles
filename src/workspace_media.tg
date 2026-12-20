@@ -136,6 +136,7 @@ class WorkspaceMedia:
     wanted_thumbs: dict[str, bool]
     next_thumb: str
     next_path: str
+    next_root: str
 
     def __init__(self) -> None:
         self.images = UiImages()
@@ -156,6 +157,7 @@ class WorkspaceMedia:
         self.wanted_thumbs = {}
         self.next_thumb = ""
         self.next_path = ""
+        self.next_root = ""
 
     def store_preview(self, width: int, height: int, pixels: list[int], key: str) -> None:
         """Publish a raster in the existing preview slot."""
@@ -216,6 +218,7 @@ class WorkspaceMedia:
         self.wanted_thumbs = {}
         self.next_thumb = ""
         self.next_path = ""
+        self.next_root = ""
 
     def request_preview(self, root: str, document: str, path: str, member: str, page: int = -1, edge: int = PREVIEW_EDGE) -> int:
         """Keep an existing raster of the same page visible during a quality upgrade."""
@@ -236,20 +239,21 @@ class WorkspaceMedia:
                 self.preview_has_image = False
         return shown
 
-    def thumbnail(self, path: str, size: int, modified: int) -> int:
+    def thumbnail(self, root: str, path: str, size: int, modified: int) -> int:
         """Request an image only when its tile is being drawn."""
         if native_preview_type(path) == "":
             return 0
-        key: str = path + chr(0) + str(size) + "/" + str(modified)
+        key: str = root + chr(0) + path + chr(0) + str(size) + "/" + str(modified)
         if key in self.thumb_ids:
             return self.thumb_ids[key]
         self.wanted_thumbs[key] = True
         if self.next_thumb == "" and (not self.thumb.running or self.thumb.key != key):
             self.next_thumb = key
             self.next_path = path
+            self.next_root = root
         return 0
 
-    def finish(self, root: str) -> None:
+    def finish(self) -> None:
         """Retire superseded work and start one visible thumbnail if idle."""
         self.video.finish()
         if self.animation.frames > 0 and self.wanted_preview != self.preview_image_key:
@@ -262,7 +266,7 @@ class WorkspaceMedia:
         if self.thumb.running and self.thumb.key not in self.wanted_thumbs:
             self.thumb.cancel()
         if not self.thumb.running and self.next_thumb != "":
-            if not self.thumb.start(root, self.next_thumb, self.next_path, "", True):
+            if not self.thumb.start(self.next_root, self.next_thumb, self.next_path, "", True):
                 self.next_thumb = ""
 
     def clear(self) -> None:

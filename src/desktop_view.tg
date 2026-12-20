@@ -2844,7 +2844,7 @@ class DesktopView:
             art_w: int = min(image_h, max(25, tile_w - 95)) if horizontal else tile_w - 29
             art_x: int = bx + 12
             art_y: int = by + (tile_h - image_h) // 2 if horizontal else by + 9
-            thumb: int = self.media.thumbnail(row.path, row.entry.size, row.entry.modified) if row.entry.kind == "file" else 0
+            thumb: int = self.media.thumbnail(pane.root, row.path, row.entry.size, row.entry.modified) if row.entry.kind == "file" else 0
             if thumb > 0:
                 rect(ui, art_x, art_y, art_w, image_h, 7, BG)
                 self.paint_media(ui, thumb, art_x + 2, art_y + 1, art_w - 4, image_h - 2)
@@ -3413,6 +3413,14 @@ class DesktopView:
     def draw_search_results(self, ui: Ui, pane: DesktopPane, x: int, width: int, height: int) -> int:
         """Draw bounded search results with selection, preview and file actions."""
         count: int = len(self.search.rows)
+        if pane.preview_workspace != "" and self.search.ready and not self.search.running and not self.search.starting:
+            found: bool = False
+            for row in self.search.rows:
+                if row.workspace == pane.preview_workspace and row.path + chr(0) == pane.selection:
+                    found = True
+                    break
+            if not found:
+                pane.clear_selection()
         label(ui, x + 24, 311, width - 44, self.search.message(), self.small, MUTED)
         top: int = 332
         row_h: int = 44
@@ -3426,41 +3434,61 @@ class DesktopView:
         for i in range(self.search.scroll, min(count, self.search.scroll + shown + 1)):
             item: DesktopRow = self.search.rows[i]
             local: bool = item.workspace == ""
-            selected: bool = local and pane.highlighted(item)
+            selected: bool = pane.highlighted(item) if local else pane.preview_workspace == item.workspace and pane.selection == item.path + chr(0)
             id: int = ui.make_id("result-" + item.workspace + chr(0) + item.path)
-            ui.interact(id, x + 14, y + 1, width - 28, row_h - 2, DUI_SENSE_CLICK_DRAG | DUI_SENSE_HOVER | DUI_SENSE_FOCUS, "button")
-            if ui.last.press_began:
+            hit_width: int = width - (28 if local else 70)
+            sense: int = (DUI_SENSE_CLICK_DRAG if local else DUI_SENSE_CLICK) | DUI_SENSE_HOVER | DUI_SENSE_FOCUS
+            ui.interact(id, x + 14, y + 1, hit_width, row_h - 2, sense, "button")
+            if local and ui.last.press_began:
                 self.capture_drag(ui, pane, item, id)
-            self.file_row_target(item, x + 14, y + 1, width - 28, min(row_h - 2, end - y - 1))
-            ui.inspect_label(id, item.entry.name if local else tr("Mở vị trí của ") + item.entry.name)
+            self.file_row_target(item, x + 14, y + 1, hit_width, min(row_h - 2, end - y - 1))
+            ui.inspect_label(id, item.entry.name if local else tr("Xem trước kết quả ") + item.entry.name)
+            ui.inspect_bool(id, "selected", selected)
+            clicked: bool = ui.last.clicked
+            double_clicked: bool = ui.last.double_clicked
+            context_clicked: bool = ui.last.secondary_clicked
             if selected or ui.last.hovered or ui.last.focused:
                 rect(ui, x + 14, y + 1, width - 28, row_h - 2, 8, ACTIVE)
-            thumb: int = self.media.thumbnail(item.path, item.entry.size, item.entry.modified) if local and item.entry.kind == "file" else 0
+            media_root: str = pane.root if local else item.workspace
+            thumb: int = self.media.thumbnail(media_root, item.path, item.entry.size, item.entry.modified) if item.entry.kind == "file" else 0
             if thumb > 0:
                 self.paint_media(ui, thumb, x + 22, y + 6, 27, 30)
+                thumbnail: int = ui.make_id("result-thumb-" + item.workspace + chr(0) + item.path)
+                ui.interact(thumbnail, x + 22, y + 6, 27, 30, 0, "image")
+                ui.inspect_label(thumbnail, tr("Ảnh thu nhỏ kết quả ") + item.entry.name)
+                ui.inspect_str(thumbnail, "location", media_root)
+                ui.inspect_int(thumbnail, "image_width", self.media.images.width(thumb))
+                ui.inspect_int(thumbnail, "image_height", self.media.images.height(thumb))
             else:
                 file_icon(ui, x + 23, y + 11, item.entry.kind)
             detail: str = item.path
             if not local:
                 detail = host.path_base(item.workspace) + " · " + host.path_join(item.workspace, item.path)
             self.draw_search_name(ui, x + 52, y + 5, width - (72 if local else 116), item.entry.name)
-            label(ui, x + 52, y + 23, width - 72, detail, self.small, MUTED)
+            label(ui, x + 52, y + 23, width - (72 if local else 116), detail, self.small, MUTED)
             if not local:
-                label(ui, x + width - 58, y + 7, 36, "↗", self.font, ACCENT)
-                if ui.last.clicked and not ui.mod_ctrl() and not ui.mod_shift():
-                    pane.clear_selection()
+                caption: str = tr("Mở vị trí của ") + item.entry.name
+                open_location: bool = action(ui, "result-location-" + item.workspace + chr(0) + item.path, "↗", x + width - 55, y + 6, 35, 31, self.font, False, True, caption)
+                if open_location or (double_clicked and not ui.mod_ctrl() and not ui.mod_shift()):
                     self.request_workspace(item.workspace, item.path, item.entry.kind == "folder")
+                elif clicked and not ui.mod_ctrl() and not ui.mod_shift():
+                    pane.select_external_result(item)
+                    self.preview_second = False
+                    self.preview_scroll = 0
                 y += row_h
                 continue
-            if ui.last.double_clicked and not ui.mod_ctrl() and not ui.mod_shift():
-                pane.enter(item.path if item.entry.kind == "folder" else parent_path(item.path))
+            if double_clicked and not ui.mod_ctrl() and not ui.mod_shift():
+                folder: bool = item.entry.kind == "folder"
+                pane.enter(item.path if folder else parent_path(item.path))
                 pane.mode = 0
+                if not folder:
+                    self.reveal_in_pane(pane, item.path)
                 break
-            if ui.last.clicked or ui.last.secondary_clicked:
-                pane.pick(item, self.search.local_rows, ui.mod_ctrl() and not ui.last.secondary_clicked, ui.mod_shift() and not ui.last.secondary_clicked, ui.last.secondary_clicked)
+            if clicked or context_clicked:
+                pane.pick(item, self.search.local_rows, ui.mod_ctrl() and not context_clicked, ui.mod_shift() and not context_clicked, context_clicked)
                 self.preview_second = False
                 self.preview_scroll = 0
-                if ui.last.secondary_clicked and not self.files.running:
+                if context_clicked and not self.files.running:
                     ui.open_popup_at("file-actions", ui.pointer_x, ui.pointer_y)
             y += row_h
         ui.pop_clip()
@@ -3528,7 +3556,7 @@ class DesktopView:
             elif active:
                 video.control(0)
             else:
-                video.play(pane.root, pane.preview_file, pane.preview_member, format)
+                video.play(pane.preview_root(), pane.preview_file, pane.preview_member, format)
         if active:
             audio: str = tr("Bật tiếng") if video.muted else tr("Tắt tiếng")
             if action(ui, "video-mute", audio, x + 112, top, width - 136, 30, self.small, False, True, audio):
@@ -3653,6 +3681,7 @@ class DesktopView:
 
     def draw_preview(self, ui: Ui, pane: DesktopPane, x: int, width: int, height: int, start: int = 114, local_actions: bool = True) -> None:
         """Show the selected member without opening another window."""
+        local_actions = local_actions and pane.preview_workspace == ""
         rect(ui, x, start, width, height - start, 0, BG)
         rect(ui, x, start, 1, height - start, 0, LINE)
         label(ui, x + 19, start + 22, width - 37, tr("XEM TRƯỚC"), self.small, MUTED)
@@ -3696,7 +3725,7 @@ class DesktopView:
                         ui.take_wheel_y()
                         self.set_page_zoom(pane, pane.preview_zoom + (1 if zoom_wheel > 0 else -1))
             edge: int = PAGE_EDGES[pane.preview_zoom] if paged else PREVIEW_EDGE
-            image: int = self.media.request_preview(pane.root, document, pane.preview_file, pane.preview_member, pane.preview_page if paged else -1, edge)
+            image: int = self.media.request_preview(pane.preview_root(), document, pane.preview_file, pane.preview_member, pane.preview_page if paged else -1, edge)
             if image > 0:
                 if self.media.animation.frames > 0 and self.media.preview_image_key == self.media.wanted_preview:
                     caption: str = tr("Phát lại") if self.media.animation.finished else (tr("Tạm dừng") if self.media.animation.playing else tr("Phát"))
@@ -3895,6 +3924,6 @@ class DesktopView:
             self.submit_transfer(ui, proposal)
         self.draw_transfer_queue(ui)
         self.draw_launcher(ui, pane)
-        self.media.finish(self.root)
+        self.media.finish()
         if not ui.modal_is_open(EXT4_MEDIA) and not self.ext4.job.running and not self.media.preview.running and not self.media.video.key.startswith("-1/"):
             self.ext4.media.release()

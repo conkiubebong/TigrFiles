@@ -105,7 +105,7 @@ Từ **Trang chủ**, nhập một phần tên tệp hoặc thư mục. Tiến t
 
 Mở **Vị trí trên máy** để nhập đường dẫn tuyệt đối, chọn lối tắt hệ thống hoặc thêm tối đa bốn thư mục vào tìm kiếm. Windows gợi ý thư mục người dùng và các ổ có ký tự. Debian gợi ý thư mục người dùng, gốc hệ thống và các điểm gắn ổ lưu trữ đang hiện diện. Nhấn **Cập nhật ổ đĩa** nếu vừa gắn hoặc tháo ổ. Dùng **Gồm vị trí đã thêm** trên Trang chủ để bật hoặc tắt tìm kiếm mở rộng. Các vị trí thêm và lựa chọn phạm vi được lưu theo từng thư mục gốc.
 
-Kết quả từ vị trí bổ sung hiển thị đường dẫn đầy đủ và mũi tên mở vị trí. Bấm kết quả để chuyển không gian làm việc, mở thư mục chứa và chọn sẵn tệp. Tigr Files lưu phiên trước khi chuyển và khôi phục các tab khi bạn quay lại. Bạn cũng có thể mở trực tiếp một thư mục bằng nút **Mở vị trí**.
+Kết quả từ vị trí bổ sung hiển thị đường dẫn đầy đủ và ảnh thu nhỏ khi có. Bấm tên kết quả để xem trước trong Trang chủ. Bản xem trước ngoài thư mục gốc dùng chế độ chỉ đọc. Bấm mũi tên hoặc bấm đúp kết quả để mở thư mục chứa và chọn sẵn tệp. Tigr Files lưu phiên trước khi chuyển không gian làm việc và khôi phục các tab khi bạn quay lại. Bạn cũng có thể mở trực tiếp một thư mục bằng nút **Mở vị trí**.
 
 Chỉ mục cập nhật sau thao tác tệp trong ứng dụng và định kỳ khoảng 30 giây khi Trang chủ đang mở. Dùng **Cập nhật chỉ mục** để quét lại ngay. Chỉ mục dùng thư mục tạm theo phiên và được dọn khi đóng bình thường. Giới hạn mỗi lượt lập chỉ mục là 30.000 mục và 8 MiB, chia đều cho các thư mục gốc trong phạm vi hiện tại. Mỗi gốc được duyệt tối đa 32 cấp. Mỗi truy vấn hiển thị tối đa 250 tệp hoặc thư mục, với mỗi đường dẫn vật lý xuất hiện một lần.
 
@@ -220,7 +220,7 @@ Bộ phát sử dụng libmpv nạp khi cần. Trên Debian 13, cài gói `libmp
 
 ```powershell
 pwsh -File ./build.ps1
-Get-Content out/dist/SHA256SUMS-0.84.0
+Get-Content out/dist/SHA256SUMS-0.85.0
 ```
 
 Nếu checkout module nằm ở vị trí khác, truyền `-ModuleRoot` và `-HttpRepo`. Script kiểm SHA-256 của nguồn libwebp trước khi biên dịch bộ giải mã CPU đi kèm. Hai gói portable chứa bộ giải mã, tài sản giao diện, font DejaVu và thông báo giấy phép. Mỗi gói ghi phiên bản compiler, commit, target và thời điểm build trong `build.json`.
