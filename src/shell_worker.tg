@@ -18,7 +18,7 @@ def encoded(value: str) -> str:
 def run_shell(root: str, relative: str, command: str, app: str) -> None:
     """Resolve the selected physical path before calling any desktop API."""
     if command in ["network-servers", "network-shares", "network-open"]:
-        run_network(command, relative, app == "credentials")
+        run_network(command, relative, app == "credentials", root if app == "windows-prompt" else "")
         finish_shell_worker()
         return
     if command in ["registered-apps", "launch-registered-app"]:

@@ -145,7 +145,7 @@ Bung **This PC** ở thanh bên để mở các thư mục chuẩn, ổ đĩa đ
 
 Bấm mũi tên cạnh từng vị trí để bung thư mục con ngay trong thanh bên. Bấm tên để mở thư mục, hoặc **Ctrl+bấm** để mở tab mới nếu thư mục nằm trong không gian hiện tại. Cây chỉ đọc nhánh đã bung, dùng lại các trang đã tải nếu dấu phiên bản thư mục còn khớp, và áp dụng tùy chọn **Show hidden items**. Dùng **Load more** khi một nhánh có nhiều thư mục con.
 
-Mở **Network** để tìm máy chủ SMB từ phiên desktop hoặc nhập tên máy chủ hay địa chỉ IPv4. Chọn máy chủ để xem tài nguyên chia sẻ dạng thư mục, rồi chọn thư mục để duyệt trong Tigr Files. Nếu đã biết địa chỉ, bạn có thể mở trực tiếp bằng đường dẫn UNC trên Windows hoặc URL `smb://` trên Debian. Windows dùng Windows Shell để phát hiện máy và phiên SMB hiện có để mở thư mục. Debian dùng GIO, cùng các gói `gvfs-backends` và `gvfs-fuse` để hiện điểm gắn cho Tigr Files. Bật **Sign in to SMB** trên Debian khi máy chủ yêu cầu tài khoản. Tigr Files chỉ dùng thông tin đăng nhập cho máy chủ đang chọn trong hộp thoại, rồi xóa các trường khi đóng hộp thoại hoặc chuyển máy chủ.
+Mở **Network** để tìm máy chủ SMB từ phiên desktop hoặc nhập tên máy chủ hay địa chỉ IPv4. Chọn máy chủ để xem tài nguyên chia sẻ dạng thư mục, rồi chọn thư mục để duyệt trong Tigr Files. Nếu đã biết địa chỉ, bạn có thể mở trực tiếp bằng đường dẫn UNC trên Windows hoặc URL `smb://` trên Debian. Windows dùng Windows Shell để phát hiện máy và có thể dùng lại phiên SMB hiện có. Bật **Sign in through Windows** rồi chọn xem các chia sẻ hoặc mở một UNC đã biết. Hộp thoại Windows nhận tên tài khoản và mật khẩu cho kết nối tạm, không gán ký tự ổ. Nếu phiên Windows đang dùng tài khoản khác cho cùng máy chủ, Tigr Files báo xung đột và giữ kết nối đang có. Debian dùng GIO, cùng các gói `gvfs-backends` và `gvfs-fuse` để hiện điểm gắn cho Tigr Files. Bật **Sign in to SMB** trên Debian khi máy chủ yêu cầu tài khoản. Tigr Files chỉ dùng thông tin đăng nhập cho máy chủ đang chọn trong hộp thoại, rồi xóa các trường khi đóng hộp thoại hoặc chuyển máy chủ.
 
 ### Thiết bị di động
 
@@ -218,7 +218,7 @@ Bộ phát sử dụng libmpv nạp khi cần. Trên Debian 13, cài gói `libmp
 
 ```powershell
 pwsh -File ./build.ps1
-Get-Content out/dist/SHA256SUMS-0.79.0
+Get-Content out/dist/SHA256SUMS-0.80.0
 ```
 
 Nếu checkout module nằm ở vị trí khác, truyền `-ModuleRoot` và `-HttpRepo`. Script kiểm SHA-256 của nguồn libwebp trước khi biên dịch bộ giải mã CPU đi kèm. Hai gói portable chứa bộ giải mã, tài sản giao diện, font DejaVu và thông báo giấy phép. Mỗi gói ghi phiên bản compiler, commit, target và thời điểm build trong `build.json`.

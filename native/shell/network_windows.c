@@ -3,8 +3,52 @@
 #include <windows.h>
 #include <lm.h>
 #include <shlobj.h>
+#include <stdint.h>
 #include <string.h>
 #include <wchar.h>
+#include <wincred.h>
+#include <winnetwk.h>
+
+/* Credentials stay in this short-lived worker and are never passed through
+ * Tigr's command line, state, inspector or process stdin. */
+__declspec(dllexport) DWORD tigr_network_prompt(uint64_t owner, const WCHAR *resource,
+                                               const WCHAR *caption, const WCHAR *message) {
+    HWND window = (HWND)(uintptr_t)owner;
+    if (!IsWindow(window) || !resource || resource[0] != L'\\' || resource[1] != L'\\' ||
+        wcslen(resource) > CREDUI_MAX_MESSAGE_LENGTH)
+        return ERROR_INVALID_PARAMETER;
+    const WCHAR *end = wcschr(resource + 2, L'\\');
+    if (!end || end == resource + 2 || end - (resource + 2) > CREDUI_MAX_DOMAIN_LENGTH)
+        return ERROR_INVALID_PARAMETER;
+    WCHAR server[CREDUI_MAX_DOMAIN_LENGTH + 1] = {0};
+    memcpy(server, resource + 2, (end - (resource + 2)) * sizeof(WCHAR));
+
+    CREDUI_INFOW dialog = {0};
+    dialog.cbSize = sizeof(dialog);
+    dialog.hwndParent = window;
+    dialog.pszCaptionText = caption;
+    dialog.pszMessageText = message;
+    WCHAR account[CREDUI_MAX_USERNAME_LENGTH + 1] = {0};
+    WCHAR password[CREDUI_MAX_PASSWORD_LENGTH + 1] = {0};
+    BOOL save = FALSE;
+    DWORD status = CredUIPromptForCredentialsW(&dialog, server, NULL, 0,
+        account, ARRAYSIZE(account), password, ARRAYSIZE(password), &save,
+        CREDUI_FLAGS_GENERIC_CREDENTIALS | CREDUI_FLAGS_ALWAYS_SHOW_UI |
+        CREDUI_FLAGS_DO_NOT_PERSIST | CREDUI_FLAGS_EXCLUDE_CERTIFICATES);
+    if (status == NO_ERROR) {
+        if (*account) {
+            NETRESOURCEW destination = {0};
+            destination.dwType = RESOURCETYPE_ANY;
+            destination.lpRemoteName = (LPWSTR)resource;
+            status = WNetAddConnection2W(&destination, password, account, CONNECT_TEMPORARY);
+        } else {
+            status = ERROR_BAD_USERNAME;
+        }
+    }
+    SecureZeroMemory(password, sizeof(password));
+    SecureZeroMemory(account, sizeof(account));
+    return status;
+}
 
 static int append_entry(char *buffer, int capacity, int used, const wchar_t *name, const wchar_t *path) {
     int a = WideCharToMultiByte(CP_UTF8, WC_ERR_INVALID_CHARS, name, -1, NULL, 0, NULL, NULL);

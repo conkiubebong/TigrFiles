@@ -154,6 +154,7 @@ def main() -> None:
     font_path: str = host.path_join(host.path_dir(host.module_path()), "assets/DejaVuSans.ttf")
     font_id: int = dui_fonts_load_file(font_path) if host.is_file(font_path) else -1
     app: DesktopView = DesktopView(root, font_id)
+    app.network.owner = clipboard_window(window)
     drop: NativeDrop = NativeDrop()
     drop.open(window)
     volume_handle: u64 = drop_handle(window)

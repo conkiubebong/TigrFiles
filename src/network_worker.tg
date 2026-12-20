@@ -7,7 +7,7 @@ from browser_core import decode_path
 from browser_process import ProcChild, proc_spawn
 from clipboard_data import read_packet
 from hexcodec import bytes_to_hex
-from network_host import network_list, network_path
+from network_host import network_list, network_path, network_sign_in
 from proc_command import ProcCommand, ProcResult
 from tigr_http._bytes import utf8
 
@@ -48,13 +48,15 @@ def share_server(address: str) -> str:
     """Keep credentials and returned resources scoped to the requested SMB host."""
     return address[2:].split("\\")[0] if host.IS_WINDOWS else address[6:].split("/")[0]
 
-def emit_network(command: str, value: str, block: int, authenticate: bool) -> None:
+def emit_network(command: str, value: str, block: int, authenticate: bool, owner: int) -> None:
     """Write hex records so Unicode names and delimiters remain unambiguous."""
     if chr(0) in value:
         raise ValueError(tr("Địa chỉ mạng không hợp lệ."))
     if command == "network-open":
         if not share_address(value):
             raise ValueError(tr("Địa chỉ mạng không hợp lệ."))
+        if owner != 0:
+            network_sign_in(owner, value)
         path: str = network_path(value, block, NETWORK_BUFFER, authenticate)
         if path == "" or not host.is_dir(path):
             raise ValueError(tr("Không mở được thư mục chia sẻ."))
@@ -64,6 +66,10 @@ def emit_network(command: str, value: str, block: int, authenticate: bool) -> No
     server: str = server_name(value)
     if command == "network-shares" and server == "":
         raise ValueError(tr("Địa chỉ mạng không hợp lệ."))
+    if owner != 0:
+        if command != "network-shares":
+            raise ValueError(tr("Địa chỉ mạng không hợp lệ."))
+        network_sign_in(owner, "\\\\" + server + "\\IPC$")
     size: int = network_list(server, block, NETWORK_BUFFER, authenticate)
     if size == -3 or (not host.IS_WINDOWS and size == -1 and command == "network-servers"):
         raise ValueError(tr("Debian cần phiên GVfs để duyệt mạng."))
@@ -94,13 +100,23 @@ def emit_network(command: str, value: str, block: int, authenticate: bool) -> No
     for line in lines:
         print(line)
 
-def run_network(command: str, value: str, authenticate: bool) -> None:
+def run_network(command: str, value: str, authenticate: bool, window: str = "") -> None:
     """Run one OS operation in a worker process."""
     block: int = mem.alloc(NETWORK_BUFFER)
     try:
         if block == 0:
             raise ValueError(tr("Không đọc được danh sách chia sẻ."))
-        emit_network(command, value, block, authenticate)
+        owner: int = 0
+        if window != "":
+            if len(window) > 18:
+                raise ValueError(tr("Địa chỉ mạng không hợp lệ."))
+            for digit in window:
+                if digit < "0" or digit > "9":
+                    raise ValueError(tr("Địa chỉ mạng không hợp lệ."))
+            owner = int(window)
+            if owner == 0 or not host.IS_WINDOWS:
+                raise ValueError(tr("Địa chỉ mạng không hợp lệ."))
+        emit_network(command, value, block, authenticate, owner)
     except Exception as error:
         print("error")
         print(bytes_to_hex(utf8(str(error))))
@@ -125,6 +141,7 @@ class NetworkJob:
     child: ProcChild
     command: str
     running: bool
+    prompting: bool
     error: str
     expires: int
     servers: list[NetworkEntry]
@@ -136,6 +153,7 @@ class NetworkJob:
         self.child = ProcChild()
         self.command = ""
         self.running = False
+        self.prompting = False
         self.error = ""
         self.expires = 0
         self.servers = []
@@ -147,7 +165,7 @@ class NetworkJob:
         self.selected = ""
         self.path = ""
 
-    def start(self, command: str, value: str = "", user: str = "", domain: str = "", password: str = "") -> None:
+    def start(self, command: str, value: str = "", user: str = "", domain: str = "", password: str = "", owner: int = 0) -> None:
         if self.running:
             return
         self.command = command
@@ -161,13 +179,15 @@ class NetworkJob:
         try:
             invocation: ProcCommand = ProcCommand(host.module_path())
             authenticate: bool = not host.IS_WINDOWS and command != "network-servers" and user != ""
-            invocation.args = ["--shell-worker", "", value, command, "credentials" if authenticate else ""]
+            prompt: bool = host.IS_WINDOWS and owner != 0 and command != "network-servers"
+            invocation.args = ["--shell-worker", str(owner) if prompt else "", value, command, "windows-prompt" if prompt else "credentials" if authenticate else ""]
             if authenticate:
                 invocation.input(utf8(user) + [0] + utf8(domain) + [0] + utf8(password) + [0])
-            invocation.timeout_ms = 6000 if command == "network-servers" else 15000
+            invocation.timeout_ms = -1 if prompt else 6000 if command == "network-servers" else 15000
             invocation.max_output = NETWORK_BUFFER * 2 + 1024
             self.child = proc_spawn(invocation)
             self.running = True
+            self.prompting = prompt
         except Exception:
             self.error = tr("Không đọc được danh sách chia sẻ.")
 
@@ -175,6 +195,7 @@ class NetworkJob:
         if not self.running or self.child.pump(0):
             return
         self.running = False
+        self.prompting = False
         result: ProcResult = self.child.result()
         self.child = ProcChild()
         lines: list[str] = result.out_text().replace("\r\n", "\n").split("\n")

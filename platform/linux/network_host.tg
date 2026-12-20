@@ -1,6 +1,11 @@
 """Use GIO network discovery and GVfs filesystem paths."""
 
 from clipboard_data import read_packet
+from app_locale import tr
+
+def network_sign_in(owner: int, resource: str) -> None:
+    """Reject a Windows prompt request on Debian."""
+    raise ValueError(tr("Địa chỉ mạng không hợp lệ."))
 
 @extern("C", dll="libtigr_shell.so")
 def tigr_network_request(uri: list[u8], open: i32, authenticate: i32, output: int, capacity: i32) -> i32:

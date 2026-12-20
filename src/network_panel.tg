@@ -21,6 +21,7 @@ class NetworkPanel:
     domain: str
     password: str
     credential_server: str
+    owner: int
 
     def __init__(self) -> None:
         self.job = NetworkJob()
@@ -31,6 +32,14 @@ class NetworkPanel:
         self.domain = ""
         self.password = ""
         self.credential_server = ""
+        self.owner = 0
+
+    def windows_sign_in(self) -> int:
+        """Consume an explicit Windows prompt request for one submitted action."""
+        if host.IS_WINDOWS and self.sign_in:
+            self.sign_in = False
+            return self.owner
+        return 0
 
     def clear_sign_in(self) -> None:
         self.user = ""
@@ -52,7 +61,10 @@ class NetworkPanel:
             return
         self.input = server
         self.page = 0
-        if self.sign_in and self.user != "":
+        owner: int = self.windows_sign_in()
+        if owner != 0:
+            self.job.start("network-shares", server, owner=owner)
+        elif self.sign_in and self.user != "":
             self.credential_server = server
             self.job.start("network-shares", server, self.user, self.domain, self.password)
         else:
@@ -61,7 +73,10 @@ class NetworkPanel:
     def open_share(self, address: str) -> None:
         """Reuse typed credentials only for the selected server."""
         server: str = share_server(address)
-        if self.sign_in and self.user != "" and (self.credential_server == "" or self.credential_server.lower() == server.lower()):
+        owner: int = self.windows_sign_in()
+        if owner != 0:
+            self.job.start("network-open", address, owner=owner)
+        elif self.sign_in and self.user != "" and (self.credential_server == "" or self.credential_server.lower() == server.lower()):
             self.credential_server = server
             self.job.start("network-open", address, self.user, self.domain, self.password)
         else:
@@ -86,7 +101,11 @@ class NetworkPanel:
         typed_server: str = share_server(address) if direct else server_name(address)
         if self.credential_server != "" and typed_server.lower() != self.credential_server.lower():
             self.clear_sign_in()
-        if not host.IS_WINDOWS:
+        if host.IS_WINDOWS:
+            ui.begin_disabled(self.job.running or self.owner == 0)
+            self.sign_in = ui.checkbox(tr("Đăng nhập qua Windows"), self.sign_in)
+            ui.end_disabled()
+        else:
             self.sign_in = ui.checkbox(tr("Đăng nhập SMB"), self.sign_in)
             if self.sign_in:
                 credentials: DinLineOpts = DinLineOpts()
@@ -121,7 +140,9 @@ class NetworkPanel:
         rows: list[NetworkEntry] = self.job.shares if browsing else self.job.servers
         if browsing:
             ui.label_fit(self.job.selected, 0)
-        if self.job.running:
+        if self.job.prompting:
+            ui.label(tr("Hoàn tất hoặc hủy đăng nhập trong hộp thoại Windows."))
+        elif self.job.running:
             ui.label(tr("Đang tìm trên mạng…"))
         elif self.job.error != "":
             ui.label_wrap(self.job.error, 0)
@@ -149,7 +170,9 @@ class NetworkPanel:
         if ui.button(tr("Sau")):
             self.page += 1
         ui.end_disabled()
+        ui.begin_disabled(self.job.prompting)
         closed: bool = ui.button(tr("Đóng mạng"))
+        ui.end_disabled()
         ui.end_row()
         path: str = self.job.path
         self.job.path = ""

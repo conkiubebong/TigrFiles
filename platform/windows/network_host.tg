@@ -1,11 +1,29 @@
-"""Use Windows Network and its existing SMB credentials."""
+"""Use Windows Network with the system's SMB credential prompt."""
 
 import browser_host as host
+from app_locale import tr
 from win32.text import wide
 
 @extern("C", dll="tigr_shell.dll")
 def tigr_network_list(server: list[u16], output: int, capacity: i32) -> i32:
     pass
+
+@extern("C", dll="tigr_shell.dll")
+def tigr_network_prompt(owner: u64, resource: list[u16], caption: list[u16], message: list[u16]) -> u32:
+    pass
+
+def network_sign_in(owner: int, resource: str) -> None:
+    """Ask Windows to open a temporary SMB connection with explicit credentials."""
+    status: int = int(tigr_network_prompt(u64(owner), wide(resource), wide(tr("Đăng nhập SMB")), wide(resource)))
+    if status == 0:
+        return
+    if status == 1223:
+        raise ValueError(tr("Đã hủy đăng nhập SMB."))
+    if status == 1219:
+        raise ValueError(tr("Windows đang dùng tài khoản khác cho máy chủ này."))
+    if status in [5, 86, 1326, 2202]:
+        raise ValueError(tr("Windows từ chối thông tin đăng nhập SMB hoặc quyền truy cập."))
+    raise ValueError(tr("Windows không thể kết nối SMB. Mã lỗi ") + str(status))
 
 def network_list(server: str, output: int, capacity: int, authenticate: bool) -> int:
     """Discover computers or enumerate the selected server's disk shares."""
