@@ -13,6 +13,20 @@ from proc_command import ProcCommand, ProcResult
 PROPERTIES = "Thuộc tính"
 CHOOSE_APP = "Mở bằng"
 TRASH_VIEW = "Thùng rác"
+SHELL_PINS = "Ghim lệnh Windows Shell"
+MAX_SHELL_PINS = 4
+SHELL_PIN_PAGE = 7
+
+def context_label(key: str) -> str:
+    """Check the two encoded parts of a Shell command identity."""
+    fields: list[str] = key.split("/")
+    if len(fields) != 2:
+        return ""
+    verb: str = decode_path(fields[0], 508)
+    label: str = decode_path(fields[1], 764)
+    if verb == "" or label == "" or chr(0) in verb or chr(0) in label:
+        return ""
+    return label
 
 def two_digits(value: int) -> str:
     """Use fixed-width clock and date components."""
@@ -57,6 +71,8 @@ class ShellActions:
     trash: list[str]
     trash_restored: bool
     context_invoked: bool
+    context_options: dict[str, str]
+    context_pins: dict[str, str]
     page: int
 
     def __init__(self) -> None:
@@ -74,6 +90,8 @@ class ShellActions:
         self.trash = []
         self.trash_restored = False
         self.context_invoked = False
+        self.context_options = {}
+        self.context_pins = {}
         self.page = 0
 
     def start(self, root: str, relative: str, command: str, app: str = "") -> None:
@@ -90,6 +108,8 @@ class ShellActions:
             self.page = 0
         if command == "trash-list":
             self.trash = []
+        elif command == "context-list":
+            self.context_options = {}
         self.notice = tr("Đang đọc thuộc tính…") if command == "properties" else tr("Đang mở qua hệ điều hành…")
         if command == "trash-list":
             self.notice = tr("Đang đọc Thùng rác…")
@@ -100,7 +120,7 @@ class ShellActions:
             args.args = ["--shell-worker", root, relative, command, app]
             args.kill_tree = False
             args.max_output = 262144
-            if command not in ["choose", "context"]:
+            if command not in ["choose", "context", "context-pin"]:
                 args.timeout_ms = 15000
             self.child = proc_spawn(args)
             self.running = True
@@ -154,6 +174,12 @@ class ShellActions:
             elif lines[0] == "context-invoked":
                 self.context_invoked = True
                 self.notice = ""
+            elif lines[0] == "context-list":
+                for key in lines[1:]:
+                    label: str = context_label(key)
+                    if label != "":
+                        self.context_options[key] = label
+                self.notice = "" if len(self.context_options) > 0 else tr("Mục này không có lệnh Shell hỗ trợ ghim.")
             elif lines[0] == "properties" and len(lines) >= 6:
                 self.info = [decode_path(lines[1]), lines[2], lines[3], lines[4], lines[5]]
                 for entry in lines[6:14]:
@@ -173,6 +199,50 @@ class ShellActions:
                 self.notice = "" if len(self.apps) > 0 else tr("Không có ứng dụng đã đăng ký cho loại mục này.")
         except Exception:
             self.notice = tr("Không đọc được kết quả từ hệ điều hành.")
+
+    def restore_context_pin(self, key: str) -> None:
+        """Restore one bounded command identity from this workspace."""
+        if host.IS_WINDOWS and len(self.context_pins) < MAX_SHELL_PINS:
+            label: str = context_label(key)
+            if label != "":
+                self.context_pins[key] = label
+
+    def draw_context_pins(self, ui: Ui) -> None:
+        """Edit pins and allow removal even when a command is no longer installed."""
+        if not ui.begin_modal(SHELL_PINS, 526):
+            return
+        ui.label(tr(SHELL_PINS))
+        ui.separator()
+        keys: list[str] = []
+        for key in self.context_pins:
+            keys.append(key)
+        for key in self.context_options:
+            if key not in self.context_pins:
+                keys.append(key)
+        for index in range(self.page * SHELL_PIN_PAGE, min(len(keys), (self.page + 1) * SHELL_PIN_PAGE)):
+            choice: str = keys[index]
+            pinned: bool = choice in self.context_pins
+            caption: str = self.context_pins[choice] if pinned else self.context_options[choice]
+            ui.push_id_str(choice)
+            ui.begin_disabled(self.running or (not pinned and len(self.context_pins) >= MAX_SHELL_PINS))
+            selected: bool = ui.checkbox(caption, pinned)
+            ui.end_disabled()
+            ui.pop_id()
+            if selected != pinned:
+                if selected:
+                    self.context_pins[choice] = caption
+                else:
+                    del self.context_pins[choice]
+        if self.notice != "":
+            ui.label_wrap(self.notice, 0)
+        ui.begin_row()
+        if self.page > 0 and ui.button(tr("Trang trước")):
+            self.page -= 1
+        if (self.page + 1) * SHELL_PIN_PAGE < len(keys) and ui.button(tr("Trang sau")):
+            self.page += 1
+        if ui.button(tr("Đóng")):
+            ui.close_modal()
+        ui.end_row()
 
     def stop(self) -> None:
         """Stop only the helper, leaving launched desktop applications running."""

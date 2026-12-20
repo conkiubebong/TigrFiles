@@ -72,6 +72,14 @@ def shell_context(path: str, anchor: str) -> str:
     """Return an unsupported-operation error for the Windows-only Shell menu."""
     raise ValueError(tr("Menu hệ thống Windows chỉ có trên Windows."))
 
+def context_commands(path: str) -> list[str]:
+    """Return no Windows Shell commands on Debian."""
+    return []
+
+def invoke_context_command(path: str, request: str) -> str:
+    """Reject a Windows Shell invocation on Debian."""
+    raise ValueError(tr("Menu hệ thống Windows chỉ có trên Windows."))
+
 @extern("C", dll="libtigr_shell.so")
 def tigr_shell_worker_exit() -> None:
     pass

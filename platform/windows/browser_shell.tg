@@ -1,7 +1,9 @@
 """Use Windows' registered handlers and native Open With dialog."""
 
 from app_locale import tr
+from browser_core import decode_path
 import mem
+from tigr_http._bytes import decode_all, utf8_valid
 from win32.errors import last_error
 from win32.text import wide
 
@@ -103,6 +105,45 @@ def shell_context(path: str, anchor: str) -> str:
     if result < i32(0):
         raise ValueError(tr("Windows không mở được menu hệ thống."))
     return "context-invoked" if result == i32(1) else "cancelled"
+
+@extern("C", dll="tigr_shell.dll")
+def tigr_list_context_commands(path: list[u16], output: int, capacity: i32) -> i32:
+    pass
+
+@extern("C", dll="tigr_shell.dll")
+def tigr_invoke_context_command(path: list[u16], owner: int, verb: list[u16], label: list[u16]) -> i32:
+    pass
+
+def context_commands(path: str) -> list[str]:
+    """Read the UTF-8 names and verbs exposed by the selected item's Shell menu."""
+    capacity: int = 65536
+    output: int = mem.alloc(capacity)
+    if output == 0:
+        raise ValueError(tr("Không đọc được các lệnh Windows Shell."))
+    try:
+        length: int = int(tigr_list_context_commands(wide(path), output, i32(capacity)))
+        if length < 0 or length > capacity:
+            raise ValueError(tr("Không đọc được các lệnh Windows Shell."))
+        bytes: list[int] = [mem.read_u8(output + i) for i in range(length)]
+        if not utf8_valid(bytes, 0, length):
+            raise ValueError(tr("Không đọc được các lệnh Windows Shell."))
+        return decode_all(bytes).split("\n")
+    finally:
+        mem.free(output)
+
+def invoke_context_command(path: str, request: str) -> str:
+    """Run a saved command only if the current menu still exposes the same entry."""
+    fields: list[str] = request.split("/")
+    if len(fields) != 3:
+        raise ValueError(tr("Lệnh Shell đã ghim không khả dụng cho mục này."))
+    verb: str = decode_path(fields[1], 508)
+    caption: str = decode_path(fields[2], 764)
+    result: i32 = tigr_invoke_context_command(wide(path), int(fields[0]), wide(verb), wide(caption))
+    if result == i32(-2):
+        raise ValueError(tr("Lệnh Shell đã ghim không khả dụng cho mục này."))
+    if result != i32(1):
+        raise ValueError(tr("Windows không chạy được lệnh Shell."))
+    return "context-invoked"
 
 def finish_shell_worker() -> None:
     """Let the Windows worker return after its reply."""
