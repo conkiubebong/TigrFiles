@@ -1,0 +1,71 @@
+"""Lay out compact pinned tabs and a scrollable run of ordinary tabs."""
+
+PINNED_TAB_WIDTH = 72
+MIN_TAB_WIDTH = 104
+MAX_TAB_WIDTH = 166
+
+class TabCell:
+    """Visible tab bounds relative to the start of the strip."""
+
+    index: int
+    x: int
+    width: int
+
+    def __init__(self, index: int, x: int, width: int) -> None:
+        self.index = index
+        self.x = x
+        self.width = width
+
+class TabStrip:
+    """Keep the active tab visible and share bounds with native drop handling."""
+
+    cells: list[TabCell]
+    next_x: int
+    first_regular: int
+    pinned: int
+    count: int
+
+    def __init__(self, room: int, count: int, pinned: int, first: int, active: int) -> None:
+        self.cells = []
+        self.next_x = 0
+        self.count = count
+        self.pinned = pinned
+        regular: int = count - pinned
+        reserve: int = MIN_TAB_WIDTH if regular > 0 else 0
+        shown_pins: int = min(pinned, max(0, room - reserve) // PINNED_TAB_WIDTH)
+        if active < pinned and shown_pins == 0:
+            shown_pins = 1
+        first_pin: int = max(0, active - shown_pins + 1) if active < pinned else 0
+        for index in range(first_pin, first_pin + shown_pins):
+            self.cells.append(TabCell(index, self.next_x, PINNED_TAB_WIDTH))
+            self.next_x += PINNED_TAB_WIDTH
+        remaining: int = room - self.next_x
+        slots: int = min(regular, max(1, remaining // MIN_TAB_WIDTH)) if remaining >= MIN_TAB_WIDTH else 0
+        self.first_regular = min(max(pinned, first), count - slots)
+        if slots > 0:
+            if active >= pinned:
+                self.first_regular = min(active, max(self.first_regular, active - slots + 1))
+            width: int = min(MAX_TAB_WIDTH, remaining // slots)
+            for index in range(self.first_regular, self.first_regular + slots):
+                self.cells.append(TabCell(index, self.next_x, width))
+                self.next_x += width
+
+    def reorder_index(self, x: int) -> int:
+        """Find the displayed tab under a local drag release."""
+        for cell in self.cells:
+            if x < cell.x + cell.width:
+                return cell.index
+        return self.cells[-1].index
+
+    def insertion(self, x: int, pin: bool) -> int:
+        """Insert in the incoming tab's own group, using visible midpoints."""
+        index: int = self.pinned if pin else self.count
+        if x < 0:
+            return self.pinned if pin else self.count
+        for cell in self.cells:
+            if (cell.index < self.pinned) != pin:
+                continue
+            if x < cell.x + cell.width // 2:
+                return cell.index
+            index = cell.index + 1
+        return index

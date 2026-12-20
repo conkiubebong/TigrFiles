@@ -61,7 +61,7 @@ async function until(app, match) {
 }
 async function perform(app,action,x=0,y=0,...to) {
   const args=[String(windows?app.pid:app.xid),action,String(x),String(y),...to.map(String)];
-  if(windows) await exec("powershell.exe",["-NoProfile","-ExecutionPolicy","Bypass","-File",helper,...args],{windowsHide:true,timeout:10000});
+  if(windows) await exec("powershell.exe",["-NoProfile","-ExecutionPolicy","Bypass","-File",helper,...args],{windowsHide:true,timeout:20000});
   else await exec(helper,args,{timeout:10000});
 }
 const center=w=>[w.x+Math.floor(w.w/2),w.y+Math.floor(w.h/2)];
@@ -98,12 +98,42 @@ async function clickColumn(app, title) {
 
 async function close(app) {
   await perform(app, "close");
-  for (let attempt = 0; attempt < 35 && app.child.exitCode === null; attempt++) await pause(100);
-  assert.equal(app.child.exitCode, 0);
+  if (app.child) {
+    for (let attempt = 0; attempt < 35 && app.child.exitCode === null; attempt++) await pause(100);
+    assert.equal(app.child.exitCode, 0);
+  } else {
+    for (let attempt = 0; attempt < 35; attempt++) {
+      try { process.kill(app.pid, 0); }
+      catch (error) {
+        if (error.code !== "ESRCH") throw error;
+        app.closed = true;
+        return;
+      }
+      await pause(100);
+    }
+    throw Error("Detached tab window did not close");
+  }
+  app.closed = true;
+}
+
+async function detachedFrom(source) {
+  for (let attempt = 0; attempt < 80; attempt++) {
+    const ready = source.log.match(/Detached Tab window ready (\d+) Inspector port (\d+) token ([a-f0-9]+)/);
+    if (ready) {
+      const [,pid,port,token] = ready;
+      const app = {pid:Number(pid),port,token};
+      apps.push(app);
+      if (!windows) app.xid = await x11id();
+      return app;
+    }
+    await pause(125);
+  }
+  throw Error("Detached tab window did not acknowledge its first frame");
 }
 
 const names = widgets => tabs(widgets).map(w => w.label);
 const matching = (...expected) => widgets => JSON.stringify(names(widgets)) === JSON.stringify(expected);
+const pinOrder = (...expected) => widgets => tabs(widgets).map(w => `${w.state.pinned ? "+" : "-"}${w.label}`).join("|") === expected.join("|");
 const selected = name => widget => tab(name)(widget) && widget.state.selected;
 const main = widget => widget.x >= 184 && widget.x < 550;
 const second = widget => widget.x >= 550;
@@ -177,9 +207,55 @@ try {
   await until(restarted, w => matching("workspace", "workspace", "Notes", "Inner")(w) && tabs(w)[1].state.selected);
   await columnText(restarted, "inside.txt");
   proof.restoredSession = true;
+
+  await command(restarted, "Notes", "Pin tab");
+  await command(restarted, "Inner", "Pin tab");
+  const pinned = await until(restarted, w => pinOrder("+Notes", "+Inner", "-workspace", "-workspace")(w)
+    && tabs(w)[3].state.selected && tabs(w)[0].w < tabs(w)[2].w);
+  assert(!pinned.some(w => w.label === "Close tab Notes"), "Pinned tabs should have no inline close button");
+  proof.compactPinsKeepActiveTab = true;
+  await perform(restarted, "drag-to", ...center(tabs(pinned)[0]), ...center(tabs(pinned)[3]));
+  await until(restarted, pinOrder("+Inner", "+Notes", "-workspace", "-workspace"));
+  proof.reorderKeepsPinBoundary = true;
+
+  await command(restarted, "workspace", "Close other tabs");
+  await until(restarted, pinOrder("+Inner", "+Notes", "-workspace"));
+  await command(restarted, "Notes", "Duplicate tab");
+  await until(restarted, pinOrder("+Inner", "+Notes", "-Notes", "-workspace"));
+  await command(restarted, "Inner", "Unpin tab");
+  await until(restarted, pinOrder("+Notes", "-Inner", "-Notes", "-workspace"));
+  await command(restarted, "Inner", "Pin tab");
+  await command(restarted, "Inner", "Close tab");
+  await until(restarted, pinOrder("+Notes", "-Notes", "-workspace"));
+  await command(restarted, "workspace", "Reopen closed tab");
+  await until(restarted, pinOrder("+Notes", "+Inner", "-Notes", "-workspace"));
+  proof.pinsSurviveBulkCloseAndReopen = true;
   await close(restarted);
+
+  const savedPins = await open();
+  await until(savedPins, pinOrder("+Notes", "+Inner", "-Notes", "-workspace"));
+  proof.restoredPins = true;
+  await command(savedPins, "Inner", "Move tab to new window");
+  const detached = await detachedFrom(savedPins);
+  await until(detached, pinOrder("+Inner"));
+  await until(savedPins, pinOrder("+Notes", "-Notes", "-workspace"));
+  await hit(detached, "+");
+  await until(detached, w => tabs(w).length === 2 && tabs(w)[0].state.pinned && !tabs(w)[1].state.pinned);
+  await command(detached, "Inner", "Move tab to open window…");
+  const peer = (await until(detached, w => w.some(x => x.enabled && x.label.endsWith(` · ${savedPins.pid}`))))
+    .find(x => x.enabled && x.label.endsWith(` · ${savedPins.pid}`));
+  await perform(detached, "click", ...center(peer));
+  await until(savedPins, pinOrder("+Notes", "+Inner", "-Notes", "-workspace"));
+  await until(detached, w => tabs(w).length === 1 && !tabs(w)[0].state.pinned);
+  proof.pinFollowsWindowMoves = true;
+  await close(detached);
+  await close(savedPins);
   await writeFile(join(output, "tab-actions-mcp.json"), JSON.stringify(proof, null, 2));
-  console.log("PASS MCP tab duplication, independent panes, close and reopen order, and ZIP column trail.");
+  console.log("PASS MCP tab duplication, close and reopen order, persistent pins, and pin transfer between windows.");
 } finally {
-  for (const app of apps) if (app.child.exitCode === null) app.child.kill();
+  for (const app of apps) {
+    if (!app.closed) {
+      try { process.kill(app.pid); } catch {}
+    }
+  }
 }

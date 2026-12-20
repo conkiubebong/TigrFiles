@@ -17,6 +17,7 @@ from transfer_batch import TransferBatch
 from tab_windows import TabWindows
 from tab_links import IncomingTab, TabLinks
 from tab_drag import TabDrop, tab_drop_window
+from tab_strip import TabStrip
 from command_shortcuts import COMMANDS, COMMAND_SHORTCUTS, CommandShortcuts, command_chord_from_event, command_chord_from_text, command_chord_label
 from workspace_history import HistoryEntry, WorkspaceHistory
 from workspace_search import WorkspaceSearch
@@ -572,6 +573,10 @@ class DesktopView:
                         self.splits[pane.tab_id] = split
                         original_locations[str(pane.tab_id) + "/1"] = secondary_location == decode_path(fields[4])
                     restored.append(pane)
+                elif fields[0] == "tab-pin" and len(fields) == 2:
+                    pin_index: int = int(fields[1])
+                    if 0 <= pin_index < len(restored):
+                        restored[pin_index].pinned = True
                 elif fields[0] == "columns" and len(fields) == 4 and fields[2] in ["0", "1"]:
                     index: int = int(fields[1])
                     key: str = str(index) + "/" + fields[2]
@@ -588,9 +593,20 @@ class DesktopView:
         self.commands.restore(command_record, self.reserved_shortcuts())
         self.update_search_scope()
         if len(restored) > 0:
-            self.tabs = restored
+            selected: int = max(0, min(active, len(restored) - 1))
+            pinned: list[DesktopPane] = []
+            regular: list[DesktopPane] = []
+            for pane in restored:
+                if pane.pinned:
+                    pinned.append(pane)
+                else:
+                    regular.append(pane)
+            self.tabs = pinned + regular
             self.next_tab_id = len(restored)
-            self.activate(max(0, min(active, len(restored) - 1)))
+            for index in range(len(self.tabs)):
+                if self.tabs[index].tab_id == selected:
+                    self.activate(index)
+                    break
 
     def session_state(self, tab_index: int = -1) -> str:
         """Capture layout and navigable paths without storing search terms."""
@@ -598,7 +614,8 @@ class DesktopView:
         active: int = self.active if tab_index < 0 else 0
         flags: str = ("s" if self.sidebar_open else "") + ("p" if self.show_preview else "") + ("d" if self.night else "")
         rows: list[str] = ["layout|" + str(active) + "|" + str(self.side_width) + "|" + str(self.preview_width) + "|" + flags, self.settings.record(), self.settings.global_record(), self.settings.file_view_record(), self.settings.transfer_record(), self.commands.record()]
-        for tab in tabs:
+        for index in range(len(tabs)):
+            tab: DesktopPane = tabs[index]
             line: str = "tab|" + str(tab.mode) + "|" + encode_path(tab.location)
             if tab.tab_id in self.splits:
                 split: TabSplit = self.splits[tab.tab_id]
@@ -606,6 +623,8 @@ class DesktopView:
             else:
                 line += "|none||0|0"
             rows.append(line)
+            if tab.pinned:
+                rows.append("tab-pin|" + str(index))
             if tab_index >= 0:
                 rows.append(self.tab_window_pane(tab, 0))
                 if tab.tab_id in self.splits:
@@ -749,7 +768,7 @@ class DesktopView:
             self.restore_tabs = self.restore_tabs[1:]
 
     def duplicate_tab(self, index: int) -> None:
-        """Insert an independent copy directly after the tab from the menu."""
+        """Insert a regular copy after the source or its group of pinned tabs."""
         if len(self.tabs) >= MAX_TABS:
             return
         source: DesktopPane = self.tabs[index]
@@ -764,32 +783,60 @@ class DesktopView:
             other.enabled = split.enabled
             other.shift = split.shift
             self.splits[copy.tab_id] = other
-        self.tabs = self.tabs[:index + 1] + [copy] + self.tabs[index + 1:]
-        self.activate(index + 1)
+        insertion: int = max(index + 1, self.pinned_tab_count())
+        self.tabs = self.tabs[:insertion] + [copy] + self.tabs[insertion:]
+        self.activate(insertion)
         self.preview_second = focus_second
+
+    def pinned_tab_count(self) -> int:
+        """Count the leading compact tabs in strip order."""
+        for index in range(len(self.tabs)):
+            if not self.tabs[index].pinned:
+                return index
+        return len(self.tabs)
+
+    def toggle_tab_pin(self, index: int) -> None:
+        """Move a tab to the group boundary and retain the current focus."""
+        front: int = self.pinned_tab_count()
+        pane: DesktopPane = self.tabs[index]
+        selected: int = self.tabs[self.active].tab_id
+        target: int = front - 1 if pane.pinned else front
+        pane.pinned = not pane.pinned
+        rest: list[DesktopPane] = self.tabs[:index] + self.tabs[index + 1:]
+        self.tabs = rest[:target] + [pane] + rest[target:]
+        for position in range(len(self.tabs)):
+            if self.tabs[position].tab_id == selected:
+                self.active = position
+                break
 
     def can_close_tab_group(self, keep: int, right_only: bool) -> bool:
         """Keep a group intact while any affected tab is moving to another window."""
-        start: int = keep + 1 if right_only else 0
-        if start >= len(self.tabs) or len(self.tabs) == 1:
-            return False
+        start: int = max(self.pinned_tab_count(), keep + 1) if right_only else self.pinned_tab_count()
+        found: bool = False
         for index in range(start, len(self.tabs)):
             if index != keep:
+                found = True
                 id: int = self.tabs[index].tab_id
                 if self.tab_windows.pending(id) or self.tab_links.pending(id):
                     return False
-        return True
+        return found
 
     def close_tab_group(self, keep: int, right_only: bool) -> None:
         """Close the chosen group and leave its anchor selected."""
-        start: int = keep + 1 if right_only else 0
+        pinned: int = self.pinned_tab_count()
+        start: int = max(pinned, keep + 1) if right_only else pinned
         index: int = len(self.tabs) - 1
         while index >= start:
             if index != keep:
                 self.remember_closed_tab(index)
             index -= 1
-        self.tabs = self.tabs[:keep + 1] if right_only else [self.tabs[keep]]
-        index = keep if right_only else 0
+        if right_only:
+            self.tabs = self.tabs[:start]
+        elif keep < pinned:
+            self.tabs = self.tabs[:pinned]
+        else:
+            self.tabs = self.tabs[:pinned] + [self.tabs[keep]]
+        index = keep if right_only else min(keep, pinned)
         if self.active == keep:
             self.active = index
         else:
@@ -868,14 +915,9 @@ class DesktopView:
                 if path not in self.orders and len(self.orders) < 128:
                     self.orders[path] = restored.orders[path]
             self.next_tab_id += 1
-            insertion: int = len(self.tabs)
-            if offer.drop_x >= 0:
-                room: int = tab_strip_room(ui.screen_w)
-                visible: int = min(len(self.tabs), max(1, room // 104))
-                first: int = min(self.tab_first, len(self.tabs) - visible)
-                width: int = min(166, room // visible)
-                relative: int = (offer.drop_x - TAB_STRIP_START + width // 2) // width
-                insertion = first + max(0, min(visible, relative))
+            strip: TabStrip = TabStrip(tab_strip_room(ui.screen_w), len(self.tabs), self.pinned_tab_count(), self.tab_first, self.active)
+            x: int = max(0, offer.drop_x - TAB_STRIP_START) if offer.drop_x >= 0 else -1
+            insertion: int = strip.insertion(x, pane.pinned)
             self.tabs = self.tabs[:insertion] + [pane] + self.tabs[insertion:]
             if len(ui.modals) == 0 and ui.popup_id == 0 and not self.files.busy():
                 self.activate(insertion)
@@ -948,7 +990,8 @@ class DesktopView:
         """Restore the last closed tab with its path and view state."""
         if len(self.restore_tabs) > 0 and len(self.tabs) < MAX_TABS:
             closed: ClosedTab = self.restore_tabs.pop()
-            index: int = min(closed.index, len(self.tabs))
+            pinned: int = self.pinned_tab_count()
+            index: int = min(closed.index, pinned) if closed.pane.pinned else max(pinned, min(closed.index, len(self.tabs)))
             self.tabs = self.tabs[:index] + [closed.pane] + self.tabs[index:]
             self.activate(index)
 
@@ -1215,6 +1258,8 @@ class DesktopView:
 
     def reorder_tab(self, first: int, target: int) -> None:
         """Move a tab on the strip while keeping that same pane active."""
+        pinned: int = self.pinned_tab_count()
+        target = min(pinned - 1, target) if self.tabs[first].pinned else max(pinned, target)
         if first == target:
             return
         pane: DesktopPane = self.tabs[first]
@@ -1313,6 +1358,11 @@ class DesktopView:
         for index in range(len(self.tabs)):
             if self.tabs[index].tab_id != self.tab_menu_id:
                 continue
+            tab: DesktopPane = self.tabs[index]
+            stable: bool = not self.tab_windows.pending(tab.tab_id) and not self.tab_links.pending(tab.tab_id)
+            if ui.menu_item_enabled(tr("Bỏ ghim tab") if tab.pinned else tr("Ghim tab"), stable):
+                self.toggle_tab_pin(index)
+                break
             if ui.menu_item_enabled(tr("Nhân bản tab"), len(self.tabs) < MAX_TABS):
                 self.duplicate_tab(index)
             ui.menu_separator()
@@ -1341,24 +1391,17 @@ class DesktopView:
         outlined(ui, 23, 22, 10, 9, 2, ACCENT, 0xFFF0EAFF)
         outlined(ui, 28, 26, 10, 9, 2, ACCENT, 0xFFF0EAFF)
         label(ui, 54, 21, 78, "Tigr Files", self.small, INK)
-        first_x: int = TAB_STRIP_START
-        room: int = tab_strip_room(width)
-        slots: int = max(1, room // 104)
-        visible: int = min(slots, len(self.tabs))
-        tab_w: int = min(166, room // visible)
-        self.tab_first = min(self.tab_first, max(0, len(self.tabs) - slots))
-        if self.active < self.tab_first:
-            self.tab_first = self.active
-        if self.active >= self.tab_first + slots:
-            self.tab_first = self.active - slots + 1
-        end: int = min(len(self.tabs), self.tab_first + slots)
+        strip: TabStrip = TabStrip(tab_strip_room(width), len(self.tabs), self.pinned_tab_count(), self.tab_first, self.active)
+        self.tab_first = strip.first_regular
         reorder_from: int = -1
         reorder_to: int = -1
-        i: int = self.tab_first
-        while i < end:
-            x: int = first_x + (i - self.tab_first) * tab_w
+        for cell in strip.cells:
+            i: int = cell.index
+            x: int = TAB_STRIP_START + cell.x
+            tab_w: int = cell.width
             pane: DesktopPane = self.tabs[i]
             active: bool = i == self.active
+            body_w: int = tab_w - (8 if pane.pinned else 33)
             if active:
                 ui.paint_rrect4(x * 256, 11 * 256, (tab_w - 3) * 256, 47 * 256, 12 * 256, 12 * 256, 0, 0, tone(ui, LINE))
                 ui.paint_rrect4((x + 1) * 256, 12 * 256, (tab_w - 5) * 256, 46 * 256, 11 * 256, 11 * 256, 0, 0, tone(ui, SURFACE))
@@ -1366,11 +1409,12 @@ class DesktopView:
             elif i + 1 != self.active:
                 rect(ui, x + tab_w - 3, 26, 1, 15, 0, LINE)
             id: int = ui.make_id("tab-" + str(pane.tab_id))
-            ui.interact(id, x + 3, 18, tab_w - 33, 35, DUI_SENSE_CLICK_DRAG | DUI_SENSE_FOCUS, "tab")
+            ui.interact(id, x + 3, 18, body_w, 35, DUI_SENSE_CLICK_DRAG | DUI_SENSE_FOCUS, "tab")
             ui.inspect_label(id, pane.name())
             ui.inspect_bool(id, "selected", active)
+            ui.inspect_bool(id, "pinned", pane.pinned)
             if ui.last.hovered and not active:
-                rect(ui, x + 4, 19, tab_w - 34, 31, 7, ACTIVE)
+                rect(ui, x + 4, 19, body_w - 1, 31, 7, ACTIVE)
             if ui.last.clicked:
                 self.activate(i)
             if ui.last.middle_clicked:
@@ -1380,7 +1424,7 @@ class DesktopView:
                 self.tab_menu_id = pane.tab_id
                 ui.open_popup_at("tab-actions", ui.pointer_x, ui.pointer_y)
             if pane.mode != 3:
-                self.files_drag.target(pane.location, 3, x + 3, 18, tab_w - 33, 35)
+                self.files_drag.target(pane.location, 3, x + 3, 18, body_w, 35)
             if ui.last.drag_released:
                 drop_x: int = ui.press_x + ui.last.drag_total_x
                 drop_y: int = ui.press_y + ui.last.drag_total_y
@@ -1389,27 +1433,34 @@ class DesktopView:
                     self.drop_tab(i, drop_x, drop_y)
                 else:
                     reorder_from = i
-                    reorder_to = max(self.tab_first, min(end - 1, self.tab_first + (drop_x - first_x) // tab_w))
-            file_icon(ui, x + 10, 26, "folder")
-            label(ui, x + 35, 27, tab_w - 66, pane.name(), self.small, INK if active else MUTED)
-            if tab_close(ui, "close-tab-" + str(pane.tab_id), pane.name(), x + tab_w - 30, 20):
+                    reorder_to = strip.reorder_index(drop_x - TAB_STRIP_START)
+            if pane.pinned:
+                file_icon(ui, x + 9, 27, "folder", 17)
+                label(ui, x + 29, 27, tab_w - 37, pane.name(), self.small, INK if active else MUTED)
+                rect(ui, x + tab_w - 10, 21, 4, 4, 2, ACCENT)
+            else:
+                file_icon(ui, x + 10, 26, "folder")
+                label(ui, x + 35, 27, tab_w - 66, pane.name(), self.small, INK if active else MUTED)
+            if not pane.pinned and tab_close(ui, "close-tab-" + str(pane.tab_id), pane.name(), x + tab_w - 30, 20):
                 self.close_tab(i)
                 return
-            i += 1
         if reorder_from >= 0:
             self.reorder_tab(reorder_from, reorder_to)
-        plus: int = first_x + (end - self.tab_first) * tab_w + 5
+        plus: int = TAB_STRIP_START + strip.next_x + 5
         if action(ui, "new-tab", "+", plus, 19, 32, 32, self.font):
             self.add_tab(self.tabs[self.active].location)
         if width >= 440 and action(ui, "quick-launcher", tr("Tìm"), width - 79, 17, 33, 33, self.small, access_name=tr(LAUNCHER)):
             self.open_launcher(ui)
-        if action(ui, "tab-overflow", "⌄", width - 44, 17, 33, 33, self.font, len(self.tabs) > slots):
+        if action(ui, "tab-overflow", "⌄", width - 44, 17, 33, 33, self.font, len(self.tabs) > len(strip.cells)):
             ui.open_popup("tabs")
         self.draw_tab_actions(ui)
         if ui.begin_popup("tabs"):
             for index in range(len(self.tabs)):
                 ui.push_id_int(self.tabs[index].tab_id)
-                if ui.menu_item(self.tabs[index].name()):
+                title: str = self.tabs[index].name()
+                if self.tabs[index].pinned:
+                    title += " · " + tr("Đã ghim")
+                if ui.menu_item(title):
                     self.activate(index)
                 ui.pop_id()
             if ui.menu_item_enabled(tr("Mở lại tab vừa đóng"), len(self.restore_tabs) > 0):

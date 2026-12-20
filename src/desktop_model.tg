@@ -115,6 +115,7 @@ class DesktopPane:
     root: str
     location: str
     tab_id: int
+    pinned: bool
     mode: int
     grid_scroll: int
     grid_reveal: str
@@ -173,6 +174,7 @@ class DesktopPane:
     def __init__(self, root: str, location: str) -> None:
         self.root = root
         self.tab_id = 0
+        self.pinned = False
         self.mode = 0
         self.grid_scroll = 0
         self.grid_reveal = ""
