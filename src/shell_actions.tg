@@ -216,12 +216,14 @@ class ShellActions:
         ui.separator()
         if len(self.info) == 5:
             property_row(ui, "Tên", host.path_base(self.info[0]))
-            path: str = tr("Đường dẫn") + "  ·  " + self.info[0]
-            if dui_text_width(path, ui.font) <= ui.available_width():
-                ui.label_fit(path, 0)
+            path: str = self.info[0]
+            caption: str = tr("Đường dẫn")
+            if dui_text_width(caption + "  ·  " + path, ui.font) <= ui.available_width():
+                property_row(ui, "Đường dẫn", path)
             else:
-                ui.push_id_str(self.info[0])
-                ui.begin_scroll("property-path", 0, 60)
+                ui.label(caption)
+                ui.push_id_str(path)
+                ui.begin_scroll("property-path", 0, 60, True)
                 ui.label_wrap(path, 0)
                 ui.end_scroll()
                 ui.pop_id()

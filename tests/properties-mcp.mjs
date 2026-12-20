@@ -91,20 +91,20 @@ function localTime(seconds) {
 }
 const text = (widgets,title,value) => widgets.some(w => w.painted && w.label.startsWith(title+"  ·  ")
   && (value === undefined || w.label.endsWith(value)));
-async function openProperties(app,name) {
+async function openProperties(app,name,type) {
   await hit(app,name,w => w.x >= 184 && w.y >= 195);
   await hit(app,"Actions ›");
   await hit(app,"Properties…");
-  return until(app,w => text(w,"Name",name));
+  return until(app,w => text(w,"Name",name) && text(w,"Type",type) &&
+    w.some(x => x.enabled && x.label === "Copy path"));
 }
 
 async function verifyCopiedPath(app, widgets, expected) {
-  const pathArea = widgets.find(w => w.role === "scroll_area" &&
-    widgets.some(run => run.painted && run.label.startsWith("Path  ·  ") &&
-      run.y >= w.y && run.y < w.y + w.h));
-  assert(pathArea, "Long path should wrap inside a bounded scroll area");
-  const lines = widgets.filter(w => w.painted && w.y >= pathArea.y &&
-    w.y < pathArea.y + pathArea.h).map(w => w.label);
+  const caption = widgets.find(w => w.painted && w.label === "Path");
+  const kind = widgets.find(w => w.painted && w.label.startsWith("Type  ·  "));
+  assert(caption && kind, "Long path should have a separate caption above the wrapped text");
+  const lines = widgets.filter(w => w.painted && w.x === caption.x && w.y > caption.y &&
+    w.y < kind.y).map(w => w.label);
   assert(lines.length > 1);
   assert(lines.at(-1).endsWith(expected.split(/[\\/]/).at(-1)),JSON.stringify(lines));
   await hit(app,"Copy path");
@@ -123,7 +123,7 @@ try {
   const app = await open();
   await hit(app,"Workspace root");
   await hit(app,"Preview",w => w.y < 110);
-  const file = await openProperties(app,name);
+  const file = await openProperties(app,name,"TXT");
   assert(text(file,"Size","98304 B"));
   assert(text(file,"Allocated size"));
   assert(text(file,"Date modified",localTime(modified)));
@@ -140,7 +140,7 @@ try {
   proof.file = file.filter(w=>w.painted && w.label.includes("  ·  ")).map(w=>w.label);
   proof.filePath = await verifyCopiedPath(app,file,path);
   await hit(app,"Close");
-  const directory = await openProperties(app,folder);
+  const directory = await openProperties(app,folder,"Folder");
   assert(text(directory,"Type","Folder"));
   assert(text(directory,"Metadata last changed"));
   assert(!text(directory,"Size") && !text(directory,"Allocated size") && !text(directory,"Hard links"));
