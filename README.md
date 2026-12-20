@@ -91,7 +91,7 @@ Chọn **Continue in background** để tiếp tục duyệt tệp. Có thể th
 
 Trong khung duyệt, chọn **Sắp xếp** để đổi thứ tự theo tên, dung lượng, ngày sửa hoặc phần mở rộng. Có thể đảo chiều sắp xếp. Các thư mục và ZIP bung tại chỗ vẫn đứng trước tệp thông thường khi sắp xếp.
 
-Chọn **Theo ngày sửa** để xem các nhóm **Hôm nay**, **Hôm qua** và các khoảng ngày cũ hơn theo múi giờ hệ thống. Chọn **Theo loại** để nhóm thư mục, tệp nén, tệp và mục đặc biệt. Hai cách nhóm dùng Details và List, giữ các nhánh con dưới mục cha. Tigr Files lưu lựa chọn riêng cho từng thư mục.
+Chọn **Theo ngày sửa** để xem các nhóm **Hôm nay**, **Hôm qua** và các khoảng ngày cũ hơn theo múi giờ hệ thống. Chọn **Theo loại** để nhóm thư mục, tệp nén, tệp và mục đặc biệt. Hai cách nhóm dùng Details và List, giữ các nhánh con dưới mục cha. Trong **View**, bật **Item check boxes** để chọn từng mục hoặc chọn cả nhóm. Ô nhóm phản ánh trạng thái chọn một phần. Ô nhóm áp dụng cho mục cấp đầu đã tải và khớp bộ lọc đang dùng. Có thể chọn riêng từng mục con trong nhánh đang bung. Tigr Files lưu các tùy chọn này theo thư mục.
 
 ## Khôi phục phiên
 
@@ -220,7 +220,7 @@ Bộ phát sử dụng libmpv nạp khi cần. Trên Debian 13, cài gói `libmp
 
 ```powershell
 pwsh -File ./build.ps1
-Get-Content out/dist/SHA256SUMS-0.83.0
+Get-Content out/dist/SHA256SUMS-0.84.0
 ```
 
 Nếu checkout module nằm ở vị trí khác, truyền `-ModuleRoot` và `-HttpRepo`. Script kiểm SHA-256 của nguồn libwebp trước khi biên dịch bộ giải mã CPU đi kèm. Hai gói portable chứa bộ giải mã, tài sản giao diện, font DejaVu và thông báo giấy phép. Mỗi gói ghi phiên bản compiler, commit, target và thời điểm build trong `build.json`.

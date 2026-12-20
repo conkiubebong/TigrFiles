@@ -49,6 +49,10 @@ class DesktopRow:
         """Whether the row can show children inline."""
         return self.entry.kind in ["folder", "zip", "zip-folder"]
 
+    def selectable(self) -> bool:
+        """Return whether this row can participate in a physical file operation."""
+        return self.member == "" and self.entry.kind != "special"
+
 def row_name(row: DesktopRow) -> str:
     """Case-insensitive name key for stable sibling ordering."""
     return row.entry.name.lower()
@@ -155,6 +159,9 @@ class DesktopPane:
     sort_reverse: bool
     group: int
     detail_slots: list[int]
+    detail_members: list[list[int]]
+    detail_checked: list[int]
+    detail_selection_dirty: bool
     detail_count: int
     detail_valid: bool
     detail_query: str
@@ -194,6 +201,9 @@ class DesktopPane:
         self.sort_reverse = False
         self.group = 0
         self.detail_slots = []
+        self.detail_members = []
+        self.detail_checked = []
+        self.detail_selection_dirty = True
         self.detail_count = 0
         self.detail_valid = False
         self.detail_query = ""
@@ -366,6 +376,10 @@ class DesktopPane:
         for i in range(count):
             empty: list[int] = []
             buckets.append(empty)
+        groups: list[list[int]] = []
+        for index in range(count):
+            members: list[int] = []
+            groups.append(members)
         group: int = 0
         hidden_depth: int = -1
         self.detail_count = 0
@@ -384,6 +398,8 @@ class DesktopPane:
                     group = type_group(row.entry.kind)
             if query == "" or query in row.entry.name.lower():
                 buckets[group].append(index)
+                if self.group != 0 and row.depth == 0 and row.selectable():
+                    groups[group].append(index)
                 self.detail_count += 1
         slots: list[int] = []
         for group_index in range(count):
@@ -394,10 +410,53 @@ class DesktopPane:
                 slots.append(-group_index - 1)
             slots += bucket
         self.detail_slots = slots
+        self.detail_members = groups
+        self.detail_selection_dirty = True
         self.detail_query = self.filter
         self.detail_day = today
         self.detail_valid = True
         return self.detail_slots
+
+    def checked_groups(self) -> list[int]:
+        """Count checked direct children once per listing or selection change."""
+        if self.detail_selection_dirty:
+            self.detail_checked = []
+            for members in self.detail_members:
+                count: int = 0
+                if len(self.checked) > 0:
+                    for index in members:
+                        if self.rows[index].path in self.checked:
+                            count += 1
+                self.detail_checked.append(count)
+            self.detail_selection_dirty = False
+        return self.detail_checked
+
+    def check_group(self, group: int, checked: bool) -> None:
+        """Change only this group's loaded, filtered direct children."""
+        members: list[int] = self.detail_members[group]
+        if len(members) == 0:
+            return
+        self.detail_selection_dirty = True
+        if checked:
+            for index in members:
+                self.checked[self.rows[index].path] = True
+            row: DesktopRow = self.rows[members[0]]
+            self.anchor = row.path
+            self.focus_row(row)
+        else:
+            focus_removed: bool = False
+            for index in members:
+                path: str = self.rows[index].path
+                if path in self.checked:
+                    if self.selection == path + chr(0):
+                        focus_removed = True
+                    if self.anchor == path:
+                        self.anchor = ""
+                    del self.checked[path]
+            if focus_removed:
+                retained: dict[str, bool] = self.checked
+                self.clear_selection()
+                self.checked = retained
 
     def recover_location(self, removed: str) -> None:
         """Return to the containing directory if this pane was inside a trashed folder."""
@@ -493,6 +552,7 @@ class DesktopPane:
 
     def clear_selection(self) -> None:
         """Discard selections and their previews after a view goes stale."""
+        self.detail_selection_dirty = True
         self.selection = ""
         self.checked = {}
         self.anchor = ""
@@ -504,9 +564,10 @@ class DesktopPane:
 
     def select(self, row: DesktopRow) -> None:
         """Replace the selection with one row and set its range anchor."""
+        self.detail_selection_dirty = True
         self.checked = {}
         self.anchor = ""
-        if row.member == "" and row.entry.kind != "special":
+        if row.selectable():
             self.checked[row.path] = True
             self.anchor = row.path
         self.focus_row(row)
@@ -538,13 +599,13 @@ class DesktopPane:
 
     def highlighted(self, row: DesktopRow) -> bool:
         """Highlight physical selections and the focused virtual row."""
-        if row.member != "" or row.entry.kind == "special":
+        if not row.selectable():
             return len(self.checked) == 0 and self.selection == row.path + chr(0) + row.member
         return row.path in self.checked
 
     def pick(self, row: DesktopRow, visible: list[DesktopRow], toggle: bool, extend: bool, context: bool) -> None:
         """Apply a normal click, Ctrl toggle, Shift range or context click."""
-        if row.member != "" or row.entry.kind == "special":
+        if not row.selectable():
             self.select(row)
             return
         if context and row.path in self.checked:
@@ -560,15 +621,17 @@ class DesktopPane:
                     if visible[i].path == row.path:
                         last = i
             if first >= 0 and last >= 0:
+                self.detail_selection_dirty = True
                 if not toggle:
                     self.checked = {}
                 for i in range(min(first, last), max(first, last) + 1):
                     candidate: DesktopRow = visible[i]
-                    if candidate.member == "" and candidate.entry.kind != "special" and candidate.path not in self.checked:
+                    if candidate.selectable() and candidate.path not in self.checked:
                         self.checked[candidate.path] = True
                 self.focus_row(row)
                 return
         if toggle and not context:
+            self.detail_selection_dirty = True
             self.anchor = row.path
             if row.path in self.checked:
                 del self.checked[row.path]
