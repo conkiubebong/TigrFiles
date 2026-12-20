@@ -20,6 +20,10 @@ def user_state_dir() -> str:
     """Return the Windows per-user directory for local workspace state."""
     return get_env("LOCALAPPDATA")
 
+def user_cache_dir() -> str:
+    """Return the Windows profile's local cache location."""
+    return user_state_dir()
+
 @extern("C", dll="kernel32.dll")
 def GetLogicalDrives() -> u32:
     pass

@@ -3176,6 +3176,8 @@ class DesktopView:
             art_y: int = by + (tile_h - image_h) // 2 if horizontal else by + 9
             thumb: int = self.media.thumbnail(pane.root, row.path, row.entry.size, row.entry.modified) if row.entry.kind == "file" else 0
             if thumb > 0:
+                ui.inspect_int(key, "thumbnail_width", self.media.images.width(thumb))
+                ui.inspect_int(key, "thumbnail_height", self.media.images.height(thumb))
                 rect(ui, art_x, art_y, art_w, image_h, 7, BG)
                 self.paint_media(ui, thumb, art_x + 2, art_y + 1, art_w - 4, image_h - 2)
             else:

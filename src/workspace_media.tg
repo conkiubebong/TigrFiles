@@ -44,7 +44,7 @@ class MediaJob:
             selected: str = member if member != "" else path
             ext: str = host.path_ext(selected).lower()
             animated: bool = not thumb and ext in [".gif", ".webp"]
-            mode: str = "thumb" if thumb else ("animation" if animated else "preview")
+            mode: str = "cached-thumb" if thumb else ("animation" if animated else "preview")
             if not thumb and ext in [".tif", ".tiff"]:
                 mode = "pages"
             command.args = ["--preview-worker", root, path, member, mode, str(page), str(self.edge)]

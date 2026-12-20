@@ -13,6 +13,7 @@ from preview_avc import avc_poster_packet
 from preview_tiff import tiff_packet
 from preview_packet import ANIMATION_EDGE, ANIMATION_FRAMES, ANIMATION_PIXELS, PACKET_ANIMATION, PACKET_TEXT, PAGE_EDGES, PREVIEW_EDGE, THUMB_EDGE, append_preview_u32, pixel_packet
 from preview_pipe import write_preview_packet
+from thumbnail_cache import ThumbnailCache, thumbnail_stamp
 from tigr_http._bytes import decode_all, utf8, utf8_valid
 
 MAX_SOURCE_PIXELS = 2000000
@@ -132,13 +133,12 @@ def text_packet(text: str) -> list[int]:
     header: list[int] = [PACKET_TEXT, 0, 0, 0, 0]
     return header + utf8(text)
 
-def load_preview(root: str, path: str, member: str, thumb: bool, page: int = 0, edge: int = PREVIEW_EDGE, animate: bool = False, paged: bool = False) -> list[int]:
-    """Resolve a regular file or ZIP member and return a bounded preview."""
-    selected: str = member if member != "" else path
+def load_preview(actual: str, member: str, thumb: bool, page: int = 0, edge: int = PREVIEW_EDGE, animate: bool = False, paged: bool = False) -> list[int]:
+    """Decode a resolved regular file or ZIP member within the preview limits."""
+    selected: str = member if member != "" else actual
     image_type: str = native_preview_type(selected)
     if thumb and image_type == "":
         return []
-    actual: str = resolve(root, path)
     if image_type != "":
         data: list[int] = preview_data(actual, member, image_type)
         bound: int = THUMB_EDGE if thumb else PREVIEW_EDGE
@@ -180,11 +180,32 @@ def load_preview(root: str, path: str, member: str, thumb: bool, page: int = 0, 
         text = text[0:12000] + tr("\n\nChỉ hiển thị phần đầu của tệp.")
     return text_packet(text if text != "" else tr("(Tệp trống)"))
 
-def run_preview(root: str, path: str, member: str, thumb: bool, page: int = 0, edge: int = PREVIEW_EDGE, animate: bool = False, paged: bool = False) -> None:
+def load_cached_thumbnail(actual: str) -> list[int]:
+    """Check the source before returning cached pixels or publishing decoded ones."""
+    before: str = thumbnail_stamp(actual)
+    cache: ThumbnailCache = ThumbnailCache(actual, before)
+    packet: list[int] = cache.load()
+    if len(packet) > 0:
+        stamp: str = thumbnail_stamp(actual)
+        if stamp == before:
+            return packet
+        before = stamp
+        cache = ThumbnailCache(actual, before)
+    packet = load_preview(actual, "", True)
+    if thumbnail_stamp(actual) != before:
+        return []
+    cache.store(packet)
+    return packet
+
+def run_preview(root: str, path: str, member: str, thumb: bool, page: int = 0, edge: int = PREVIEW_EDGE, animate: bool = False, paged: bool = False, cached: bool = False) -> None:
     """Return either one valid packet or no bytes when a thumbnail is unavailable."""
     packet: list[int] = []
     try:
-        packet = load_preview(host.real_path(root), path, member, thumb, page, edge, animate, paged)
+        actual: str = resolve(host.real_path(root), path)
+        if cached and thumb and member == "" and native_preview_type(actual) != "":
+            packet = load_cached_thumbnail(actual)
+        else:
+            packet = load_preview(actual, member, thumb, page, edge, animate, paged)
     except Exception:
         if not thumb:
             packet = text_packet(tr("Không thể đọc tệp hoặc tệp vượt giới hạn xem trước."))

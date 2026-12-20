@@ -1,0 +1,98 @@
+"""Bounded per-user cache of successfully decoded thumbnail packets."""
+
+import browser_host as host
+from browser_calendar import current_seconds
+from checksums.crc32 import crc32
+from hexcodec import bytes_to_hex
+from preview_packet import PACKET_HEADER, PACKET_PIXELS, THUMB_EDGE, append_preview_u32, preview_u32
+from tigr_http._bytes import utf8
+from tigrfs.path import is_abs
+
+THUMBNAIL_CACHE_LAYOUT = "thumbnails-v1"
+THUMBNAIL_SHARDS = 32
+THUMBNAIL_SLOTS = 8
+THUMBNAIL_PACKET_LIMIT = PACKET_HEADER + THUMB_EDGE * THUMB_EDGE * 4
+THUMBNAIL_HEADER_LIMIT = 8192
+
+def thumbnail_stamp(path: str) -> str:
+    """Return the identity and full modification timestamp of a regular file."""
+    info = host.lstat(path)
+    if not info.is_file():
+        return ""
+    return str(info.inode) + "/" + str(info.size) + "/" + str(info.mtime_sec) + "/" + str(info.mtime_nsec)
+
+def cache_pixel_packet(packet: list[int]) -> bool:
+    """Persist only bounded, complete pixel packets."""
+    if len(packet) < PACKET_HEADER or packet[0] != PACKET_PIXELS:
+        return False
+    width: int = packet[1] + packet[2] * 256
+    height: int = packet[3] + packet[4] * 256
+    return 0 < width and width <= THUMB_EDGE and 0 < height and height <= THUMB_EDGE and len(packet) == PACKET_HEADER + width * height * 4
+
+class ThumbnailCache:
+    """Map paths to replaceable slots and validate the whole record on a hit."""
+
+    path: str
+    header: list[int]
+
+    def __init__(self, source: str, stamp: str) -> None:
+        self.path = ""
+        self.header = []
+        base: str = host.user_cache_dir()
+        if stamp == "" or not is_abs(base, host.IS_WINDOWS):
+            return
+        identity: list[int] = utf8(source.lower() if host.IS_WINDOWS else source)
+        header: list[int] = utf8(bytes_to_hex(identity) + "\n" + stamp + "\n")
+        if len(header) > THUMBNAIL_HEADER_LIMIT:
+            return
+        bucket: int = int(crc32(identity)) % (THUMBNAIL_SHARDS * THUMBNAIL_SLOTS)
+        directory: str = host.path_join(host.path_join(base, "tigr-files"), THUMBNAIL_CACHE_LAYOUT)
+        shard: str = host.path_join(directory, str(bucket // THUMBNAIL_SLOTS))
+        self.path = host.path_join(shard, str(bucket % THUMBNAIL_SLOTS) + ".thumb")
+        self.header = header
+
+    def load(self) -> list[int]:
+        """Read a limited record and reject an old identity or damaged pixels."""
+        if self.path == "":
+            return []
+        try:
+            info = host.lstat(self.path)
+            start: int = len(self.header) + 4
+            if not info.is_file() or info.size < start + PACKET_HEADER or info.size > start + THUMBNAIL_PACKET_LIMIT:
+                return []
+            record: list[int] = host.read_range(self.path, 0, start + THUMBNAIL_PACKET_LIMIT + 1)
+            if len(record) != info.size or record[:len(self.header)] != self.header:
+                return []
+            packet: list[int] = record[start:]
+            if not cache_pixel_packet(packet) or preview_u32(record, len(self.header)) != int(crc32(packet)):
+                return []
+            return packet
+        except Exception:
+            return []
+
+    def store(self, packet: list[int]) -> None:
+        """Replace one slot. Maintenance and cache errors stay off the UI path."""
+        if self.path == "" or not cache_pixel_packet(packet):
+            return
+        try:
+            directory: str = host.path_dir(self.path)
+            host.create_dir_all(directory)
+            self.prune_temporaries(directory)
+            record: list[int] = self.header[:]
+            append_preview_u32(record, int(crc32(packet)))
+            host.write_atomic(self.path, record + packet, 384)
+        except Exception:
+            pass
+
+    def prune_temporaries(self, directory: str) -> None:
+        """Remove old temporary files left by interrupted atomic writes."""
+        cutoff: int = current_seconds() - 3600
+        for entry in host.read_dir(directory):
+            if not entry.name.startswith(".") or ".thumb.tmp" not in entry.name or entry.kind != host.FILE_REGULAR:
+                continue
+            candidate: str = host.path_join(directory, entry.name)
+            try:
+                if host.lstat(candidate).mtime_sec < cutoff:
+                    host.remove_file(candidate)
+            except Exception:
+                pass
