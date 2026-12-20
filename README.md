@@ -68,6 +68,8 @@ Khi một mục tệp có tiêu điểm, dùng **↑** và **↓** để duyệt
 
 Mỗi khung native tự tải lại danh sách thư mục đang mở khi hệ điều hành báo tệp được thêm, xóa, đổi tên hoặc chỉnh sửa. Tigr giữ danh sách cũ trong khi đọc lại đủ số mục đã tải, kể cả sau khi bấm **Load more**. Khi cập nhật xong, khung giữ vị trí cuộn dọc trong giới hạn danh sách mới và giữ những mục được chọn còn nằm trong phần đã đọc. Có thể bấm **↻** để làm mới khi ổ đĩa không gửi thông báo.
 
+Tigr dùng lại ảnh thu nhỏ của Grid, Tiles, Content và kết quả tìm kiếm sau khi mở lại ứng dụng. Tiến trình nền đối chiếu đường dẫn, định danh tệp, dung lượng và thời điểm sửa tới phần nano giây trước khi lấy ảnh cũ. Cache lưu tối đa 256 ảnh, tới khoảng 11 MiB, trong `tigr-files/thumbnails-v1` dưới `%LOCALAPPDATA%` trên Windows hoặc dưới `$XDG_CACHE_HOME` (mặc định `~/.cache`) trên Debian. Khi cache thiếu, bị hỏng hoặc không ghi được, ảnh được tạo lại từ tệp nguồn.
+
 `--smoke-layout OUTPUT_PREFIX` kiểm điều hướng ba cấp bằng cột Miller, giữ cột khi chuyển tab, đóng và khôi phục tab, Lưới, Trang chủ, thao tác tệp từ chế độ Cột kéo đổi thứ tự tab, tìm kiếm theo tên Unicode và sao chép qua clipboard nội bộ. Chạy trên bản sao fixture vì kiểm thử tạo một bản sao tệp.
 ## Tìm nhanh bằng bàn phím
 
@@ -252,7 +254,7 @@ Tigr Files dùng DMIV để tạo ảnh thu nhỏ và ảnh tĩnh trong khung xe
 
 ```powershell
 pwsh -File ./build.ps1
-Get-Content out/dist/SHA256SUMS-0.110.0
+Get-Content out/dist/SHA256SUMS-0.111.0
 ```
 
 Nếu checkout module nằm ở vị trí khác, truyền `-ModuleRoot` và `-HttpRepo`. Script kiểm SHA-256 của nguồn libwebp trước khi biên dịch bộ giải mã CPU đi kèm. Hai gói portable chứa bộ giải mã, tài sản giao diện, font DejaVu và thông báo giấy phép. Mỗi gói ghi phiên bản compiler, commit, target và thời điểm build trong `build.json`.
