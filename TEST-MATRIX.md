@@ -1,0 +1,46 @@
+# Ma trận kiểm thử Tigr Files
+
+Mỗi lần phát hành dùng hai gói x64 được tạo từ cùng revision sạch. Ghi revision, phiên bản DaoMai, SHA-256, bản hệ điều hành, độ phân giải, độ co giãn, ngôn ngữ, fixture và kết quả từng ca. Chạy binary đã giải nén từ gói. Dùng DaoMaiUI MCP để xác nhận cây widget, trạng thái, vị trí và nội dung hiển thị. Kiểm kết quả ghi tệp bằng dữ liệu fixture trên đĩa. Các ca cần thiết bị thật ghi rõ loại ổ, máy hoặc thiết bị dùng để kiểm.
+
+## Cổng kiểm thử trước phát hành
+
+| ID | Khi chạy | Tổ hợp tối thiểu | Điều kiện đạt |
+| --- | --- | --- | --- |
+| PKG-01 | Mọi bản | Windows x64 và Debian x64 | Đủ hai gói, SHA-256 khớp manifest, metadata và executable báo cùng revision sạch. Khởi động được từ bản giải nén trên cả hai nền tảng. |
+| VIEW-01 | Sửa giao diện hoặc cơ chế duyệt | Mỗi hệ điều hành × Details, List, Grid, Tiles, Content, Columns với fixture chung gồm tệp, thư mục, mục ẩn, Unicode và ZIP | Mỗi chế độ hiển thị đúng tên và dữ liệu. Chọn, mở, lọc và bung nhánh trả đúng mục, thanh cuộn giữ trong khung. |
+| VIEW-02 | Sửa bố cục hoặc DaoMaiUI | Mỗi hệ điều hành × một khung và hai khung. Bổ sung cửa sổ hẹp, DPI 100% và DPI cao theo tổ hợp bên dưới. | Nút và tiêu đề có nhãn đọc được, vùng bấm đúng vị trí, hàng và cột nằm trong khung. Thu hẹp rồi mở rộng khôi phục phần đã tự thu. |
+| VIEW-03 | Sửa cột hoặc cấu hình hiển thị | Mỗi hệ điều hành × chuột và bàn phím. Kiểm hiện, ẩn, đổi thứ tự, đổi chiều rộng, tự chỉnh vừa và đặt lại. | Header, ô dữ liệu và vị trí tương tác cùng cột. Name giữ cây thư mục. Sau mở lại, cấu hình đúng theo thư mục. Ẩn rồi hiện lại giữ thứ tự đã lưu. Phiên vẫn mở được khi bản ghi cột mất trường hoặc có giá trị sai. |
+| STATE-01 | Sửa lưu phiên, kéo tab hoặc bố cục | Mỗi hệ điều hành × phiên mới, phiên bản trước, phiên thiếu trường hoặc chứa trường lỗi, tách và gộp tab | Bản mới đọc được trạng thái hợp lệ, mở lại đúng tab và hai khung. Chỉ bỏ phần dữ liệu lỗi. Tab cũ còn nguyên nếu cửa sổ nhận thất bại. |
+| FILE-01 | Sửa thao tác tệp | Mỗi hệ điều hành × cùng ổ và qua ổ, tệp và thư mục, trùng tên, tên Unicode, hủy, mất quyền, nguồn đổi giữa chừng | Nội dung và tên đích khớp fixture. Nguồn chỉ bị xóa sau khi đích được xác minh. Hủy và thử lại không làm mất dữ liệu. Undo chỉ sửa mục vẫn khớp lịch sử. |
+| FILE-02 | Sửa tác vụ nền hoặc hiệu suất | Lô nhỏ, tệp lớn, nhiều tệp nhỏ, hai lô đồng thời, hủy lô và khởi động lại | Tiến độ nhất quán theo từng lô, thứ tự hàng đợi đúng, giao diện phản hồi và dữ liệu đúng. Chạy cùng workload và cấu hình máy khi so sánh tốc độ. |
+| ZIP-01 | Sửa thư mục ảo hoặc nén | Mỗi hệ điều hành × ZIP thường, Unicode, trùng tên, lỗi CRC, lối thoát khỏi thư mục, giới hạn kích thước | Duyệt, nén và giải nén đúng nội dung. Dữ liệu lỗi không tạo tệp ở ngoài đích hoặc để lại kết quả dở dang. |
+| MEDIA-01 | Sửa preview, thumbnail hoặc gói runtime | Mỗi hệ điều hành × ảnh tĩnh, ảnh động, video, âm thanh, PDF, văn bản, mục trong ZIP và tệp lỗi | Preview đúng mục. Chuyển chọn nhanh không hiển thị kết quả cũ. Kiểm phát, tua, tạm dừng, trang hoặc khung ảnh và việc dọn tiến trình khi đóng. |
+| OS-01 | Sửa tích hợp hệ điều hành | Shell Windows và XDG/GIO Debian × ổ cục bộ, USB, SMB có hoặc không có thông tin xác thực, từng trường hợp có thể dựng lại | This PC, Network và Linux hiển thị đúng. Hủy đăng nhập không giữ kết nối ngoài ý muốn. Cắm rút và làm mới không để lại nhánh treo. |
+| EXT4-01 | Sửa ext4 hoặc phát hành có thay đổi thư viện | Cả hai nền tảng × ảnh ext4, GPT, MBR, chỉ đọc, ghi, lỗi giữa chừng và cây thư mục. Thiết bị thật kiểm trên đĩa riêng. | Đối chiếu nội dung trước và sau ghi, vẫn đọc được ảnh sau mở lại, ảnh ngoài vùng đích không đổi. Windows kiểm không dùng WSL. |
+| SEARCH-01 | Sửa lọc, chỉ mục hoặc phím tắt | EN và VI, tên Unicode, nhiều thư mục, đổi tên trong lúc chỉ mục chạy, phím mặc định và tùy chỉnh | Điểm đến đúng tệp và workspace. Kết quả cập nhật sau thay đổi, phím không trùng lệnh hoặc ghi đè thao tác nhập liệu. |
+
+## Tổ hợp giao diện cần phủ
+
+Chạy một cấu hình chuẩn cho mọi chế độ trên cả hai hệ điều hành. Với thay đổi giao diện, thêm các tổ hợp sau để phủ những điểm giao nhau có rủi ro cao.
+
+| Môi trường | Bố cục | Dữ liệu và thao tác |
+| --- | --- | --- |
+| Windows, 100%, EN, 1440×900 | Details một khung, preview mở | Kéo cột, chỉnh độ rộng, mở lại từ phiên cũ. |
+| Debian X11, 100%, EN, 1440×900 | Details hai khung, preview mở rồi đóng | Thu một khung, đưa lại kích thước, kiểm cột xuất hiện lại và dữ liệu ở đúng khung. |
+| Windows, 150%, VI, 1280×800 | Hai khung, thanh bên mở | Bấm tab, kéo vách ngăn, bàn phím, tên Unicode và chuỗi dài. |
+| Debian X11, 200%, VI, 1920×1080 | Một khung hẹp, thanh bên thu gọn | Menu View, tiêu đề dài, phím mũi tên, trạng thái thanh cuộn. |
+| Cả hai hệ điều hành, viền cửa sổ hẹp | Details, List và Columns | Thư mục rỗng, cây sâu, mục ẩn, tên trùng khi ẩn phần mở rộng, ít nhất một thư mục lớn có phân trang. |
+
+Một bản đạt cổng khi mọi ca bắt buộc của phần thay đổi đều có kết quả đạt trên hai gói. Ca lỗi phải có fixture hoặc bước tái hiện và kết quả chạy lại. Ghi rõ môi trường hoặc phần cứng thiếu để giữ ca ở trạng thái chưa kiểm. Đối chiếu các luồng còn lại trong PARITY.md trước khi kết luận mục tiêu tổng thể.
+
+Kết quả theo bản được lưu cùng báo cáo xác minh và dữ liệu kiểm thử. Mỗi ca ghi một trong bốn trạng thái **Đạt**, **Lỗi**, **Chưa kiểm** hoặc **Không áp dụng**, kèm revision và đường dẫn bằng chứng.
+
+
+## Cách chạy và lưu bằng chứng
+
+1. Dùng fixture riêng cho từng ca thao tác ghi. Cố định tên, nội dung và quyền để chạy lại được. Với ca mất nguồn, mất quyền hoặc hết chỗ, tạo điều kiện lỗi trên fixture trước khi khởi chạy.
+2. Chạy smoke nhanh trước, rồi chạy các hàng liên quan đến thay đổi. Với các thay đổi nhiều lớp như đóng gói, lưu phiên hoặc công cụ raster, chạy thêm các luồng giao nhau.
+3. Gắn log kiểm gói, kết quả DaoMaiUI MCP, trạng thái trước và sau cùng kết quả đọc lại tệp trong báo cáo. Với lỗi giao diện, ghi cả kích thước cửa sổ và tỷ lệ DPI để dựng lại đúng bố cục.
+4. Sau khi sửa, chạy lại ca lỗi trên đúng tổ hợp, rồi chạy ca lân cận trên nền tảng còn lại. Lưu lần chạy lại cùng kết quả ban đầu để đối chiếu.
+
+Các bộ kiểm sẵn có nằm trong `tests/`, gồm `machine-tree.mjs`, `operations.mjs`, `transfer.mjs`, `archive.mjs`, `media.mjs`, `video.mjs`, `network.mjs`, `portable.mjs` và `ext4-tree.mjs`. Đặt `TIGR_NATIVE_BIN` tới bản giải nén trước khi chạy các bộ kiểm executable. Các ca cần màn hình ảo trên Debian dùng Xvfb. Các ca DPI cao phải ghi lại tỷ lệ thực tế mà ứng dụng nhận được.
