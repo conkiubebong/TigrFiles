@@ -12,6 +12,13 @@ GRID_SIZE_LABELS: list[str] = ["Biểu tượng vừa", "Biểu tượng nhỏ",
 DETAIL_COLUMN_NAMES: list[str] = ["Dung lượng", "Ngày sửa", "Loại"]
 DETAIL_COLUMN_OPTIONS: list[str] = ["Cột dung lượng", "Cột ngày sửa", "Cột loại tệp"]
 DEFAULT_DETAIL_COLUMNS = 3
+DEFAULT_DETAIL_ORDER: list[int] = [0, 1, 2]
+DEFAULT_DETAIL_WIDTHS: list[int] = [78, 96, 76]
+DETAIL_MIN_WIDTH = 56
+DETAIL_MAX_WIDTH = 420
+DETAIL_MIN_NAME = 153
+DETAIL_MAX_NAME = 4096
+DETAIL_GAP = 12
 TYPE_GROUPS: list[str] = ["Thư mục", "Tệp nén", "Tệp", "Mục đặc biệt"]
 
 # These values are persisted in workspace sessions and native window handoffs.
@@ -44,6 +51,9 @@ class FolderOrder:
     grid_size: int
     detail_columns: int
     show_extensions: bool
+    detail_order: list[int]
+    detail_widths: list[int]
+    detail_name_width: int
 
     def __init__(self, field: int = 0, reverse: bool = False, group: int = 0, density: int = -1, grid_size: int = -1) -> None:
         self.sort_field = field
@@ -53,6 +63,82 @@ class FolderOrder:
         self.grid_size = grid_size
         self.detail_columns = DEFAULT_DETAIL_COLUMNS
         self.show_extensions = True
+        self.reset_detail_layout()
+
+    def reset_detail_layout(self) -> None:
+        """Set flexible name width and the default metadata arrangement."""
+        self.detail_order = DEFAULT_DETAIL_ORDER[:]
+        self.detail_widths = DEFAULT_DETAIL_WIDTHS[:]
+        self.detail_name_width = 0
+
+    def custom_detail_layout(self) -> bool:
+        """Return whether a folder needs a separate column layout record."""
+        return self.detail_name_width != 0 or self.detail_order != DEFAULT_DETAIL_ORDER or self.detail_widths != DEFAULT_DETAIL_WIDTHS
+
+    def move_detail_column(self, source: int, target: int) -> None:
+        """Move a metadata column to the position of another column."""
+        first: int = 0
+        destination: int = 0
+        for index in range(len(self.detail_order)):
+            if self.detail_order[index] == source:
+                first = index
+            if self.detail_order[index] == target:
+                destination = index
+        step: int = 1 if first < destination else -1
+        while first != destination:
+            self.detail_order[first] = self.detail_order[first + step]
+            first += step
+        self.detail_order[destination] = source
+
+    def detail_layout_record(self, encoded_folder: str) -> str:
+        """Encode widths and a right-to-left metadata permutation."""
+        sequence: str = "".join([str(column) for column in self.detail_order])
+        return "column-layout|" + encoded_folder + "|" + sequence + "|" + str(self.detail_name_width) + "|" + "|".join([str(width) for width in self.detail_widths])
+
+    def restore_detail_layout(self, fields: list[str]) -> None:
+        """Accept a complete, bounded layout record and keep defaults otherwise."""
+        sequence: str = fields[2]
+        if sequence not in ["012", "021", "102", "120", "201", "210"]:
+            return
+        name_width: int = int(fields[3])
+        if name_width != 0 and not DETAIL_MIN_NAME <= name_width <= DETAIL_MAX_NAME:
+            return
+        widths: list[int] = []
+        for field in fields[4:]:
+            width: int = int(field)
+            if not DETAIL_MIN_WIDTH <= width <= DETAIL_MAX_WIDTH:
+                return
+            widths.append(width)
+        self.detail_name_width = name_width
+        self.detail_order = [int(sequence[0]), int(sequence[1]), int(sequence[2])]
+        self.detail_widths = widths
+
+class DetailColumns:
+    """Fit saved column widths into one pane without reducing its name area."""
+
+    positions: list[int]
+    visible: list[int]
+    auto_name_width: int
+    name_end: int
+
+    def __init__(self, order: FolderOrder, left: int, right: int) -> None:
+        self.positions = [-1, -1, -1]
+        self.visible = []
+        edge: int = right
+        for column in order.detail_order:
+            after_name: int = edge - order.detail_widths[column]
+            if order.detail_columns & (1 << column) != 0 and after_name >= left + DETAIL_MIN_NAME + DETAIL_GAP:
+                self.positions[column] = after_name
+                self.visible.append(column)
+                edge = after_name - DETAIL_GAP
+        self.auto_name_width = max(0, edge - left)
+        self.name_end = edge
+        if order.detail_name_width > 0:
+            self.name_end = left + min(self.auto_name_width, order.detail_name_width)
+        offset: int = edge - self.name_end
+        for column in self.visible:
+            self.positions[column] -= offset
+
 
 def extension_start(name: str, kind: str) -> int:
     """Find a file suffix while preserving leading dots and dotted folder names."""

@@ -18,6 +18,9 @@ def prepare_session_smoke(app: DesktopView, mode: str) -> None:
         app.orders["Tài liệu"] = FolderOrder(2, True, 1, 1, 2)
         app.orders["Tài liệu"].detail_columns = 4
         app.orders["Tài liệu"].show_extensions = False
+        app.orders["Tài liệu"].detail_name_width = 232
+        app.orders["Tài liệu"].detail_widths = [96, 115, 78]
+        app.orders["Tài liệu"].move_detail_column(0, 2)
         app.orders["Mã nguồn"] = FolderOrder()
         app.pins = ["Tài liệu/Ghi chú", "Tài liệu"]
         app.remember_location("Tài liệu")
@@ -47,6 +50,13 @@ def prepare_session_smoke(app: DesktopView, mode: str) -> None:
     assert order.sort_field == 2 and order.reverse and order.group == 1
     assert order.density == 1 and order.grid_size == 2
     assert order.detail_columns == 4 and not order.show_extensions
+    assert order.detail_order == [1, 2, 0]
+    assert order.detail_widths == [96, 115, 78] and order.detail_name_width == 232
+    order.restore_detail_layout(["column-layout", "", "112", "170", "60", "60", "60"])
+    order.restore_detail_layout(["column-layout", "", "012", "170", "999", "60", "60"])
+    assert order.detail_order == [1, 2, 0]
+    assert order.detail_widths == [96, 115, 78] and order.detail_name_width == 232
+    assert not app.orders["Mã nguồn"].custom_detail_layout()
     assert app.orders["Mã nguồn"].detail_columns == DEFAULT_DETAIL_COLUMNS
     assert app.orders["Mã nguồn"].show_extensions
     assert file_display_name("note.tar.gz", "file", False) == "note.tar"

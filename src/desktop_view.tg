@@ -32,7 +32,7 @@ from native_drop import NativeDrop
 from clipboard_data import CLIP_ITEMS
 from search_worker import SEARCH_PLACES
 from tigr_http._bytes import utf8
-from folder_order import DEFAULT_DETAIL_COLUMNS, DETAIL_COLUMN_NAMES, DETAIL_COLUMN_OPTIONS, file_display_name, file_type_text, FILE_VIEW_MODES, FILE_VIEW_LABELS, FILE_VIEW_FIELDS, file_view_index, row_view, card_view, DENSITY_LABELS, GRID_SIZE_LABELS, DATE_GROUPS, GROUP_LABELS, SORT_LABELS, TYPE_GROUPS, FolderOrder, calendar_day, modified_text
+from folder_order import DetailColumns, DETAIL_GAP, DETAIL_MIN_NAME, DETAIL_MAX_NAME, DETAIL_MIN_WIDTH, DETAIL_MAX_WIDTH, DEFAULT_DETAIL_COLUMNS, DETAIL_COLUMN_NAMES, DETAIL_COLUMN_OPTIONS, file_display_name, file_type_text, FILE_VIEW_MODES, FILE_VIEW_LABELS, FILE_VIEW_FIELDS, file_view_index, row_view, card_view, DENSITY_LABELS, GRID_SIZE_LABELS, DATE_GROUPS, GROUP_LABELS, SORT_LABELS, TYPE_GROUPS, FolderOrder, calendar_day, modified_text
 from browser_calendar import current_seconds
 from workspace_session import MAX_PINS, MAX_RECENT, MAX_TABS, MAX_STATE, MAX_COLUMN_STATE, decode_column_trail, encode_column_trail, decode_navigation, encode_navigation, encode_path, folder_available, restore_location
 from ext4_image import image_name
@@ -73,7 +73,6 @@ DETAIL_ICON_SIZES = [19, 18, 22, 16, 26]
 DETAIL_ZOOM_ORDER = [3, 1, 0, 2, 4]
 GRID_ZOOM_ORDER = [1, 0, 2, 3]
 COMPACT_ROW_HEIGHTS = [24, 22, 32, 20, 40]
-DETAIL_COLUMN_WIDTHS = [78, 96, 76]
 
 def tab_strip_room(width: int) -> int:
     """Reserve space for the logo and commands outside the scrolling tab strip."""
@@ -517,6 +516,10 @@ class DesktopView:
                     if location in self.orders and 0 <= columns < 8 and fields[3] in ["0", "1"]:
                         self.orders[location].detail_columns = columns
                         self.orders[location].show_extensions = fields[3] == "1"
+                elif fields[0] == "column-layout" and len(fields) == 7:
+                    location = decode_path(fields[1])
+                    if location in self.orders:
+                        self.orders[location].restore_detail_layout(fields)
                 elif fields[0] == "tab" and len(fields) == 7 and len(restored) < MAX_TABS:
                     location: str = restore_location(self.root, fields[2])
                     mode: int = int(fields[1]) if fields[1] == "3" or fields[1] in FILE_VIEW_FIELDS else 0
@@ -582,6 +585,8 @@ class DesktopView:
                 rows.append("sizing|" + encode_path(folder) + "|" + str(order.density) + "|" + str(order.grid_size))
             if order.detail_columns != DEFAULT_DETAIL_COLUMNS or not order.show_extensions:
                 rows.append("presentation|" + encode_path(folder) + "|" + str(order.detail_columns) + "|" + str(int(order.show_extensions)))
+            if order.custom_detail_layout():
+                rows.append(order.detail_layout_record(encode_path(folder)))
         if self.search_all:
             rows.append("search-scope|1")
         for place in self.search_locations:
@@ -2458,18 +2463,11 @@ class DesktopView:
     def draw_details(self, ui: Ui, pane: DesktopPane, x: int, width: int, height: int, secondary: bool, density: int, order: FolderOrder) -> int:
         """Draw the expandable list with metadata columns that fit the pane."""
         compact: bool = pane.mode == 4
-        column_x: list[int] = [-1, -1, -1]
-        metadata_edge: int = x + width - 17
+        layout: DetailColumns = DetailColumns(order, x + 12, x + width - 17)
+        column_widths: list[int] = order.detail_widths[:]
         if not compact:
-            outlined(ui, x + 12, 195, width - 24, 34, 9, BG, SOFT_LINE)
-            label(ui, x + 46, 204, width - 100, tr("Tên"), self.small, MUTED)
-            for column in range(len(DETAIL_COLUMN_NAMES)):
-                column_width: int = DETAIL_COLUMN_WIDTHS[column]
-                left_edge: int = metadata_edge - column_width
-                if order.detail_columns & (1 << column) != 0 and left_edge >= x + 182:
-                    column_x[column] = left_edge
-                    metadata_edge = left_edge - 12
-                    label(ui, left_edge, 204, column_width, tr(DETAIL_COLUMN_NAMES[column]), self.small, MUTED)
+            self.draw_detail_header(ui, pane, order, layout, x, width)
+        metadata_edge: int = x + width - 17 if compact else layout.name_end
         row_h: int = COMPACT_ROW_HEIGHTS[density] if compact else DETAIL_ROW_HEIGHTS[density]
         row_font: int = self.detail_fonts[density]
         meta_font: int = self.detail_meta_fonts[density]
@@ -2554,21 +2552,16 @@ class DesktopView:
             file_icon(ui, left + 26, y + (row_h - side) // 2, row.entry.kind, side)
             display_name: str = file_display_name(row.entry.name, row.entry.kind, order.show_extensions)
             label(ui, text_x + 8, y + (row_h - dui_text_height(row_font)) // 2, name_end - text_x - 13, display_name, row_font, INK)
-            if column_x[1] >= 0 and (row.branch_cursor == "" or column_x[1] + DETAIL_COLUMN_WIDTHS[1] <= more_x):
-                if row.modified_label == "":
-                    row.modified_label = modified_text(row.entry.modified)
-                label(ui, column_x[1], y + meta_top, DETAIL_COLUMN_WIDTHS[1], row.modified_label, meta_font, MUTED)
-            if column_x[2] >= 0 and (row.branch_cursor == "" or column_x[2] + DETAIL_COLUMN_WIDTHS[2] <= more_x):
-                kind_label: str = file_type_text(row.entry.name, row.entry.kind)
-                label(ui, column_x[2], y + meta_top, DETAIL_COLUMN_WIDTHS[2], kind_label, meta_font, MUTED)
+            if not compact:
+                for column in layout.visible:
+                    cell_x: int = layout.positions[column]
+                    cell_w: int = column_widths[column]
+                    if row.branch_cursor == "" or cell_x + cell_w <= more_x:
+                        label(ui, cell_x, y + meta_top, cell_w, self.detail_cell_text(row, column), meta_font, MUTED)
             if row.branch_cursor != "":
                 caption: str = tr("Đang tải…") if row.branch_request != 0 else tr("Tải thêm")
                 if action(ui, "###more-" + row.path + chr(0) + row.member, caption, more_x, y + 1, 96, row_h - 2, meta_font, False, row.branch_request == 0, tr("Tải thêm trong ") + row.entry.name):
                     pane.queue_branch(row)
-            elif column_x[0] >= 0 and row.entry.kind not in ["zip-folder", "special"]:
-                size_label: str = self.folder_size_text(row) if row.entry.kind == "folder" else size_text(row.entry.size)
-                if size_label != "":
-                    label(ui, column_x[0], y + meta_top, DETAIL_COLUMN_WIDTHS[0], size_label, meta_font, MUTED)
             if not selected and not compact:
                 rect(ui, x + 16, y + row_h - 1, width - 32, 1, 0, SOFT_LINE)
             y += row_h
@@ -2577,6 +2570,126 @@ class DesktopView:
             label(ui, x + 21, body_top + 14, width - 43, tr("Không có mục để hiển thị."), self.font, MUTED)
         ui.pop_clip()
         return pane.detail_count
+
+    def detail_cell_text(self, row: DesktopRow, column: int) -> str:
+        """Use the same metadata text for painting and measuring each column."""
+        if column == 1:
+            if row.modified_label == "":
+                row.modified_label = modified_text(row.entry.modified)
+            return row.modified_label
+        if column == 2:
+            return file_type_text(row.entry.name, row.entry.kind)
+        if row.entry.kind == "folder":
+            return self.folder_size_text(row)
+        return "" if row.entry.kind in ["zip-folder", "special"] else size_text(row.entry.size)
+
+    def detail_resize(self, ui: Ui, key: str, title: str, x: int, current: int, low: int, high: int, direction: int) -> int:
+        """Preview a divider during drag and commit its final bounded width."""
+        id: int = ui.make_id(key)
+        ui.interact(id, x - 4, 198, 9, 28, DUI_SENSE_DRAG | DUI_SENSE_HOVER | DUI_SENSE_FOCUS, "separator")
+        ui.inspect_label(id, tr("Đổi độ rộng cột ") + title)
+        ui.inspect_int(id, "column_width", current)
+        if ui.last.dragged or ui.last.hovered:
+            ui.set_cursor(DUI_CURSOR_RESIZE_H)
+        total: int = ui.last.drag_total_x
+        if ui.last.dragged:
+            cue: int = x + (max(low, min(high, current + direction * total)) - current) * direction
+            rect(ui, cue - 1, 196, 3, 34, 1, ACCENT)
+        elif ui.last.focused or ui.last.hovered:
+            rect(ui, x - 1, 201, 3, 22, 1, ACCENT)
+        else:
+            rect(ui, x, 203, 1, 18, 0, SOFT_LINE)
+        if ui.last.drag_released:
+            return max(low, min(high, current + direction * total))
+        if ui.last.focused:
+            delta: int = ui.key_count(DUI_KEY_RIGHT) - ui.key_count(DUI_KEY_LEFT)
+            if delta != 0:
+                return max(low, min(high, current + direction * delta * 10))
+        return current
+
+    def draw_detail_header(self, ui: Ui, pane: DesktopPane, order: FolderOrder, layout: DetailColumns, x: int, width: int) -> None:
+        """Render the column headings, reorder targets and divider handles."""
+        outlined(ui, x + 12, 195, width - 24, 34, 9, BG, SOFT_LINE)
+        name: str = tr("Tên")
+        label(ui, x + 46, 204, layout.name_end - x - 53, name, self.small, MUTED)
+        name_now: int = layout.name_end - x - 12
+        changed: bool = False
+        if layout.auto_name_width > DETAIL_MIN_NAME:
+            name_size: int = self.detail_resize(ui, "detail-resize-name", name, layout.name_end - 3, name_now, DETAIL_MIN_NAME, min(DETAIL_MAX_NAME, layout.auto_name_width), 1)
+            if name_size != name_now:
+                order.detail_name_width = name_size
+                changed = True
+        source: int = -1
+        destination: int = -1
+        for index in range(len(layout.visible)):
+            column: int = layout.visible[index]
+            left: int = layout.positions[column]
+            col_width: int = order.detail_widths[column]
+            title: str = tr(DETAIL_COLUMN_NAMES[column])
+            id: int = ui.make_id("detail-move-" + str(column))
+            ui.interact(id, left, 198, col_width, 28, DUI_SENSE_CLICK_DRAG | DUI_SENSE_HOVER | DUI_SENSE_FOCUS, "button")
+            ui.inspect_label(id, tr("Đổi vị trí cột ") + title)
+            if ui.last.hovered or ui.last.focused or ui.last.dragged:
+                rect(ui, left - 1, 198, col_width + 1, 27, 6, ACTIVE)
+            if ui.last.dragged or ui.last.hovered:
+                ui.set_cursor(DUI_CURSOR_GRABBING if ui.last.dragged else DUI_CURSOR_GRAB)
+            label(ui, left, 204, col_width, title, self.small, MUTED)
+            if ui.last.dragged or ui.last.drag_released:
+                drop_x: int = ui.press_x + ui.last.drag_total_x
+                drop_y: int = ui.press_y + ui.last.drag_total_y
+                if drop_y >= 195 and drop_y < 230:
+                    for target in layout.visible:
+                        other_x: int = layout.positions[target]
+                        if target != column and other_x - DETAIL_GAP // 2 <= drop_x < other_x + order.detail_widths[target] + DETAIL_GAP // 2:
+                            if ui.last.drag_released:
+                                source = column
+                                destination = target
+                            else:
+                                cue: int = other_x - 3 if other_x < left else other_x + order.detail_widths[target] + 2
+                                rect(ui, cue - 1, 198, 3, 29, 1, ACCENT)
+                            break
+            elif ui.last.focused:
+                step: int = ui.key_count(DUI_KEY_LEFT) - ui.key_count(DUI_KEY_RIGHT)
+                if step != 0 and 0 <= index + step < len(layout.visible):
+                    source = column
+                    destination = layout.visible[index + step]
+            high: int = min(DETAIL_MAX_WIDTH, col_width + max(0, layout.auto_name_width - DETAIL_MIN_NAME))
+            new_width: int = self.detail_resize(ui, "detail-resize-" + str(column), title, left - 5, col_width, DETAIL_MIN_WIDTH, high, -1)
+            if new_width != col_width:
+                order.detail_widths[column] = new_width
+                changed = True
+        if source >= 0:
+            order.move_detail_column(source, destination)
+            changed = True
+        if changed:
+            self.save_folder_order(pane.location, order)
+
+    def fit_details(self, pane: DesktopPane, order: FolderOrder, height: int) -> None:
+        """Fit metadata and names to the rows currently visible in the pane."""
+        density: int = order.density if order.density >= 0 else self.settings.density
+        names: int = self.detail_fonts[density]
+        metadata: int = self.detail_meta_fonts[density]
+        shown: list[int] = pane.details(self.today() if pane.group == 1 else -1)
+        slots: int = max(1, (height - 265) // DETAIL_ROW_HEIGHTS[density])
+        name_width: int = DETAIL_MIN_NAME
+        widths: list[int] = [max(DETAIL_MIN_WIDTH, dui_text_width(tr(title), self.small) + 12) for title in DETAIL_COLUMN_NAMES]
+        for index in range(pane.scroll, min(len(shown), pane.scroll + slots + 1)):
+            number: int = shown[index]
+            if number < 0:
+                continue
+            row: DesktopRow = pane.rows[number]
+            name: str = file_display_name(row.entry.name, row.entry.kind, order.show_extensions)
+            extra: int = 61 + min(7, row.depth) * 17
+            name_width = max(name_width, min(DETAIL_MAX_NAME, dui_text_width(name, names) + extra))
+            for column in range(len(widths)):
+                if order.detail_columns & (1 << column) != 0:
+                    measure: int = dui_text_width(self.detail_cell_text(row, column), metadata) + 12
+                    widths[column] = max(widths[column], min(DETAIL_MAX_WIDTH, measure))
+        order.detail_name_width = name_width
+        for column in range(len(widths)):
+            if order.detail_columns & (1 << column) != 0:
+                order.detail_widths[column] = widths[column]
+        self.save_folder_order(pane.location, order)
 
     def folder_size_text(self, row: DesktopRow) -> str:
         """Format the size of a local folder that the visible view requested."""
@@ -2621,10 +2734,13 @@ class DesktopView:
                         if ui.menu_item(tr(DETAIL_COLUMN_OPTIONS[column]) + (" ✓" if checked else "")):
                             order.detail_columns = order.detail_columns - flag if checked else order.detail_columns + flag
                             self.save_folder_order(pane.location, order)
-                changed: bool = order.detail_columns != DEFAULT_DETAIL_COLUMNS or not order.show_extensions
+                    if ui.menu_item_enabled(tr("Vừa với các mục đang thấy"), pane.rows_loaded):
+                        self.fit_details(pane, order, ui.screen_h)
+                changed: bool = order.detail_columns != DEFAULT_DETAIL_COLUMNS or not order.show_extensions or order.custom_detail_layout()
                 if ui.menu_item_enabled(tr("Đặt lại cột và tên tệp"), changed):
                     order.detail_columns = DEFAULT_DETAIL_COLUMNS
                     order.show_extensions = True
+                    order.reset_detail_layout()
                     self.save_folder_order(pane.location, order)
             ui.end_popup()
 
