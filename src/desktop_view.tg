@@ -856,6 +856,8 @@ class DesktopView:
                     self.add_tab("")
                 else:
                     self.tabs[self.active].enter("")
+        if item == "":
+            return
         if archive:
             self.browse_zip(self.tabs[self.active], item, False)
         else:
@@ -2534,9 +2536,9 @@ class DesktopView:
         if requested >= 0:
             self.start_undo(ui, self.history.entries[requested])
 
-    def desktop_action(self, ui: Ui, item: str, verb: str) -> None:
+    def desktop_action(self, ui: Ui, item: str, verb: str, allow_root: bool = False) -> None:
         """Start a shell operation and open its native Tigr modal when needed."""
-        if (item == "" and verb not in ["open-trash", "trash-list"]) or self.shell.running:
+        if (item == "" and not allow_root and verb not in ["open-trash", "trash-list"]) or self.shell.running:
             return
         if verb == "properties":
             ui.open_modal(PROPERTIES)

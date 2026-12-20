@@ -2,8 +2,8 @@
 set -eu
 action=${1-}
 case "$action" in
-    install|remove|set-default|restore-default) ;;
-    *) printf '%s\n' 'Usage: sh register-launcher.sh install|remove|set-default|restore-default' >&2; exit 2 ;;
+    install|remove|set-default|restore-default|enable-reveal|disable-reveal) ;;
+    *) printf '%s\n' 'Usage: sh register-launcher.sh install|remove|set-default|restore-default|enable-reveal|disable-reveal' >&2; exit 2 ;;
 esac
 
 data=${XDG_DATA_HOME:-$HOME/.local/share}
@@ -12,6 +12,50 @@ directory="$data/applications"
 desktop_id=org.daomai.TigrFiles.desktop
 desktop="$directory/$desktop_id"
 marker='X-TigrFiles-Managed=true'
+service_dir="$data/dbus-1/services"
+service="$service_dir/org.freedesktop.FileManager1.service"
+service_marker='# X-TigrFiles-Managed=true'
+
+manage_reveal() (
+    command=$1
+    mkdir -p -- "$service_dir"
+    exec 9>>"$service_dir/.tigr-files-reveal.lock"
+    flock -x 9
+    if [ -L "$service" ] || { [ -e "$service" ] && ! { [ -f "$service" ] && grep -Fqx -- "$service_marker" "$service"; }; }; then
+        if [ "$command" = remove ]; then exit 0; fi
+        printf '%s\n' "Another file manager owns $service." >&2
+        exit 1
+    fi
+    if [ "$command" != enable ]; then
+        if [ -f "$service" ]; then rm -f -- "$service"; fi
+        exit 0
+    fi
+    bundle=$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd -P)
+    helper="$bundle/tigr-files-dbus"
+    launcher="$bundle/tigr-files"
+    if [ ! -x "$helper" ] || [ ! -x "$launcher" ]; then
+        printf '%s\n' 'Run this script from the extracted Tigr Files package.' >&2
+        exit 1
+    fi
+    if [ "$(printf %s "$bundle" | tr -d '\r\n')" != "$bundle" ]; then
+        printf '%s\n' 'The package path must fit on one line.' >&2
+        exit 1
+    fi
+    escaped_helper=$(printf %s "$helper" | sed 's/[\\"]/\\&/g')
+    escaped_launcher=$(printf %s "$launcher" | sed 's/[\\"]/\\&/g')
+    temporary=$(mktemp -- "$service_dir/.tigr-files-service.XXXXXX")
+    trap 'rm -f -- "$temporary"' EXIT
+    printf '%s\n' "$service_marker" '[D-BUS Service]' 'Name=org.freedesktop.FileManager1' \
+        "Exec=\"$escaped_helper\" \"$escaped_launcher\"" > "$temporary"
+    chmod 644 "$temporary"
+    mv -fT -- "$temporary" "$service"
+)
+
+case "$action" in
+    enable-reveal) manage_reveal enable; exit 0 ;;
+    disable-reveal) manage_reveal disable; exit 0 ;;
+esac
+
 if [ -L "$desktop" ] || { [ -e "$desktop" ] && ! grep -Fqx -- "$marker" "$desktop"; }; then
     printf '%s\n' "Another registration owns $desktop." >&2
     exit 1
@@ -144,6 +188,7 @@ fi
 
 if [ "$action" = remove ]; then
     update_directory_default restore
+    if [ -e "$service" ] || [ -L "$service" ]; then manage_reveal remove; fi
     if [ -f "$desktop" ]; then
         rm -f -- "$desktop"
         refresh_menu

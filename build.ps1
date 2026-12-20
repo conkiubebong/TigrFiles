@@ -19,7 +19,7 @@ try {
     $toolchain = (& $compiler --version | Select-Object -First 1).Trim()
     if ($toolchain -ne $requested.toolchain) { throw "Cần $($requested.toolchain). Đang dùng $toolchain" }
 
-    $version = "0.129.0"
+    $version = "0.130.0"
     $output = (New-Item -ItemType Directory -Path out/dist -Force).FullName
     $stageRoot = (New-Item -ItemType Directory -Path "out/stage/$version" -Force).FullName
     $cache = (New-Item -ItemType Directory -Path out/sources -Force).FullName
@@ -205,6 +205,8 @@ if (capacity > 1 && count + 1 == capacity) {
                 Set-Content -LiteralPath (Join-Path $linuxOverlay "daomaiui_x11.c") -Encoding utf8 -NoNewline
             cc -std=c11 -O2 -fPIC -shared -I $linuxOverlay -I $shimDirectory native/shell/hotkey_x11.c native/shell/drop_x11.c -lX11 -o "$stage/libdaomaiui_x11.so"
             cc -std=c11 -O2 -fPIC -shared -I $mpvInclude -I $pcmInclude native/video/mpv_bridge.c native/video/pcm_output.c -pthread -ldl -lm -o "$stage/libtigr_video.so"
+            $gioFlags = ((pkg-config --cflags --libs gio-2.0) -join " ").Split(" ", [StringSplitOptions]::RemoveEmptyEntries)
+            cc -std=c11 -O2 -Wall -Wextra native/shell/file_manager_dbus.c @gioFlags -o "$stage/tigr-files-dbus"
             Copy-Item -LiteralPath platform/linux/tigr-files, platform/linux/register-launcher.sh -Destination $stage
             chmod +x "$stage/tigr-files" "$stage/tigr-files-bin" "$stage/tigr-files-web" "$stage/rust-fs-ext4"
             tar -C $stageRoot -czf "$output/tigr-files-$version-linux-x64.tar.gz" "tigr-files-$target"

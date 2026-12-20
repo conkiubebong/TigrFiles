@@ -48,6 +48,8 @@ sh ./register-launcher.sh remove
 
 `set-default` là tùy chọn trên Debian. Chạy sau `install` trong phiên desktop có `xdg-mime` để dùng Tigr Files mở thư mục theo liên kết `inode/directory`. `restore-default` gỡ ưu tiên Tigr và giữ thứ tự các trình mở còn lại. `remove` cũng thực hiện bước này khi gỡ mục ứng dụng. Nếu desktop có thiết lập ưu tiên riêng, lệnh báo lỗi và khôi phục cấu hình trước lần thử. Liên kết ZIP giữ nguyên. [Đặc tả ứng dụng mặc định XDG](https://specifications.freedesktop.org/mime-apps/latest/default.html)
 
+Chạy `sh ./register-launcher.sh enable-reveal` để đăng ký dịch vụ `org.freedesktop.FileManager1` cho tài khoản. Các ứng dụng dùng giao diện này có thể mở thư mục, chọn mục trong thư mục cha và mở Thuộc tính của mục cục bộ. Mỗi URI mở một cửa sổ. Phiên đang chạy của trình quản lý tệp khác giữ quyền nhận yêu cầu cho đến khi nhường tên D-Bus. `disable-reveal` gỡ kích hoạt dịch vụ, còn `remove` cũng gỡ nếu dịch vụ thuộc Tigr. [Đặc tả FileManager1](https://wiki.freedesktop.org/Specifications/file-manager-interface/)
+
 Cả hai lệnh đăng ký chỉ áp dụng cho tài khoản đang dùng. Hãy đăng ký lại nếu chuyển gói sang đường dẫn mới. Bộ kiểm thử `node tests/launch.mjs` chạy qua các đối số thật của chương trình và kiểm hàng đích trên cửa sổ native.
 
 Chọn **Properties…** trong menu tệp để xem dung lượng cấp phát, thời điểm tạo, sửa, truy cập và thay đổi metadata theo giờ địa phương. Windows hiển thị các thuộc tính tệp đã đọc được. Debian hiển thị quyền Unix, UID/GID và dùng thời điểm tạo khi hệ thống tệp cung cấp.
@@ -278,11 +280,11 @@ Trình phát dùng libmpv cho video có tiếng, nội dung ngoài giới hạn 
 
 ## Build và kiểm thử
 
-`dependencies.json` pin các checkout nguồn, gồm nhánh `codex/loopback-http` của `tigr_http` và nhánh `codex/close-failed-extract` của `tigr_zip`. Script dùng các bản nguồn theo SHA qua `--path`. Đóng gói cả hai bản trên Debian 13 x64 chạy trực tiếp hoặc trong máy ảo. Cần DaoMai 0.2.29, các repo module đặt cạnh project, PowerShell 7, Git, CMake, Make, `gcc`, `libc6-dev`, `gcc-mingw-w64-x86-64` và `libx11-dev`.
+`dependencies.json` pin các checkout nguồn, gồm nhánh `codex/loopback-http` của `tigr_http` và nhánh `codex/close-failed-extract` của `tigr_zip`. Script dùng các bản nguồn theo SHA qua `--path`. Đóng gói cả hai bản trên Debian 13 x64 chạy trực tiếp hoặc trong máy ảo. Cần DaoMai 0.2.29, các repo module đặt cạnh project, PowerShell 7, Git, CMake, Make, `gcc`, `libc6-dev`, `gcc-mingw-w64-x86-64`, `libx11-dev`, `pkgconf` và `libgio-2.0-dev`.
 
 ```powershell
 pwsh -File ./build.ps1
-Get-Content out/dist/SHA256SUMS-0.129.0
+Get-Content out/dist/SHA256SUMS-0.130.0
 ```
 
 Nếu checkout module nằm ở vị trí khác, truyền `-ModuleRoot` và `-HttpRepo`. Script kiểm SHA-256 của nguồn libwebp trước khi biên dịch bộ giải mã CPU đi kèm. Hai gói portable chứa bộ giải mã, tài sản giao diện, font DejaVu và thông báo giấy phép. Mỗi gói ghi phiên bản compiler, commit, target và thời điểm build trong `build.json`.

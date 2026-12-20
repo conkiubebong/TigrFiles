@@ -119,18 +119,20 @@ def main() -> None:
         run_video_stage(args[1], args[2], args[3], args[4])
         return
     select_target: bool = len(args) > 0 and args[0] == "--select"
+    show_folder: bool = len(args) > 0 and args[0] == "--show-folder"
+    show_properties: bool = len(args) > 0 and args[0] == "--properties"
     browse_zip: bool = len(args) > 0 and args[0] == "--browse-zip"
     launch_search: bool = len(args) > 0 and args[0] == "--launcher"
     global_shortcut: bool = len(args) > 0 and args[0] == "--global-shortcut"
     detached_tab: bool = len(args) > 0 and args[0] == "--tab-window"
-    if select_target or browse_zip or launch_search or global_shortcut or detached_tab:
+    if select_target or show_folder or show_properties or browse_zip or launch_search or global_shortcut or detached_tab:
         args = args[1:]
     literal_path: bool = len(args) > 0 and args[0] == "--"
     if literal_path:
         args = args[1:]
     if len(args) < 1 or (not literal_path and args[0] in ["--help", "--version"]):
         print("Tigr Files " + BUILD_INFO)
-        print("Usage: tigr-files [--select | --browse-zip | --launcher | --global-shortcut] [--] PATH [--inspect PORT | --smoke OUTPUT_PREFIX | --smoke-ops OUTPUT_PREFIX | --smoke-layout OUTPUT_PREFIX | --smoke-media OUTPUT_PREFIX | --smoke-batch OUTPUT_PREFIX]")
+        print("Usage: tigr-files [--select | --show-folder | --properties | --browse-zip | --launcher | --global-shortcut] [--] PATH [--inspect PORT | --smoke OUTPUT_PREFIX | --smoke-ops OUTPUT_PREFIX | --smoke-layout OUTPUT_PREFIX | --smoke-media OUTPUT_PREFIX | --smoke-batch OUTPUT_PREFIX]")
         return
     if detached_tab and (not literal_path or (len(args) != 1 and (len(args) != 3 or args[1] != "--inspect"))):
         return
@@ -142,15 +144,15 @@ def main() -> None:
         info = host.lstat(target_path)
         if not info.is_file() and not info.is_dir():
             raise ValueError("Choose an existing file or folder")
-        if detached_tab and not info.is_dir():
+        if (detached_tab or show_folder) and not info.is_dir():
             return
         zip_path: bool = info.is_file() and host.path_ext(target_path).lower() == ".zip"
         if browse_zip and not zip_path:
             print(tr("Hãy chọn tệp ZIP."))
             return
-        launch_archive = zip_path and not select_target and not launch_search and not global_shortcut
+        launch_archive = zip_path and not select_target and not show_properties and not launch_search and not global_shortcut
         root = target_path
-        if select_target or info.is_file():
+        if select_target or show_properties or info.is_file():
             parent: str = host.path_dir(target_path)
             if parent != "" and not same_path(parent, target_path):
                 root = parent
@@ -212,7 +214,7 @@ def main() -> None:
         app.history.load(session)
     if smoke_session:
         prepare_session_smoke(app, args[1])
-    if launch_item != "":
+    if launch_item != "" or show_folder:
         app.reveal_on_launch(launch_item, launch_archive)
     layout: WorkspaceSmoke = WorkspaceSmoke(args[2] if smoke_layout else "")
     if smoke_layout and args[1] == "--smoke-choose-app":
@@ -341,6 +343,8 @@ def main() -> None:
         if app.close_after_tab_merge:
             break
         ui.begin_frame(frame)
+        if count == 0 and show_properties:
+            app.desktop_action(ui, launch_item, "properties", True)
         app.take_tab_offer(ui)
         if app.global_shortcut != 0 and poll_global_shortcut(window) and len(ui.modals) == 0:
             app.open_launcher(ui)
