@@ -136,6 +136,8 @@ class DesktopPane:
     rows_truncated: bool
     rows_cursor: str
     rows_next: bool
+    listing_stamp: str
+    live_reload: bool
     load_version: int
     pending_reveal: str
     pending_zip: bool
@@ -267,6 +269,8 @@ class DesktopPane:
         self.rows_truncated = False
         self.rows_cursor = ""
         self.rows_next = False
+        self.listing_stamp = ""
+        self.live_reload = False
         self.load_version += 1
         self.pending_reveal = ""
         self.pending_zip = False
@@ -322,6 +326,7 @@ class DesktopPane:
             if key in self.column_cache:
                 del self.column_cache[key]
         self.rows_cursor = listing.cursor
+        self.listing_stamp = listing.stamp
         self.rows_truncated = listing.truncated
         self.error = ""
         if self.rows_truncated:
@@ -329,6 +334,81 @@ class DesktopPane:
         if selected != "":
             first: ColumnRows = self.column_rows(self.location, "", "folder", self.name())
             self.preserve_column_selection(first, 0, selected)
+
+    def load_live_rows(self, listing: BrowserListing, failed: bool) -> None:
+        """Replace a visible level and retain surviving selections and offsets."""
+        self.live_reload = False
+        if listing.changed:
+            # A fresh watch compares the last published stamp before arming its wait.
+            return
+        if failed:
+            self.refresh()
+            self.load_rows(listing, True)
+            return
+        previous: list[DesktopRow] = self.rows
+        starts: dict[str, int] = {}
+        ends: dict[str, int] = {}
+        kinds: dict[str, str] = {}
+        i: int = 0
+        while i < len(previous):
+            start: int = i
+            row: DesktopRow = previous[i]
+            path: str = row.path
+            kinds[path + chr(0) + row.member] = row.entry.kind
+            i += 1
+            while i < len(previous) and previous[i].depth > 0:
+                child: DesktopRow = previous[i]
+                kinds[child.path + chr(0) + child.member] = child.entry.kind
+                i += 1
+            starts[path] = start
+            ends[path] = i
+        self.rows = []
+        self.load_rows(listing, False)
+        stitched: list[DesktopRow] = []
+        for fresh in self.rows:
+            if fresh.path in starts:
+                start = starts[fresh.path]
+                old: DesktopRow = previous[start]
+                if old.entry.kind == "folder" and fresh.entry.kind == "folder" and fresh.entry.directory_stamp != "" and old.entry.directory_stamp == fresh.entry.directory_stamp:
+                    old.entry = fresh.entry
+                    stitched += previous[start:ends[fresh.path]]
+                    continue
+            stitched.append(fresh)
+        self.rows = stitched
+        self.detail_valid = False
+        self.grid_valid = False
+        self.detail_selection_dirty = True
+        self.load_version += 1
+        kept: dict[str, bool] = {}
+        requests: list[DesktopRow] = []
+        found: bool = False
+        anchor_found: bool = False
+        hidden_depth: int = -1
+        for row in self.rows:
+            if hidden_depth >= 0 and row.depth <= hidden_depth:
+                hidden_depth = -1
+            if not self.show_hidden and row.entry.hidden and hidden_depth < 0 and row.path != self.revealed_path:
+                hidden_depth = row.depth
+            key: str = row.path + chr(0) + row.member
+            unchanged_kind: bool = key in kinds and kinds[key] == row.entry.kind and hidden_depth < 0
+            if unchanged_kind and row.selectable() and row.path in self.checked:
+                kept[row.path] = True
+            if row.branch_request != 0:
+                requests.append(row)
+            if unchanged_kind and self.selection == key:
+                found = True
+            if unchanged_kind and row.selectable() and row.path == self.anchor:
+                anchor_found = True
+        self.branch_queue = requests
+        if not found:
+            self.clear_selection()
+        self.checked = kept
+        if not anchor_found:
+            self.anchor = ""
+        self.column_cache = {}
+        if self.mode == 2:
+            self.columns.path = []
+            self.restoring_columns = len(self.column_trail) > 0
 
     def grid_entries(self) -> list[DesktopRow]:
         """Reuse the filtered immediate children while scrolling and painting."""

@@ -46,6 +46,7 @@ from workspace_settings import LAUNCHER_KEYS, SETTINGS, TRANSFER_MODES, Workspac
 import browser_host as host
 from browser_core import BrowserEntry, BrowserListing, decode_path, resolve
 from folder_worker import FolderJob, SHORTCUT_LIMIT
+from folder_watch import FolderWatch
 from folder_sizes import FolderSizes, SIZE_PENDING
 from file_operations import nested_path, same_path
 from tigrfs.path import is_abs
@@ -358,6 +359,8 @@ class DesktopView:
     detail_fonts: list[int]
     detail_meta_fonts: list[int]
     folder_primary: FolderJob
+    watch_primary: FolderWatch
+    watch_secondary: FolderWatch
     folder_secondary: FolderJob
     folder_shortcuts: FolderJob
     branch_primary: FolderJob
@@ -461,6 +464,8 @@ class DesktopView:
         self.shortcuts = []
         self.folder_sizes = FolderSizes()
         self.folder_primary = FolderJob()
+        self.watch_primary = FolderWatch()
+        self.watch_secondary = FolderWatch()
         self.folder_secondary = FolderJob()
         self.folder_shortcuts = FolderJob()
         self.branch_primary = FolderJob()
@@ -2255,14 +2260,27 @@ class DesktopView:
             if visible == SHORTCUT_LIMIT:
                 break
 
-    def poll_folder(self, pane: DesktopPane, job: FolderJob) -> None:
+    def poll_folder(self, pane: DesktopPane, job: FolderJob, watch: FolderWatch) -> None:
         """Resolve only the current visible request and any pending reveal."""
+        stamp: str = pane.listing_stamp if pane.mode != 3 and not pane.live_reload else ""
+        if watch.tick(self.root, pane.location, stamp):
+            pane.live_reload = True
+        live: bool = pane.live_reload and not pane.rows_next
+        cursor: str = pane.rows_cursor if not live else ""
         key: str = ""
-        if pane.mode != 3 and (not pane.rows_loaded or pane.rows_next):
-            key = str(pane.tab_id) + "/" + str(pane.load_version) + "/" + pane.rows_cursor
-        if job.poll(key, self.root, pane.location, "listing", "", pane.rows_cursor):
+        if pane.mode != 3 and (not pane.rows_loaded or pane.rows_next or live):
+            key = str(pane.tab_id) + "/" + str(pane.load_version) + "/" + ("/live" if live else cursor)
+        if job.poll(key, self.root, pane.location, "listing", "", cursor):
             first: bool = not pane.rows_loaded
-            pane.load_rows(job.listing, job.failed)
+            if live:
+                pane.load_live_rows(job.listing, job.failed)
+                self.media.clear()
+                self.folder_sizes.clear()
+                if pane.location == "" and not job.failed and not job.listing.changed:
+                    self.shortcuts = []
+                    self.set_shortcuts(job.listing)
+            else:
+                pane.load_rows(job.listing, job.failed)
             if job.failed or job.listing.changed:
                 pane.restoring_columns = False
             if first and pane.location == "" and not self.shortcuts_ready:
@@ -2293,6 +2311,8 @@ class DesktopView:
         """Cancel and reap outstanding directory reads."""
         self.folder_primary.close()
         self.folder_secondary.close()
+        self.watch_primary.close()
+        self.watch_secondary.close()
         self.folder_shortcuts.close()
         self.branch_primary.close()
         self.branch_secondary.close()
@@ -2517,7 +2537,7 @@ class DesktopView:
                     self.zoom_folder(pane, order, ticks)
             pane.apply_order(order)
             pane.apply_visibility(self.settings.show_hidden)
-        self.poll_folder(pane, self.folder_secondary if secondary else self.folder_primary)
+        self.poll_folder(pane, self.folder_secondary if secondary else self.folder_primary, self.watch_secondary if secondary else self.watch_primary)
         branch_job: FolderJob = self.branch_secondary if secondary else self.branch_primary
         if pane.rows_loaded and row_view(pane.mode):
             self.poll_inline(pane, branch_job)
@@ -4119,6 +4139,7 @@ class DesktopView:
         else:
             self.folder_secondary.poll("", self.root, "", "listing")
             self.branch_secondary.poll("", self.root, "", "listing")
+            self.watch_secondary.tick(self.root, "", "")
         shortcuts_key: str = ""
         primary_root: bool = pane.mode != 3 and pane.location == ""
         secondary_root: bool = dual and second.mode != 3 and second.location == ""

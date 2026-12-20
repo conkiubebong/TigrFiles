@@ -9,13 +9,15 @@ typedef struct {
     OVERLAPPED request;
     wchar_t *ignored;
     size_t ignored_length;
+    BOOL recursive;
+    DWORD filter;
     DWORD buffer[16384];
 } SearchWatch;
 
 static BOOL arm(SearchWatch *watch) {
     ResetEvent(watch->request.hEvent);
-    return ReadDirectoryChangesW(watch->folder, watch->buffer, sizeof(watch->buffer), TRUE,
-                                 FILE_NOTIFY_CHANGE_FILE_NAME | FILE_NOTIFY_CHANGE_DIR_NAME,
+    return ReadDirectoryChangesW(watch->folder, watch->buffer, sizeof(watch->buffer), watch->recursive,
+                                 watch->filter,
                                  NULL, &watch->request, NULL);
 }
 
@@ -32,13 +34,17 @@ __declspec(dllexport) void tigr_search_watch_close(SearchWatch *watch) {
     free(watch);
 }
 
-__declspec(dllexport) SearchWatch *tigr_search_watch_open(const wchar_t *folder, const wchar_t *index) {
+__declspec(dllexport) SearchWatch *tigr_search_watch_open(const wchar_t *folder, const wchar_t *index, int listing) {
     DWORD attributes = GetFileAttributesW(folder);
     if (attributes == INVALID_FILE_ATTRIBUTES || !(attributes & FILE_ATTRIBUTE_DIRECTORY) ||
         (attributes & FILE_ATTRIBUTE_REPARSE_POINT)) return NULL;
     SearchWatch *watch = calloc(1, sizeof(*watch));
     if (!watch) return NULL;
     watch->folder = INVALID_HANDLE_VALUE;
+    watch->recursive = !listing;
+    watch->filter = FILE_NOTIFY_CHANGE_FILE_NAME | FILE_NOTIFY_CHANGE_DIR_NAME;
+    if (listing) watch->filter |= FILE_NOTIFY_CHANGE_SIZE | FILE_NOTIFY_CHANGE_LAST_WRITE |
+                                  FILE_NOTIFY_CHANGE_ATTRIBUTES;
     size_t root_length = wcslen(folder);
     if (!_wcsnicmp(folder, index, root_length) && index[root_length]) {
         const wchar_t *relative = index + root_length;

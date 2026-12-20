@@ -1,0 +1,88 @@
+"""Observe the folder open in a native file pane without blocking the UI."""
+
+import browser_host as host
+from browser_core import resolve
+from browser_process import ProcChild, proc_spawn
+from folder_worker import folder_stamp
+from proc_command import ProcCommand, ProcResult
+from search_watch import SearchWatch
+
+def watch_visible_folder(root: str, relative: str, stamp: str) -> None:
+    """Subscribe before checking the stamp read by the last directory listing."""
+    try:
+        folder: str = resolve(root, relative)
+        watch: SearchWatch = SearchWatch([folder], "", True, True)
+        try:
+            watch.add_directory(folder)
+            if folder_stamp(folder) != stamp or watch.wait():
+                print("changed")
+            else:
+                print("idle")
+        finally:
+            watch.close()
+    except Exception:
+        print("changed")
+
+class FolderWatch:
+    """Debounce directory notices and discard them when the pane navigates."""
+
+    child: ProcChild
+    request: str
+    location: str
+    running: bool
+    changed_at: int
+    retry_at: int
+
+    def __init__(self) -> None:
+        self.child = ProcChild()
+        self.request = ""
+        self.location = ""
+        self.running = False
+        self.changed_at = 0
+        self.retry_at = 0
+
+    def tick(self, root: str, relative: str, stamp: str) -> bool:
+        """Return true once after a quiet interval, for the current pane only."""
+        now: int = host.monotonic_millis()
+        wanted: str = relative + chr(0) + stamp if stamp != "" else ""
+        if wanted != self.location:
+            self.location = wanted
+            self.changed_at = 0
+            self.retry_at = 0
+            if self.running:
+                self.request = ""
+                self.child.kill()
+        if self.running:
+            if self.child.pump(0):
+                return False
+            self.running = False
+            if self.request != "" and self.request == wanted:
+                reply: ProcResult = self.child.result()
+                if reply.success() and reply.out_text().strip() == "changed":
+                    self.changed_at = now + 250
+                else:
+                    self.retry_at = now + 2000
+        if self.changed_at != 0:
+            if now < self.changed_at:
+                return False
+            self.changed_at = 0
+            return True
+        if wanted != "" and now >= self.retry_at:
+            try:
+                command: ProcCommand = ProcCommand(host.module_path())
+                command.args = ["--folder-watch", root, relative, stamp]
+                command.max_output = 128
+                command.timeout_ms = 35000
+                self.child = proc_spawn(command)
+                self.request = wanted
+                self.running = True
+            except Exception:
+                self.retry_at = now + 5000
+        return False
+
+    def close(self) -> None:
+        """Cancel the native wait and reap it when leaving the workspace."""
+        if self.running:
+            self.child.kill()
+            self.child.wait()
+            self.running = False

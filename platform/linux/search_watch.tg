@@ -14,6 +14,8 @@ def inotify_add_watch(fd: i32, path: int, mask: u32) -> i32:
 
 WATCH_LIMIT = 4096
 IN_CLOEXEC = 524288
+IN_ATTRIB = 4
+IN_CLOSE_WRITE = 8
 IN_MOVED_FROM = 64
 IN_MOVED_TO = 128
 IN_CREATE = 256
@@ -29,17 +31,19 @@ class SearchWatch:
 
     fd: i32
     count: int
+    mask: int
 
-    def __init__(self, roots: list[str], index: str, enabled: bool) -> None:
+    def __init__(self, roots: list[str], index: str, enabled: bool, listing: bool = False) -> None:
         self.fd = inotify_init1(i32(IN_CLOEXEC)) if enabled else i32(-1)
         self.count = 0
+        self.mask = WATCH_NAMES | IN_ATTRIB | IN_CLOSE_WRITE if listing else WATCH_NAMES
 
     def add_directory(self, path: str) -> None:
         """Register a real directory without following a replacement symlink."""
         if self.fd < i32(0) or self.count >= WATCH_LIMIT:
             return
         encoded: int = _cstr(path)
-        if inotify_add_watch(self.fd, encoded, u32(WATCH_NAMES)) >= i32(0):
+        if inotify_add_watch(self.fd, encoded, u32(self.mask)) >= i32(0):
             self.count += 1
         free(encoded)
 

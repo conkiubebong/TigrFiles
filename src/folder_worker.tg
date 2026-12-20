@@ -125,6 +125,8 @@ def run_folder_worker(root: str, path: str, mode: str, member: str, cursor: str)
         next_index = entry.next_index
     if mode == "tree":
         print("tree|" + stamp + ("|" + stamp + "/" + str(next_index) if limited and next_index > 0 else ""))
+    elif mode == "listing":
+        print("listing|" + stamp + ("|limited|" + stamp + "/" + str(next_index) if limited and next_index > 0 else "|limited" if limited else "|complete"))
     elif limited and stamp != "" and next_index > 0:
         print("limited|" + stamp + "/" + str(next_index))
     else:
@@ -152,6 +154,11 @@ def folder_reply(result: ProcResult) -> BrowserListing:
         if len(header) == 3:
             listing.cursor = header[2]
             listing.truncated = True
+    elif header[0] == "listing" and len(header) in [3, 4] and header[2] in ["complete", "limited"]:
+        listing.stamp = header[1]
+        listing.truncated = header[2] == "limited"
+        if len(header) == 4:
+            listing.cursor = header[3]
     elif header[0] not in ["complete", "limited"] or len(header) > 2 or (len(header) == 2 and header[0] != "limited"):
         raise ValueError("Invalid folder reply")
     elif header[0] == "limited":

@@ -4,7 +4,7 @@ import mem
 from tigrfs_windows import _w
 
 @extern("C", dll="tigr_shell.dll")
-def tigr_search_watch_open(root: list[u16], index: list[u16]) -> int:
+def tigr_search_watch_open(root: list[u16], index: list[u16], listing: i32) -> int:
     pass
 
 @extern("C", dll="tigr_shell.dll")
@@ -20,11 +20,11 @@ class SearchWatch:
 
     handles: list[int]
 
-    def __init__(self, roots: list[str], index: str, enabled: bool) -> None:
+    def __init__(self, roots: list[str], index: str, enabled: bool, listing: bool = False) -> None:
         self.handles = []
         if enabled:
             for root in roots:
-                handle: int = tigr_search_watch_open(_w(root), _w(index))
+                handle: int = tigr_search_watch_open(_w(root), _w(index) if index != "" else [u16(0)], i32(int(listing)))
                 if handle != 0:
                     self.handles.append(handle)
 
