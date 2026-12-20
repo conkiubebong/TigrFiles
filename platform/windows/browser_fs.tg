@@ -84,6 +84,10 @@ def mtp_move(source: str, target: str, expected_size: int) -> int:
     """Windows portable devices use the WPD worker."""
     return 0
 
+def mtp_rename(source: str, target: str, expected_size: int) -> int:
+    """Windows portable devices use the WPD worker."""
+    return 0
+
 def require_safe_write(path: str) -> None:
     """Windows filesystem paths do not use the GVfs transport."""
     pass

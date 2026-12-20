@@ -118,7 +118,7 @@ int tigr_mtp_transfer(const char *source, const char *target, const char *readba
     return result;
 }
 
-/* A MoveObject reply may leave stale paths in GVfs until the parents are enumerated. */
+/* Enumerate the parent to check current names and detect ambiguous device entries. */
 static int mtp_moved_item(void *module, void *file, const char *name, int64_t expected_size) {
     void *(*parent)(void *) = dlsym(module, "g_file_get_parent");
     void *(*enumerate)(void *, const char *, int, void *, void **) = dlsym(module, "g_file_enumerate_children");
@@ -183,6 +183,54 @@ int tigr_mtp_move(const char *source, const char *target, int64_t expected_size)
                 mtp_moved_item(module, output, name + 1, expected_size) != 1) result = -4;
         }
     }
+    if (error) free_error(error);
+    unref(output);
+    unref(input);
+    return result;
+}
+
+/* A display-name change updates the selected MTP object's filename property. */
+int tigr_mtp_rename(const char *source, const char *target, int64_t expected_size) {
+    const char *old_leaf = strrchr(source, '/'), *new_leaf = strrchr(target, '/');
+    if (!old_leaf || !new_leaf || old_leaf - source != new_leaf - target ||
+        strncmp(source, target, (size_t)(old_leaf - source)) || !old_leaf[1] || !new_leaf[1] ||
+        !strcmp(old_leaf, new_leaf) || !strcmp(new_leaf, "/.") || !strcmp(new_leaf, "/..")) return 0;
+
+    void *module = dlopen("libgio-2.0.so.0", RTLD_NOW | RTLD_LOCAL);
+    if (!module) return 0;
+    void *(*new_file)(const char *) = dlsym(module, "g_file_new_for_path");
+    int (*has_scheme)(void *, const char *) = dlsym(module, "g_file_has_uri_scheme");
+    void *(*rename)(void *, const char *, void *, void **) = dlsym(module, "g_file_set_display_name");
+    int (*equal)(void *, void *) = dlsym(module, "g_file_equal");
+    unsigned (*error_domain)(void) = dlsym(module, "g_io_error_quark");
+    int (*matches)(const void *, unsigned, int) = dlsym(module, "g_error_matches");
+    void (*free_error)(void *) = dlsym(module, "g_error_free");
+    void (*unref)(void *) = dlsym(module, "g_object_unref");
+    if (!new_file || !has_scheme || !rename || !equal || !error_domain || !matches || !free_error || !unref) {
+        dlclose(module);
+        return 0;
+    }
+
+    enum { EXISTS = 2, NOT_SUPPORTED = 15 };
+    void *input = new_file(source), *output = new_file(target);
+    void *error = NULL, *renamed = NULL;
+    int result = 0;
+    if (has_scheme(input, "mtp") && has_scheme(output, "mtp") &&
+        mtp_moved_item(module, input, old_leaf + 1, expected_size) == 1) {
+        int occupied = mtp_moved_item(module, output, new_leaf + 1, expected_size);
+        if (occupied > 0) result = -2;
+        if (occupied == 0) {
+            renamed = rename(input, new_leaf + 1, NULL, &error);
+            int old_state = mtp_moved_item(module, input, old_leaf + 1, expected_size);
+            int new_state = mtp_moved_item(module, output, new_leaf + 1, expected_size);
+            if (renamed) result = equal(renamed, output) && old_state == 0 && new_state == 1 ? 1 : -4;
+            else if (old_state != 1 || new_state < 0) result = -4;
+            else if (error && matches(error, error_domain(), EXISTS)) result = -2;
+            else if (new_state != 0) result = -4;
+            else if (error && matches(error, error_domain(), NOT_SUPPORTED)) result = -3;
+        }
+    }
+    if (renamed) unref(renamed);
     if (error) free_error(error);
     unref(output);
     unref(input);
