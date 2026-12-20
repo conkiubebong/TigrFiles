@@ -1,7 +1,9 @@
 """Copy one staged regular file using bounded native Linux I/O."""
 
 from app_locale import tr
+import browser_host as host
 import mem
+from browser_fs import mtp_location
 from tigrfs_linux import _open, _errno, _err_code, __close, __read, __write, fchmod
 from transfer_progress import TransferProgress
 
@@ -11,6 +13,10 @@ RETRY = 4
 
 @extern("C", dll="libc.so.6")
 def copy_file_range(source: i32, source_offset: int, target: i32, target_offset: int, length: u64, flags: u32) -> i64:
+    pass
+
+@extern("C", dll="libtigr_shell.so")
+def tigr_mtp_download(source: list[u8], target: list[u8]) -> i32:
     pass
 
 def copy_kernel(source_fd: int, target_fd: int, source: str, progress: TransferProgress) -> bool:
@@ -33,6 +39,14 @@ def copy_kernel(source_fd: int, target_fd: int, source: str, progress: TransferP
 
 def copy_with_progress(source: str, target: str, mode: int, bytes: int, progress: TransferProgress) -> None:
     """Preserve permission bits and count only data written to the stage."""
+    if mtp_location(source):
+        if tigr_mtp_download(source.encode_utf8z(), target.encode_utf8z()) == i32(0):
+            raise ValueError(tr("Không thể sao chép tệp từ thiết bị."))
+        if host.lstat(target).size != bytes:
+            raise ValueError(tr("Dung lượng bản sao không khớp với tệp trên thiết bị."))
+        progress.sample(progress.bytes + bytes)
+        return
+    start: int = progress.bytes
     block: int = 0
     source_fd: int = -1
     target_fd: int = -1
@@ -71,6 +85,8 @@ def copy_with_progress(source: str, target: str, mode: int, bytes: int, progress
         target_fd = -1
         if closed != i32(0):
             raise _err_code("close", target, _errno())
+        if progress.bytes - start < bytes:
+            raise ValueError(tr("Dung lượng bản sao không khớp với tệp nguồn."))
     finally:
         if source_fd >= 0:
             __close(i32(source_fd))

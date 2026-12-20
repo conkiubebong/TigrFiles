@@ -6,7 +6,7 @@ from browser_core import resolve
 from archive_task import ArchiveCancelled, ArchiveTask
 from archive_request import ZIP_BYTES, ZIP_ENTRIES
 from undo_guard import guard_digest, undo_fingerprint
-from browser_fs import begin_undo, end_undo, mount_key, rename_unoccupied
+from browser_fs import begin_undo, end_undo, mount_key, rename_unoccupied, require_safe_write
 from copy_transfer import copy_with_progress
 from transfer_progress import TransferProgress
 from tigrfs.types import FileInfo, FsError, KIND_CROSS_DEVICE, KIND_EXISTS, KIND_NOT_FOUND, KIND_NOT_EMPTY
@@ -357,6 +357,7 @@ def pack_zip(sources: list[str], payload: str, task: ArchiveTask) -> None:
 
 def stage_archive(sources: list[str], destination: str, name: str, keep_both: bool, task: ArchiveTask, extracting: bool, capture_undo: bool) -> FileResult:
     """Publish one complete archive or a single fully checked extraction tree."""
+    require_safe_write(destination)
     task.check(True)
     target: str = host.path_join(destination, name)
     if not keep_both and held_name(target):
@@ -620,6 +621,7 @@ def perform(root: str, verb: str, relative: str, to_folder: str, new_name: str, 
             end_undo(lock)
     if verb == "mkdir":
         parent: str = resolve(root, to_folder)
+        require_safe_write(parent)
         if not host.lstat(parent).is_dir():
             raise ValueError(tr("Đích phải là một thư mục."))
         if not capture_undo:
@@ -649,6 +651,7 @@ def perform(root: str, verb: str, relative: str, to_folder: str, new_name: str, 
     source: str = resolve(root, relative)
     info: FileInfo = host.lstat(source)
     destination: str = host.path_dir(source) if verb == "rename" else destination_dir(root, to_folder)
+    require_safe_write(destination)
     if not host.lstat(destination).is_dir():
         raise ValueError(tr("Đích phải là một thư mục."))
     if info.is_dir() and nested_path(source, destination):

@@ -24,6 +24,26 @@ int tigr_user_place(int folder, char *output, int capacity) {
     return (int)length;
 }
 
+/* MTP can download whole objects through GVfs even when FUSE reads return EOF. */
+int tigr_mtp_download(const char *source, const char *target) {
+    void *module = dlopen("libgio-2.0.so.0", RTLD_NOW | RTLD_LOCAL);
+    if (!module) return 0;
+    void *(*new_file)(const char *) = dlsym(module, "g_file_new_for_path");
+    int (*has_scheme)(void *, const char *) = dlsym(module, "g_file_has_uri_scheme");
+    int (*copy)(void *, void *, int, void *, void *, void *, void *) = dlsym(module, "g_file_copy");
+    void (*unref)(void *) = dlsym(module, "g_object_unref");
+    if (!new_file || !has_scheme || !copy || !unref) {
+        dlclose(module);
+        return 0;
+    }
+    void *input = new_file(source), *output = new_file(target);
+    int ok = has_scheme(input, "mtp") && copy(input, output, 0, NULL, NULL, NULL, NULL);
+    unref(output);
+    unref(input);
+    /* GIO types and registered GVfs backends remain active until the worker exits. */
+    return ok;
+}
+
 /* Public GIO/GLib ABI types used while loading the installed desktop service. */
 typedef struct List {
     void *data;

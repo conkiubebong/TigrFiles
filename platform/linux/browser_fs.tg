@@ -1,6 +1,7 @@
 """Atomic no-replace publish for Linux file operations."""
 
 from app_locale import tr
+import browser_host as host
 import mem
 from tigrfs_linux import _cstr, _errno, _sync_dir, __close, calloc, chmod, free, open64, path_dir, rename_path, statx
 from tigrfs.types import FsError, kind_of_errno
@@ -9,8 +10,26 @@ from tigrfs.types import FsError, kind_of_errno
 def renameat2(old_base: i32, source: int, new_base: i32, target: int, flags: u32) -> i32:
     pass
 
+@extern("C", dll="libc.so.6")
+def getuid() -> u32:
+    pass
+
+def mtp_location(path: str) -> bool:
+    """Recognize the GVfs FUSE namespace for devices mounted over MTP."""
+    runtime: str = host.environment_value("XDG_RUNTIME_DIR")
+    if runtime.startswith("/") and path.startswith(host.path_join(runtime, "gvfs/mtp:")):
+        return True
+    return path.startswith("/run/user/" + str(int(getuid())) + "/gvfs/mtp:")
+
+def require_safe_write(path: str) -> None:
+    """Avoid publishing through the GVfs FUSE MTP write path."""
+    if mtp_location(path):
+        raise ValueError(tr("Vị trí MTP này hỗ trợ sao chép ra ngoài. Ghi trực tiếp qua GVfs đang tạm tắt."))
+
 def rename_unoccupied(source: str, target: str) -> None:
     """Rename only if the destination name is free."""
+    require_safe_write(source)
+    require_safe_write(target)
     old: int = _cstr(source)
     new: int = _cstr(target)
     code: int = 0
@@ -60,6 +79,8 @@ def llistxattr(path: int, names: int, length: int) -> int:
 
 def lock_text_edit(path: str, writable: bool = True) -> int:
     """Require write permission and serialize cooperating editors on the inode."""
+    if writable:
+        require_safe_write(path)
     name: int = _cstr(path)
     fd: int = int(open64(name, i32((2 if writable else 0) | 2048 | 131072 | 524288), u32(0)))
     free(name)
@@ -92,6 +113,7 @@ def text_owner(path: str, mode: int = -1) -> str:
 
 def publish_text_edit(path: str, payload: str, backup: str, mode: int) -> None:
     """Replace a file after confirming permissions and ownership survive."""
+    require_safe_write(path)
     if mode & 3584 != 0 or text_owner(path) != text_owner(payload, mode):
         raise ValueError(tr("Không thể giữ quyền sở hữu của tệp. Hãy dùng trình sửa ngoài."))
     rename_path(payload, path)

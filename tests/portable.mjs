@@ -1,6 +1,9 @@
 import assert from "node:assert/strict";
 import {execFile} from "node:child_process";
 import {promisify} from "node:util";
+import {mkdtemp, readFile, rm} from "node:fs/promises";
+import {tmpdir} from "node:os";
+import {basename, join} from "node:path";
 
 const exec = promisify(execFile);
 const binary = process.env.TIGR_NATIVE_BIN;
@@ -51,6 +54,39 @@ if (match) {
     assert(!result.error, result.error);
     assert(result.path.startsWith("/"));
     console.log("MTP volume became a filesystem path through GVfs");
+    const fixture = process.env.TIGR_MTP_FIXTURE;
+    if (fixture) {
+      assert.equal(device.name, "Tigr MTP QA", "Transfer checks require the emulated test device");
+      const source = join(result.path, "Card Storage", "Tigr test space");
+      const name = basename(fixture);
+      const expected = await readFile(fixture);
+      assert(expected.length > 0, "The published copy must contain nonempty data");
+      const local = await mkdtemp(join(tmpdir(), "tigr-mtp-copy-"));
+      async function operate(root, verb, item, destination, name) {
+        const {stdout} = await exec(binary, ["--file-op-framed", root, verb, item, destination, name, "stop"],
+          {env: {...process.env, TIGR_FILES_LANGUAGE: "en"}, timeout: 25000});
+        const [state, path, message] = stdout.split(/\r?\n/);
+        return {state, path: Buffer.from(path, "hex").toString(), message: Buffer.from(message, "hex").toString()};
+      }
+      try {
+        const downloaded = await operate(source, "copy", name, "absolute:" + local, "");
+        assert.equal(downloaded.state, "done", downloaded.message);
+        assert.deepEqual(await readFile(downloaded.path), expected);
+        for (const [root, verb, item, destination, destinationName] of [
+          [local, "copy", name, "absolute:" + source, ""],
+          [source, "rename", name, "", name + ".renamed"],
+          [source, "mkdir", "", "", "tigr-write-check"]
+        ]) {
+          const rejected = await operate(root, verb, item, destination, destinationName);
+          assert.equal(rejected.state, "error");
+          assert.match(rejected.message, /Writing directly through GVfs is temporarily unavailable/);
+        }
+        assert.deepEqual(await readFile(fixture), expected);
+        console.log("MTP download matched the responder bytes and unsafe writes were rejected");
+      } finally {
+        await rm(local, {recursive: true});
+      }
+    }
   }
 } else {
   const missing = process.platform === "win32"

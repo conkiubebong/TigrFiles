@@ -686,5 +686,7 @@
   "Đang tạo thư mục trên thiết bị…": "Creating a folder on the device…",
   "Đã tạo thư mục trên thiết bị.": "Created a folder on the device.",
   "Thiết bị chưa xác nhận thư mục mới. Hãy kiểm tra thư mục đích trước khi thử lại.": "The device did not confirm the new folder. Check the destination before retrying.",
-  "Không thể tạo thư mục trên thiết bị. Hãy kiểm tra quyền ghi và kết nối.": "Could not create a folder on the device. Check write access and the connection."
+  "Không thể tạo thư mục trên thiết bị. Hãy kiểm tra quyền ghi và kết nối.": "Could not create a folder on the device. Check write access and the connection.",
+  "Vị trí MTP này hỗ trợ sao chép ra ngoài. Ghi trực tiếp qua GVfs đang tạm tắt.": "You can copy files from this MTP location. Writing directly through GVfs is temporarily unavailable.",
+  "Dung lượng bản sao không khớp với tệp nguồn.": "The copy size differs from the source file size."
 }
