@@ -68,6 +68,7 @@ Bản xem trước PDF dùng [PDFium CPU, nhánh chromium/8206](https://github.c
 
 | Luồng | Tigr Files hiện có | Bằng chứng còn thiếu |
 | --- | --- | --- |
-| Lịch sử và gợi ý trong thanh địa chỉ và ô tìm | Lịch sử Back/Forward của từng khung, vị trí gần đây và chỉ mục tên | Kiểm danh sách gợi ý theo nội dung đã nhập, dùng bàn phím chọn lại và làm mới dữ liệu sau khi khởi động lại trên cả hai nền tảng. [Ghi chú Filesmash Beta v0.25](https://voz.vn/t/filesmash-quan-ly-file-cho-windows-dang-cot-load-nhanh-hon-chuyen-ve-menu-chuot-phai-co-dien-voi-mot-nut-bat-tat.1248205/page-23) |
 | TortoiseGit | Menu Shell có thể truy vấn lệnh do hệ thống đăng ký | Thử trên Windows với bản TortoiseGit cài trong máy kiểm, thư mục thuộc Git và menu con thực. Xác định khả năng tương ứng trên Debian. [Ghi chú Filesmash Beta v0.25](https://voz.vn/t/filesmash-quan-ly-file-cho-windows-dang-cot-load-nhanh-hon-chuyen-ve-menu-chuot-phai-co-dien-voi-mot-nut-bat-tat.1248205/page-23) |
 | Show in Folder từ ứng dụng khác | `--select` mở thư mục cha và chọn một mục được truyền qua CLI | Kiểm từ lệnh Show in Folder thật của các ứng dụng Windows, gồm mục được chọn đúng và hành vi khi trình quản lý tệp đã mở. [Thông báo của tác giả Filesmash](https://www.teapawt.org/chonsshaman) |
+
+Thanh địa chỉ gợi ý từ các thư mục đã ghé. Trang chủ và Tìm nhanh dùng chung lịch sử truy vấn theo không gian làm việc, có chọn gợi ý bằng chuột hoặc bàn phím. Ca MCP kiểm lại việc chọn đường dẫn và truy vấn sau khi đóng và mở ứng dụng trên hai hệ điều hành. [Ghi chú Filesmash Beta v0.25](https://voz.vn/t/filesmash-quan-ly-file-cho-windows-dang-cot-load-nhanh-hon-chuyen-ve-menu-chuot-phai-co-dien-voi-mot-nut-bat-tat.1248205/page-23)

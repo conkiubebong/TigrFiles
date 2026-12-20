@@ -49,6 +49,7 @@ Mỗi lần phát hành dùng hai gói x64 được tạo từ cùng revision s�
 | SEARCH-01 | Sửa lọc, chỉ mục hoặc phím tắt | EN và VI, tên Unicode, nhiều thư mục, đổi tên trong lúc chỉ mục chạy, phím mặc định và tùy chỉnh | Điểm đến đúng tệp và workspace. Kết quả cập nhật sau thay đổi, phím không trùng lệnh hoặc ghi đè thao tác nhập liệu. |
 | SEARCH-02 | Sửa cập nhật chỉ mục theo hệ điều hành | Windows x64 và Debian X11 × vị trí bổ sung, thư mục cấp sâu, thư mục con vừa tạo, đổi tên và xóa từ ngoài ứng dụng | `tests/search-watch-mcp.mjs` kiểm chỉ mục riêng không kích hoạt vòng lặp và kết quả của cùng truy vấn tự cập nhật trước chu kỳ dự phòng. |
 | SEARCH-03 | Sửa cú pháp tìm tên | Windows x64 và Debian X11 × từ khóa thường, nhiều lựa chọn, wildcard Unicode, regex, tiền tố literal và mẫu sai | `tests/search.mjs` và `tests/search-watch-mcp.mjs` với `TIGR_TEST_SEARCH_PATTERNS=1` kiểm kết quả worker, thứ tự, loại trùng, thông báo lỗi và truy vấn trong Trang chủ và Tìm nhanh. |
+| SEARCH-04 | Lịch sử và gợi ý trong ô nhập | Windows x64 và Debian X11 × thanh địa chỉ, Trang chủ và Tìm nhanh, khởi động lại và mẫu sai | `tests/search-watch-mcp.mjs` với `TIGR_TEST_INPUT_HISTORY=1` kiểm chọn lại đường dẫn và truy vấn bằng phím, chạy tìm kiếm sau khi chọn và giữ Tìm nhanh mở khi đang nhận gợi ý. Helper native cần hỗ trợ `type`, `key` với mã bổ trợ `2` cho Ctrl, click và đóng cửa sổ. |
 
 ## Tổ hợp giao diện cần phủ
 

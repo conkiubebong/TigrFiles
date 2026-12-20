@@ -13,6 +13,7 @@ assert.equal(args.length,4,"Pass the packaged binary, native input helper, MCP a
 const [binary,helper,bridge,output]=args.map(x=>resolve(x));
 const windows=process.platform==="win32";
 const patterns = process.env.TIGR_TEST_SEARCH_PATTERNS === "1";
+const inputHistory = process.env.TIGR_TEST_INPUT_HISTORY === "1";
 const qa=await mkdtemp(join(output,"mcp-search-watch-"));
 const root=join(qa,"workspace"), state=join(qa,"state");
 const cache=join(root,"private-index");
@@ -44,7 +45,7 @@ async function open(location = root) {
     const auth=app.log.match(/Inspector port (\d+) token ([a-f0-9]+)/);
     if(auth) {
       [app.port,app.token]=auth.slice(1);
-      if(!windows && !patterns) app.xid=await x11id();
+      if(!windows && (!patterns || inputHistory)) app.xid=await x11id();
       return app;
     }
     await pause(65);
@@ -73,7 +74,7 @@ async function until(app, match) {
   throw Error("Expected native state: "+JSON.stringify(widgets.filter(x=>x.enabled).map(x=>[x.label,x.role,x.x,x.y,x.state])));
 }
 async function perform(app,action,x=0,y=0,...to) {
-  const args=[String(windows || patterns ? app.pid : app.xid),action,String(x),String(y),...to.map(String)];
+  const args=[String(windows || (patterns && !inputHistory) ? app.pid : app.xid),action,String(x),String(y),...to.map(String)];
   if(windows) await exec("powershell.exe",["-NoProfile","-ExecutionPolicy","Bypass","-File",helper,...args],{windowsHide:true,timeout:20000});
   else await exec(helper,args,{timeout:10000});
 }
@@ -129,7 +130,70 @@ async function verifyAdditionalRoot() {
 
 const resultIs = (widgets,name) => widgets.some(w => w.enabled && w.x >= 184 && w.y >= 286 && w.label === name);
 const proof = {};
-try {
+async function verifyInputHistory() {
+  const address = "Enter a path", home = "Search workspace files", launcher = "Find an app, file, or folder";
+  const first = "History Alpha", second = "History Archive";
+  for (const name of [first,second]) await mkdir(join(root,name));
+  const key = (app,win,x11,mods = 0) => perform(app,"key",windows ? win : x11,mods);
+  const openAddress = async app => {
+    await key(app,76,0x6c,2);
+    await until(app,w => w.some(x => x.label === address && typeof x.state?.value === "string" && x.focused));
+  };
+  const crumb = (app,name) => until(app,w => w.some(x => x.enabled && x.y < 105 && x.label === name && x.state?.selected));
+  const suggestion = (app,predicate) => until(app,w => w.some(x => x.painted && predicate(x.label)));
+  const accept = async app => {
+    await key(app,40,0xff54);
+    await key(app,13,0xff0d);
+  };
+
+  const app = await open();
+  for (const name of [first,second]) {
+    await openAddress(app);
+    await typeQuery(app,address,name);
+    await key(app,13,0xff0d);
+    await crumb(app,name);
+  }
+  await hit(app,"Home",w => w.x < 165);
+  await typeQuery(app,home,"zqtest");
+  await key(app,13,0xff0d);
+  await until(app,w => resultIs(w,oldName));
+  await typeQuery(app,home,"re:[");
+  await key(app,13,0xff0d);
+  await until(app,w => w.some(x => x.painted && x.label === "The search pattern is invalid or too long."));
+  await close(app);
+
+  const restored = await open();
+  await openAddress(restored);
+  await typeQuery(restored,address,"History Al");
+  await suggestion(restored,label => label.endsWith(first));
+  await accept(restored);
+  await crumb(restored,first);
+  proof.addressRecallAfterRestart = true;
+
+  await hit(restored,"Home",w => w.x < 165);
+  await typeQuery(restored,home,"zqt");
+  await suggestion(restored,label => label === "zqtest");
+  await accept(restored);
+  await until(restored,w => w.some(x => x.label === home && x.state?.value === "zqtest") && resultIs(w,oldName));
+  proof.homeRecallAfterRestart = true;
+
+  await hit(restored,"Quick search",w => w.y < 60);
+  await typeQuery(restored,launcher,"zqt");
+  await suggestion(restored,label => label === "zqtest");
+  await accept(restored);
+  await until(restored,w => w.some(x => x.label === launcher && x.state?.value === "zqtest") &&
+    w.some(x => x.enabled && x.label === oldName && x.state?.application === false));
+  proof.sharedLauncherRecallWithoutActivation = true;
+
+  await typeQuery(restored,launcher,"re:");
+  const frame = await until(restored,w => w.some(x => x.painted && x.label === "The search pattern is invalid or too long."));
+  assert(!frame.some(x => x.painted && x.label === "re:["),"Invalid query must not be restored as a suggestion");
+  proof.invalidQueryExcluded = true;
+  await perform(restored,"escape");
+  await close(restored);
+}
+
+async function verifyWatch() {
   await verifyAdditionalRoot();
   proof.additionalRootAndPrivateIndex = true;
   const app = await open();
@@ -186,6 +250,16 @@ try {
   await close(app);
   await writeFile(join(output,"search-watch-mcp.json"),JSON.stringify(proof,null,2));
   console.log("PASS external directory notifications and automatic native Home search refresh.");
+}
+
+try {
+  if (inputHistory) {
+    await verifyInputHistory();
+    await writeFile(join(output,"input-history-mcp.json"),JSON.stringify(proof,null,2));
+    console.log("PASS native address history and shared search suggestions across restart.");
+  } else {
+    await verifyWatch();
+  }
 } finally {
   for (const app of apps) if (app.child.exitCode === null) app.child.kill();
 }
