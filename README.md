@@ -50,6 +50,8 @@ sh ./register-launcher.sh remove
 
 Cả hai lệnh đăng ký chỉ áp dụng cho tài khoản đang dùng. Hãy đăng ký lại nếu chuyển gói sang đường dẫn mới. Bộ kiểm thử `node tests/launch.mjs` chạy qua các đối số thật của chương trình và kiểm hàng đích trên cửa sổ native.
 
+Chọn **Properties…** trong menu tệp để xem dung lượng cấp phát, thời điểm tạo, sửa, truy cập và thay đổi metadata theo giờ địa phương. Windows hiển thị các thuộc tính tệp đã đọc được. Debian hiển thị quyền Unix, UID/GID và dùng thời điểm tạo khi hệ thống tệp cung cấp.
+
 ## Không gian làm việc 0.3
 
 Thanh trên cùng có tab với nút mở, đóng, kéo đổi thứ tự và danh sách tab thu gọn. Dùng Ctrl+T để mở tab, Ctrl+W để đóng, Ctrl+Shift+T để khôi phục và Ctrl+Tab để chuyển tab. Ctrl+L mở ô nhập đường dẫn trong thư mục gốc.
@@ -230,7 +232,7 @@ Tigr Files dùng DMIV để tạo ảnh thu nhỏ và ảnh tĩnh trong khung xe
 
 ```powershell
 pwsh -File ./build.ps1
-Get-Content out/dist/SHA256SUMS-0.95.0
+Get-Content out/dist/SHA256SUMS-0.96.0
 ```
 
 Nếu checkout module nằm ở vị trí khác, truyền `-ModuleRoot` và `-HttpRepo`. Script kiểm SHA-256 của nguồn libwebp trước khi biên dịch bộ giải mã CPU đi kèm. Hai gói portable chứa bộ giải mã, tài sản giao diện, font DejaVu và thông báo giấy phép. Mỗi gói ghi phiên bản compiler, commit, target và thời điểm build trong `build.json`.

@@ -49,6 +49,18 @@ def shell_open(path: str, chooser: bool, application: str) -> str:
     return "opened"
 
 @extern("C", dll="libtigr_shell.so")
+def tigr_file_metadata(path: int, buffer: int) -> i32:
+    pass
+
+def shell_metadata(path: str, buffer: int) -> int:
+    """Read extended stat fields and return the available field mask."""
+    native: int = _cstr(path)
+    try:
+        return int(tigr_file_metadata(native, buffer))
+    finally:
+        free(native)
+
+@extern("C", dll="libtigr_shell.so")
 def tigr_shell_worker_exit() -> None:
     pass
 

@@ -66,6 +66,14 @@ def shell_apps(path: str) -> list[str]:
     """The Windows chooser supplies its own installed application list."""
     return []
 
+@extern("C", dll="tigr_shell.dll")
+def tigr_file_metadata(path: list[u16], buffer: int) -> i32:
+    pass
+
+def shell_metadata(path: str, buffer: int) -> int:
+    """Read attributes from the physical item and return the available field mask."""
+    return int(tigr_file_metadata(wide(path), buffer))
+
 def finish_shell_worker() -> None:
     """Let the Windows worker return after its reply."""
     pass

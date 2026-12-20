@@ -7,8 +7,8 @@ from tigrfs_linux import calloc, free
 def localtime_r(timestamp: int, broken: int) -> int:
     pass
 
-def calendar_parts(seconds: int) -> list[int]:
-    """Return year, month and day in the system timezone."""
+def calendar_parts(seconds: int, clock: bool = False) -> list[int]:
+    """Return the system-local date, optionally followed by hour, minute and second."""
     buffer: int = calloc(1, 72)
     if buffer == 0:
         return []
@@ -17,6 +17,8 @@ def calendar_parts(seconds: int) -> list[int]:
     parts: list[int] = []
     if localtime_r(stamp, buffer) != 0:
         parts = [1900 + mem.read_i32(buffer + 20), 1 + mem.read_i32(buffer + 16), mem.read_i32(buffer + 12)]
+        if clock:
+            parts.extend([mem.read_i32(buffer + 8), mem.read_i32(buffer + 4), mem.read_i32(buffer)])
     free(buffer)
     return parts
 

@@ -8,8 +8,8 @@ def FileTimeToSystemTime(file_time: list[u32], system_time: list[u16]) -> i32:
 def SystemTimeToTzSpecificLocalTimeEx(zone: int, utc_time: list[u16], local_time: list[u16]) -> i32:
     pass
 
-def calendar_parts(seconds: int) -> list[int]:
-    """Return year, month and day in the system timezone."""
+def calendar_parts(seconds: int, clock: bool = False) -> list[int]:
+    """Return the system-local date, optionally followed by hour, minute and second."""
     if seconds < -11644473600 or seconds > 253402300799:
         return []
     ticks: int = (seconds + 11644473600) * 10000000
@@ -18,7 +18,8 @@ def calendar_parts(seconds: int) -> list[int]:
     local: list[u16] = utc.copy()
     if FileTimeToSystemTime(stamp, utc) == i32(0) or SystemTimeToTzSpecificLocalTimeEx(0, utc, local) == i32(0):
         return []
-    return [int(local[0]), int(local[1]), int(local[3])]
+    date: list[int] = [int(local[0]), int(local[1]), int(local[3])]
+    return date + [int(local[4]), int(local[5]), int(local[6])] if clock else date
 
 @extern("C", dll="kernel32.dll")
 def GetSystemTimeAsFileTime(output: list[u32]) -> None:

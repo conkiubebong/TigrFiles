@@ -2,8 +2,9 @@
 
 from app_locale import tr
 import browser_host as host
+import mem
 from browser_core import resolve
-from browser_shell import finish_shell_worker, open_trash, shell_apps, shell_open
+from browser_shell import finish_shell_worker, open_trash, shell_apps, shell_metadata, shell_open
 from launcher_apps import installed_entries
 from network_worker import run_network
 from hexcodec import bytes_to_hex
@@ -11,9 +12,26 @@ from tigr_http._bytes import utf8
 from tigrfs.types import FileInfo
 from trash_host import restore_trash_entry, trash_entries
 
+PROPERTY_FIELDS: list[str] = ["created", "accessed", "changed", "allocated", "links", "attributes", "owner", "group"]
+
 def encoded(value: str) -> str:
     """Make a display field independent of worker line delimiters."""
     return bytes_to_hex(utf8(value))
+
+def print_extended_properties(path: str) -> None:
+    """Append optional fields after the existing portable property reply."""
+    buffer: int = mem.alloc(len(PROPERTY_FIELDS) * 8)
+    if buffer == 0:
+        return
+    try:
+        mask: int = shell_metadata(path, buffer)
+        for index in range(len(PROPERTY_FIELDS)):
+            if mask & (1 << index) != 0:
+                print("metadata|" + PROPERTY_FIELDS[index] + "|" + str(mem.read_i64(buffer + index * 8)))
+    except Exception:
+        pass
+    finally:
+        mem.free(buffer)
 
 def run_shell(root: str, relative: str, command: str, app: str) -> None:
     """Resolve the selected physical path before calling any desktop API."""
@@ -77,6 +95,7 @@ def run_shell(root: str, relative: str, command: str, app: str) -> None:
             print(info.size)
             print(info.mtime_sec)
             print(info.mode)
+            print_extended_properties(path)
         elif command == "apps":
             options: list[str] = shell_apps(path)
             print("apps")

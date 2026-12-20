@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import {execFile} from "node:child_process";
 import {randomBytes} from "node:crypto";
-import {mkdir, mkdtemp, readFile, unlink, writeFile} from "node:fs/promises";
+import {chmod, link, mkdir, mkdtemp, readFile, stat, symlink, unlink, utimes, writeFile} from "node:fs/promises";
 import {join, resolve} from "node:path";
 import {promisify} from "node:util";
 
@@ -9,7 +9,7 @@ const exec = promisify(execFile);
 const linux = process.platform === "linux";
 const binary = process.env.TIGR_NATIVE_BIN;
 assert(binary, "Set TIGR_NATIVE_BIN to the native launcher");
-const fixture = await mkdtemp(resolve("out/shell-fixture-"));
+const fixture = await mkdtemp(resolve(process.env.TIGR_TEST_VOLUME ?? "out", "shell-fixture-"));
 const options = {windowsHide: true, timeout: 20000, env: {...process.env}};
 const opened = join(fixture, "opened.txt");
 const chosen = join(fixture, "chosen.txt");
@@ -49,6 +49,50 @@ assert.equal(Number(properties[3]), Buffer.byteLength("Tệp thử"));
 assert(Number(properties[4]) > 0);
 assert(decode(properties[1]).endsWith(name));
 assert.equal((await operation("open", "", "../missing.txt"))[0], "error");
+
+const metadataName = "Thông tin nâng cao.txt";
+const metadataPath = join(fixture, metadataName);
+await writeFile(metadataPath, Buffer.alloc(98304, 65));
+const accessed = 1716554380;
+const modified = 1716467920;
+await utimes(metadataPath, accessed, modified);
+if (linux) {
+  await chmod(metadataPath, 0o640);
+  await link(metadataPath, join(fixture, "hardlink.txt"));
+  await symlink(metadataName, join(fixture, "symlink.txt"));
+  assert.equal((await operation("properties", "", "symlink.txt"))[0], "error");
+} else {
+  await exec("attrib.exe", ["+H", "+R", metadataPath], options);
+}
+try {
+  const extended = await operation("properties", "", metadataName);
+  assert.equal(extended[0], "properties");
+  assert.equal(Number(extended[3]), 98304);
+  assert.equal(Number(extended[4]), modified);
+  const fields = Object.fromEntries(extended.slice(6).map(line => {
+    const [marker,key,value] = line.split("|");
+    assert.equal(marker,"metadata");
+    return [key,Number(value)];
+  }));
+  const file = await stat(metadataPath);
+  assert.equal(fields.accessed, accessed);
+  assert.equal(fields.changed, Math.floor(file.ctimeMs / 1000));
+  assert.equal(fields.links, file.nlink);
+  assert(fields.allocated >= 0);
+  if (file.birthtimeMs > 0) assert.equal(fields.created, Math.floor(file.birthtimeMs / 1000));
+  if (linux) {
+    assert.equal(fields.links, 2);
+    assert.equal(fields.allocated, file.blocks * 512);
+    assert.equal(fields.owner, file.uid);
+    assert.equal(fields.group, file.gid);
+    assert.equal(Number(extended[5]) & 0o777, 0o640);
+  } else {
+    assert.equal(fields.attributes & 3, 3, "Hidden and read-only attributes are both present");
+    assert(!Object.hasOwn(fields, "owner"));
+  }
+} finally {
+  if (!linux) await exec("attrib.exe", ["-H", "-R", metadataPath], options);
+}
 
 if (linux) {
   await mkdir(join(fixture, "data", "applications"), {recursive: true});
