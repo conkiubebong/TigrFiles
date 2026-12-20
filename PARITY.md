@@ -32,6 +32,8 @@ Danh sách thư mục đang mở trong mỗi khung cũng dùng thông báo của
 
 Hộp xung đột tên trong lô nhiều mục cho phép áp dụng **Keep both** hoặc **Skip** cho các xung đột còn lại của lô hiện tại. Lựa chọn được xóa khi bắt đầu lô mới. Đích đã có vẫn giữ nguyên nội dung.
 
+**New folder with selection…** tạo thư mục ở khung hiện tại rồi chuyển các mục đã chọn. Tên thư mục đã có dùng lựa chọn giữ cả hai hoặc bỏ qua. Tigr ghi riêng lần tạo thư mục và từng lần di chuyển. [Ghi chú Filesmash Beta v0.25](https://voz.vn/t/filesmash-quan-ly-file-cho-windows-dang-cot-load-nhanh-hon-chuyen-ve-menu-chuot-phai-co-dien-voi-mot-nut-bat-tat.1248205/page-23)
+
 Details, List, Grid, Tiles và Content hỗ trợ điều hướng theo hàng hoặc ô, chọn dải và cuộn theo trang bằng bàn phím. Details và List cũng bung và thu nhánh tại chỗ bằng phím mũi tên. Cột Miller dùng điều hướng bàn phím của DaoMaiUI.
 
 Khi khung tệp có tiêu điểm, gõ đầu tên để chọn và đưa mục vào vùng nhìn thấy. Các ký tự nối thành tiền tố trong một khoảng ngắn. Cột Miller tìm trong cột có tiêu điểm. [Thảo luận về thao tác gõ để chọn trong Filesmash](https://voz.vn/t/filesmash-quan-ly-file-cho-windows-dang-cot-load-nhanh-hon-chuyen-ve-menu-chuot-phai-co-dien-voi-mot-nut-bat-tat.1248205/page-16)

@@ -157,7 +157,7 @@ Chọn một mục rồi dùng Ctrl+C để sao chép hoặc Ctrl+X để cắt.
 
 ## Sao chép, di chuyển, đổi tên và ZIP
 
-Chọn các mục rồi dùng **New folder with selection…** trong menu chuột phải để tạo thư mục trong khung hiện tại và đưa các mục vào đó. Khi tên thư mục đã có, **Keep both** tạo tên có hậu tố và chuyển vào thư mục mới. **Skip** bỏ qua thao tác tạo và di chuyển. Tigr ghi lần tạo thư mục và từng lần di chuyển vào lịch sử để có thể hoàn tác riêng.
+Chọn các mục rồi dùng **New folder with selection…** trong menu chuột phải để tạo thư mục trong khung hiện tại và đưa các mục vào đó. Khi tên thư mục đã có, **Keep both** tạo tên có hậu tố và chuyển vào thư mục mới. **Skip** bỏ qua thao tác tạo và di chuyển. Tigr ghi lần tạo thư mục và từng lần di chuyển vào lịch sử. Có thể hoàn tác từng lần di chuyển khi mục vẫn khớp với bản ghi.
 
 Chọn một hàng rồi mở **Thao tác** hoặc bấm chuột phải. Chọn **Sao chép đến…**, **Di chuyển đến…**, **Đổi tên…**, **Nén ZIP…** hoặc **Giải nén ZIP…**. Với hai khung đang mở, thao tác sao chép hoặc di chuyển đề xuất thư mục ở khung còn lại. Chọn **Tạo thư mục…** hoặc nhấn Ctrl+Shift+N để tạo bên trong vị trí đang duyệt.
 
