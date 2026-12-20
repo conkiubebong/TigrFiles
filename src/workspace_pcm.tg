@@ -1,0 +1,136 @@
+"""Prepare bounded PCM WAVE samples off the UI thread using the pinned DMIV parser."""
+
+import browser_host as host
+import mem
+from browser_process import ProcChild, proc_spawn
+from dmiv._media_input import _MediaInput
+from dmiv._wave_input import _read_wave_clip
+from preview_packet import append_preview_u32, preview_u32
+from preview_pipe import write_preview_packet
+from proc_command import ProcCommand, ProcResult
+from video_native import tigr_pcm_close, tigr_pcm_open, tigr_pcm_poll
+
+PCM_BYTES = 8388608
+PCM_HEADER = 12
+
+def wave_packet(data: list[int]) -> list[int]:
+    """Carry 16-bit mono or stereo samples with their rate and frame count."""
+    clip = _read_wave_clip(_MediaInput(len(data)), data)
+    layout = clip.layout
+    if layout.depth != 16 or layout.width != 2 or layout.channels not in [1, 2]:
+        return []
+    if layout.rate < 4000 or layout.rate > 192000 or clip.frames <= 0:
+        return []
+    header: list[int] = []
+    append_preview_u32(header, layout.rate)
+    append_preview_u32(header, layout.channels)
+    append_preview_u32(header, clip.frames)
+    return header + data[clip.payload:clip.payload + clip.frames * layout.stride]
+
+def run_pcm_wave(path: str) -> None:
+    """Emit a checked PCM packet from a local, regular file."""
+    try:
+        info = host.lstat(path)
+        if info.is_file() and info.size > 0 and info.size <= PCM_BYTES:
+            data: list[int] = host.read_range(path, 0, PCM_BYTES + 1)
+            if len(data) == info.size:
+                packet: list[int] = wave_packet(data)
+                if len(packet) != 0:
+                    write_preview_packet(packet)
+    except Exception:
+        pass
+
+class WorkspacePcm:
+    """Own asynchronous WAVE preparation and the PCM buffer used by the output device."""
+
+    child: ProcChild
+    path: str
+    running: bool
+    abandoned: bool
+    failed: bool
+    handle: int
+    buffer: int
+    status: int
+
+    def __init__(self) -> None:
+        self.child = ProcChild()
+        self.path = ""
+        self.running = False
+        self.abandoned = False
+        self.failed = False
+        self.handle = 0
+        self.buffer = 0
+        self.status = 0
+
+    def pending(self) -> bool:
+        """Treat a canceled or completed job as outside the preparation UI."""
+        return self.path != "" and self.handle == 0 and not self.failed
+
+    def poll(self, muted: bool) -> None:
+        """Reap a canceled job and start or accept one current request."""
+        if self.running:
+            if self.child.pump(0):
+                return
+            self.running = False
+            if not self.abandoned:
+                result: ProcResult = self.child.result()
+                self.failed = not result.success() or result.stdout_truncated
+                if not self.failed:
+                    self.failed = not self.accept(result.stdout, muted)
+        if self.pending() and not self.running:
+            try:
+                command: ProcCommand = ProcCommand(host.module_path())
+                command.args = ["--pcm-wave", self.path]
+                command.timeout_ms = 10000
+                command.max_output = PCM_BYTES + PCM_HEADER
+                self.child = proc_spawn(command)
+                self.running = True
+                self.abandoned = False
+            except Exception:
+                self.failed = True
+        if self.handle != 0:
+            tigr_pcm_poll(self.handle, self.status)
+            self.failed = mem.read_i32(self.status) < 0
+
+    def accept(self, packet: list[int], muted: bool) -> bool:
+        """Validate the worker reply before lending its buffer to the device thread."""
+        if len(packet) < PCM_HEADER:
+            return False
+        rate: int = preview_u32(packet, 0)
+        channels: int = preview_u32(packet, 4)
+        frames: int = preview_u32(packet, 8)
+        bytes: int = len(packet) - PCM_HEADER
+        if frames <= 0 or channels not in [1, 2] or frames * channels * 2 != bytes:
+            return False
+        if rate < 4000 or rate > 192000:
+            return False
+        self.buffer = mem.alloc(bytes + 23)
+        if self.buffer == 0:
+            return False
+        for index in range(bytes):
+            mem.write_u8(self.buffer + index, packet[PCM_HEADER + index])
+        self.status = (self.buffer + bytes + 3) & ~3
+        self.handle = tigr_pcm_open(self.buffer, i32(frames), i32(rate), i32(channels), i32(1 if muted else 0))
+        return self.handle != 0
+
+    def cancel(self) -> None:
+        """Stop audio before releasing its borrowed buffer."""
+        self.path = ""
+        self.failed = False
+        if self.running and not self.abandoned:
+            self.child.kill()
+            self.abandoned = True
+        if self.handle != 0:
+            tigr_pcm_close(self.handle)
+            self.handle = 0
+        if self.buffer != 0:
+            mem.free(self.buffer)
+            self.buffer = 0
+            self.status = 0
+
+    def stop(self) -> None:
+        """Reap the worker when the workspace closes."""
+        self.cancel()
+        if self.running:
+            self.child.wait()
+            self.running = False

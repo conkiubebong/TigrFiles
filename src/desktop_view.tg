@@ -3525,6 +3525,7 @@ class DesktopView:
         ui.inspect_label(id, tr("Vị trí phát"))
         ui.inspect_int(id, "position_seconds", video.position)
         ui.inspect_int(id, "duration_seconds", video.duration)
+        ui.inspect_str(id, "backend", "pcm" if video.pcm.handle != 0 else "mpv")
         ui.inspect_int(id, "paused", 1 if video.paused else 0)
         ui.inspect_int(id, "muted", 1 if video.muted else 0)
         if ui.last.clicked and ui.last.hovered:
@@ -3546,13 +3547,13 @@ class DesktopView:
         video: WorkspaceVideo = self.media.video
         video.watch(pane.preview_key())
         video.poll()
-        active: bool = video.handle != 0
-        staging: bool = video.stage.running and not video.stage.abandoned
+        active: bool = video.active()
+        staging: bool = video.preparing()
         caption: str = tr("Hủy") if staging else (tr("Phát lại") if video.state == 2 else (tr("Tạm dừng") if active and not video.paused else tr("Phát")))
         enabled: bool = staging or not video.stage.running or pane.preview_member == ""
         if action(ui, "video-play", caption, x + 24, top, 82, 30, self.small, False, enabled, tr("Hủy chuẩn bị phát") if staging else caption):
             if staging:
-                video.stage.cancel()
+                video.cancel_preparation()
             elif active:
                 video.control(0)
             else:
@@ -3590,7 +3591,7 @@ class DesktopView:
         if video.error != "":
             label(ui, x + 24, top + 37, width - 48, video.error, self.small, MUTED)
         elif staging:
-            label(ui, x + 24, top + 37, width - 48, tr("Đang chuẩn bị phát từ ZIP…"), self.small, MUTED)
+            label(ui, x + 24, top + 37, width - 48, tr("Đang chuẩn bị phát từ ZIP…") if video.stage.running else tr("Đang chuẩn bị âm thanh…"), self.small, MUTED)
         elif active and video.state == 0:
             label(ui, x + 24, top + 74, width - 48, tr("Đang tải…"), self.small, MUTED)
 

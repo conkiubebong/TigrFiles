@@ -8,6 +8,14 @@
       "url": "https://codeload.github.com/antimatter-studios/rust-fs-ext4/tar.gz/6fe4050f384e8df0ba48a9b68178095dd4692809",
       "sha256": "2f56f5e25d69f59be02c7aa1f73562a9169a13b0415bfade0303e58f2a1152c0"
     },
+    "miniaudio": {
+      "version": "0.11.23",
+      "baseUrl": "https://raw.githubusercontent.com/mackron/miniaudio/0.11.23",
+      "sha256": {
+        "miniaudio.h": "7e4f3f13c8fe66df2080ac3dd12a89193e3c2463cb7f067c798abd7331cd8ee6",
+        "LICENSE": "457f1b500e0adf6bc059edddfa78a2f62012e7c3bb43476c20e0bd23b25ba0eb"
+      }
+    },
     "mpvHeaders": {
       "version": "0.42.0",
       "baseUrl": "https://raw.githubusercontent.com/mpv-player/mpv/v0.42.0/include/mpv",

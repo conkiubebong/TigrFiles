@@ -204,7 +204,7 @@ Hỗ trợ video MP4, M4V, MOV, MKV, WebM, AVI, TS, M2TS, OGV, OGG và FLV tùy 
 
 Có thể bung ZIP rồi chọn một tệp âm thanh hoặc video bên trong để phát. Bộ phát chuẩn bị riêng mục được chọn ở thư mục tạm, hỗ trợ tua sau khi kiểm xong CRC và dọn dữ liệu tạm khi dừng. Có thể hủy trong lúc chuẩn bị. Mỗi mục được phép có tối đa 512 MiB sau giải nén.
 
-Tigr Files dùng DMIV để tạo ảnh thu nhỏ và ảnh tĩnh trong khung xem trước cho MP4, M4V và MOV chứa H.264 tương thích, kể cả khi tệp nằm trong ZIP. Tiến trình nền đọc tối đa 8 MiB và giải mã một mẫu đồng bộ. Bộ phát có tiếng và tua tiếp tục sử dụng libmpv nạp khi cần. Trên Debian 13, cài gói `libmpv2`. Trên Windows x64, đặt `libmpv-2.dll` từ bản libmpv LGPL x86-64 cùng thư mục với `tigr-files.exe`. [Gói Debian](https://packages.debian.org/trixie/amd64/libmpv2) · [Bản phát hành libmpv Windows](https://github.com/mpv-player/mpv/releases/tag/v0.42.0)
+Tigr Files dùng DMIV để tạo ảnh thu nhỏ và ảnh tĩnh trong khung xem trước cho MP4, M4V và MOV chứa H.264 tương thích, kể cả khi tệp nằm trong ZIP. Tiến trình nền đọc tối đa 8 MiB và giải mã một mẫu đồng bộ. Tệp WAV PCM 16-bit mono hoặc stereo tối đa 8 MiB phát trực tiếp qua đầu ra âm thanh hệ điều hành. DMIV đọc mẫu trong tiến trình nền. Trình phát dùng libmpv cho video và các định dạng âm thanh khác, hoặc khi thiết bị âm thanh không mở được. Trên Debian 13, cài gói `libmpv2`. Trên Windows x64, đặt `libmpv-2.dll` từ bản libmpv LGPL x86-64 cùng thư mục với `tigr-files.exe`. [Gói Debian](https://packages.debian.org/trixie/amd64/libmpv2) · [Bản phát hành libmpv Windows](https://github.com/mpv-player/mpv/releases/tag/v0.42.0)
 
 ## Phạm vi hỗ trợ
 
@@ -220,7 +220,7 @@ Tigr Files dùng DMIV để tạo ảnh thu nhỏ và ảnh tĩnh trong khung xe
 
 ```powershell
 pwsh -File ./build.ps1
-Get-Content out/dist/SHA256SUMS-0.86.0
+Get-Content out/dist/SHA256SUMS-0.87.0
 ```
 
 Nếu checkout module nằm ở vị trí khác, truyền `-ModuleRoot` và `-HttpRepo`. Script kiểm SHA-256 của nguồn libwebp trước khi biên dịch bộ giải mã CPU đi kèm. Hai gói portable chứa bộ giải mã, tài sản giao diện, font DejaVu và thông báo giấy phép. Mỗi gói ghi phiên bản compiler, commit, target và thời điểm build trong `build.json`.

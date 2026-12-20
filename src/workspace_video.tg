@@ -6,8 +6,9 @@ import mem
 from browser_core import resolve
 from daomaiui.render.images import UiImages
 from tigr_http._bytes import utf8
-from video_native import tigr_video_close, tigr_video_control, tigr_video_open, tigr_video_poll, tigr_video_seek
+from video_native import tigr_pcm_control, tigr_video_close, tigr_video_control, tigr_video_open, tigr_video_poll, tigr_video_seek
 from video_stage import VideoStage
+from workspace_pcm import WorkspacePcm
 
 VIDEO_WIDTH = 320
 VIDEO_HEIGHT = 180
@@ -56,6 +57,7 @@ class WorkspaceVideo:
 
     images: UiImages
     stage: VideoStage
+    pcm: WorkspacePcm
     handle: int
     allocation: int
     frame: int
@@ -74,6 +76,7 @@ class WorkspaceVideo:
     def __init__(self, images: UiImages) -> None:
         self.images = images
         self.stage = VideoStage()
+        self.pcm = WorkspacePcm()
         self.handle = 0
         self.allocation = 0
         self.frame = 0
@@ -107,7 +110,27 @@ class WorkspaceVideo:
         except Exception as error:
             self.error = str(error)
 
+    def active(self) -> bool:
+        """Tell whether a preview owns either output backend."""
+        return self.handle != 0 or self.pcm.handle != 0
+
+    def preparing(self) -> bool:
+        """Report running work that can be canceled."""
+        return (self.stage.running and not self.stage.abandoned) or self.pcm.pending()
+
+    def cancel_preparation(self) -> None:
+        """Cancel the current ZIP or PCM preparation request."""
+        self.pcm.cancel()
+        self.stage.cancel()
+
     def open_path(self, actual: str, format: int) -> None:
+        """Use the local Tigr WAVE reader first for WAV files."""
+        if format == 6:
+            self.pcm.path = actual
+        else:
+            self.open_mpv(actual, format)
+
+    def open_mpv(self, actual: str, format: int) -> None:
         """Pass a resolved file to the local-only, seekable libmpv stream."""
         try:
             if not host.is_file(actual):
@@ -144,6 +167,14 @@ class WorkspaceVideo:
         except Exception as error:
             self.stage.cancel()
             self.error = str(error)
+        self.pcm.poll(self.muted)
+        if self.pcm.failed:
+            original: str = self.pcm.path
+            self.pcm.cancel()
+            self.open_mpv(original, 6)
+        if self.pcm.handle != 0:
+            self.read_state(self.pcm.status)
+            return
         if self.handle == 0:
             return
         now: int = host.monotonic_millis()
@@ -152,11 +183,7 @@ class WorkspaceVideo:
         self.next_poll = now + 32
         status: int = self.frame + self.frame_capacity
         changed: i32 = tigr_video_poll(self.handle, self.frame, i32(self.frame_capacity), status)
-        self.state = mem.read_i32(status)
-        self.paused = mem.read_i32(status + 4) != 0
-        self.muted = mem.read_i32(status + 8) != 0
-        self.position = mem.read_i32(status + 12)
-        self.duration = mem.read_i32(status + 16)
+        self.read_state(status)
         if self.state < 0:
             self.close()
             self.error = tr("Không giải mã được tệp.")
@@ -170,21 +197,37 @@ class WorkspaceVideo:
             else:
                 self.images.update_opaque(self.image, VIDEO_WIDTH, VIDEO_HEIGHT, pixels)
 
+    def read_state(self, status: int) -> None:
+        """Read the common status layout from either playback backend."""
+        self.state = mem.read_i32(status)
+        self.paused = mem.read_i32(status + 4) != 0
+        self.muted = mem.read_i32(status + 8) != 0
+        self.position = mem.read_i32(status + 12)
+        self.duration = mem.read_i32(status + 16)
+
     def control(self, action: int) -> None:
         """Send a playback command to the decoder."""
-        if self.handle != 0:
+        if self.pcm.handle != 0:
+            tigr_pcm_control(self.pcm.handle, i32(action), i32(0))
+        elif self.handle != 0:
             tigr_video_control(self.handle, i32(action))
 
     def seek(self, seconds: int) -> None:
         """Seek to an absolute time while preserving play or pause."""
-        if self.handle != 0 and self.duration > 0:
-            tigr_video_seek(self.handle, i32(max(0, min(self.duration, seconds))))
+        if self.duration > 0:
+            target: i32 = i32(max(0, min(self.duration, seconds)))
+            if self.pcm.handle != 0:
+                tigr_pcm_control(self.pcm.handle, i32(4), target)
+            elif self.handle != 0:
+                tigr_video_seek(self.handle, target)
 
     def finish(self) -> None:
         """Stop playback when the frame no longer asks for this preview."""
         if not self.wanted and self.key != "":
             self.close()
             self.key = ""
+        if not self.wanted:
+            self.pcm.poll(self.muted)
         self.wanted = False
         self.stage.reap()
 
@@ -193,6 +236,7 @@ class WorkspaceVideo:
         if self.handle != 0:
             tigr_video_close(self.handle)
             self.handle = 0
+        self.pcm.cancel()
         self.stage.cancel()
         if self.allocation != 0:
             mem.free(self.allocation)
@@ -212,4 +256,5 @@ class WorkspaceVideo:
     def stop(self) -> None:
         """Release playback and wait for canceled staging on window shutdown."""
         self.close()
+        self.pcm.stop()
         self.stage.stop()

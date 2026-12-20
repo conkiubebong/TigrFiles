@@ -96,7 +96,7 @@ class MediaSmoke:
         """Check decoder state and distinct frames in the DaoMaiUI image registry."""
         video = app.media.video
         if action == "@video-closed":
-            return video.handle == 0 and video.image == 0 and video.stage.directory == ""
+            return not video.active() and not video.preparing() and video.image == 0 and video.stage.directory == ""
         if action == "@audio-playing":
             return video.state == 1 and video.duration == 24 and video.position >= 1 and video.image == 0 and video.frame_capacity == 0
         if action == "@audio-paused":

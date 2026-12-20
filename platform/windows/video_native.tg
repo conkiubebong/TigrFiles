@@ -17,3 +17,19 @@ def tigr_video_seek(player: int, seconds: i32) -> None:
 @extern("C", dll="tigr_video.dll")
 def tigr_video_poll(player: int, pixels: int, capacity: i32, state: int) -> i32:
     pass
+
+@extern("C", dll="tigr_video.dll")
+def tigr_pcm_open(samples: int, frames: i32, rate: i32, channels: i32, mute: i32) -> int:
+    pass
+
+@extern("C", dll="tigr_video.dll")
+def tigr_pcm_close(player: int) -> None:
+    pass
+
+@extern("C", dll="tigr_video.dll")
+def tigr_pcm_control(player: int, action: i32, seconds: i32) -> None:
+    pass
+
+@extern("C", dll="tigr_video.dll")
+def tigr_pcm_poll(player: int, state: int) -> None:
+    pass
