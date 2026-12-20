@@ -19,7 +19,7 @@ try {
     $toolchain = (& $compiler --version | Select-Object -First 1).Trim()
     if ($toolchain -ne $requested.toolchain) { throw "Cần $($requested.toolchain). Đang dùng $toolchain" }
 
-    $version = "0.93.0"
+    $version = "0.94.0"
     $output = (New-Item -ItemType Directory -Path out/dist -Force).FullName
     $stageRoot = (New-Item -ItemType Directory -Path "out/stage/$version" -Force).FullName
     $cache = (New-Item -ItemType Directory -Path out/sources -Force).FullName
@@ -139,8 +139,10 @@ try {
             $adapter = $adapter.Replace("UiInput, DUI_EV_FOCUS", "UiInput, DUI_EV_FOCUS, DUI_EV_WHEEL")
             $wheelLines = @(
                 'inp.modifiers = _x11_modifiers(int(events[base + 3]))'
+                '                dx = int(events[base + 1])'
                 '                dy = int(events[base + 2])'
-                '                inp.push_event(DUI_EV_WHEEL, int(events[base + 1]), dy, (dy << 4) | inp.modifiers)'
+                '                notch = max(1, (48 * inp.scale_permille + 500) // 1000)'
+                '                inp.push_event(DUI_EV_WHEEL, 0 - dx * notch, 0 - dy * notch, (dy << 4) | inp.modifiers)'
             )
             $adapter = $adapter.Replace($oldWheel, ($wheelLines -join [Environment]::NewLine))
             $overlayFile = Join-Path $linuxOverlay $modulePath
@@ -201,7 +203,12 @@ try {
             $nextEvent = "XNextEvent(state->display, &event);"
             $buttonEvent = "count = record_event(events, capacity, count, kind, button,"
             if (-not $shim.Contains($wheelEvent) -or -not $shim.Contains($nextEvent) -or -not $shim.Contains($buttonEvent)) { throw "Review the DaoMaiUI X11 event integration for the new pin." }
-            $fixedEvent = "if (event.type == ButtonPress) count = record_event(events, capacity, count, DM_X11_WHEEL, 0, dy, event.xbutton.state, 0);"
+            $fixedEvent = "if (event.type == ButtonPress) count = record_event(events, capacity, count, DM_X11_WHEEL, dx, dy, event.xbutton.state, 0);"
+            $wheelButtons = "if (event.xbutton.button == Button4 || event.xbutton.button == Button5) {"
+            $wheelAxes = "int32_t dy = event.xbutton.button == Button4 ? 1 : -1;"
+            if (-not $shim.Contains($wheelButtons) -or -not $shim.Contains($wheelAxes)) { throw "Review the pinned X11 wheel mapping." }
+            $shim = $shim.Replace($wheelButtons, "if (event.xbutton.button >= Button4 && event.xbutton.button <= 7) {")
+            $shim = $shim.Replace($wheelAxes, "int32_t dx = event.xbutton.button == 6 ? 1 : event.xbutton.button == 7 ? -1 : 0; int32_t dy = event.xbutton.button == Button4 ? 1 : event.xbutton.button == Button5 ? -1 : 0;")
             $dropEvent = $nextEvent + [Environment]::NewLine + "        if (tigr_x11_drop_event(state->display, &event)) continue;"
             # A key record with no keysym updates DaoMaiUI's modifier state without issuing a keystroke.
             $modifiedButton = @"

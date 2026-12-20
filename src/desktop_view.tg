@@ -18,6 +18,7 @@ from tab_windows import TabWindows
 from tab_links import IncomingTab, TabLinks
 from tab_drag import TabDrop, tab_drop_window
 from tab_strip import TabStrip
+from scroll_motion import ScrollMotion
 from command_shortcuts import COMMANDS, COMMAND_SHORTCUTS, CommandShortcuts, command_chord_from_event, command_chord_from_text, command_chord_label
 from workspace_history import HistoryEntry, WorkspaceHistory
 from workspace_search import WorkspaceSearch
@@ -348,7 +349,8 @@ class DesktopView:
     font: int
     title_font: int
     small: int
-    preview_scroll: int
+    preview_scroll: ScrollMotion
+    scroll_animating: bool
     media: WorkspaceMedia
     preview_lines: list[str]
     preview_layout_text: str
@@ -464,7 +466,8 @@ class DesktopView:
         self.branch_primary = FolderJob()
         self.branch_secondary = FolderJob()
         self.shortcuts_ready = False
-        self.preview_scroll = 0
+        self.preview_scroll = ScrollMotion()
+        self.scroll_animating = False
         self.media = WorkspaceMedia()
         self.preview_lines = []
         self.preview_layout_text = ""
@@ -701,7 +704,7 @@ class DesktopView:
         self.active = index
         self.address_edit = False
         self.preview_second = False
-        self.preview_scroll = 0
+        self.preview_scroll.jump(0)
 
     def add_tab(self, path: str) -> None:
         """Open an independent view in a new tab."""
@@ -751,7 +754,7 @@ class DesktopView:
         self.reveal_in_pane(pane, item)
         pane.pending_zip = True
         self.preview_second = secondary
-        self.preview_scroll = 0
+        self.preview_scroll.jump(0)
 
     def close_tab(self, index: int) -> None:
         """Close a tab and remember it for the reopen shortcut."""
@@ -1567,9 +1570,8 @@ class DesktopView:
             ui.inspect_label(ui.last.id, tr("Lọc theo tên"))
             if opts.changed:
                 pane.clear_selection()
-                pane.scroll = 0
-                pane.grid_scroll = 0
-                pane.columns = DvwColumns()
+                pane.reset_scroll()
+                pane.reset_columns()
             ui.pop_layout_measure()
             ui.pop_id()
         paired: bool = pane.tab_id in self.splits and self.splits[pane.tab_id].enabled
@@ -2016,7 +2018,7 @@ class DesktopView:
         title: str = tr("Máy tính này")
         if action(ui, "machine-places", ("⌄ " if places.opened else "› ") + title, 12, top, width - 53, 29, self.small, places.opened, access_name=title):
             places.opened = not places.opened
-            places.scroll = 0
+            places.scroll.jump(0)
             places.tree.dirty = True
         if places.opened and action(ui, "machine-refresh", "↻", width - 38, top, 25, 29, self.small, access_name=tr("Cập nhật ổ đĩa")):
             places.request(True)
@@ -2029,19 +2031,13 @@ class DesktopView:
         total: int = len(places.tree.rows) * 27
         visible: int = min(total, min(310, max(54, height - start - 112)))
         end: int = start + visible
-        max_scroll: int = total - visible
-        if ui.pointer_present and ui.pointer_x >= 0 and ui.pointer_x < width and ui.pointer_y >= start and ui.pointer_y < end:
-            step: int = self.wheel_ticks(ui, False)
-            places.scroll -= step * 54 // 120 if host.IS_WINDOWS else step * 27
-        places.scroll = max(0, min(places.scroll, max_scroll))
-        if max_scroll > 0:
-            scroll_id: int = ui.make_id("machine-scroll")
-            places.scroll = ui.scrollbar(scroll_id, False, width - 11, start, 8, visible, total, visible, places.scroll)
-            ui.inspect_label(scroll_id, tr("Máy tính này"))
+        offset: int = self.advance_scroll(ui, places.scroll, total, visible, self.scroll_input(ui, 0, start, width, visible))
+        if total > visible:
+            offset = self.scroll_bar(ui, places.scroll, "machine-scroll", tr("Máy tính này"), width - 11, start, 8, total, visible)
         ui.push_clip(9, start, width - 18, visible)
-        for index in range(places.scroll // 27, min(len(places.tree.rows), (places.scroll + visible + 26) // 27)):
+        for index in range(offset // 27, min(len(places.tree.rows), (offset + visible + 26) // 27)):
             row: MachineTreeRow = places.tree.rows[index]
-            y: int = start + index * 27 - places.scroll
+            y: int = start + index * 27 - offset
             kind: str = row.place.kind
             x: int = 13 + min(row.level * 13, max(0, width - 124))
             if kind == "network-header":
@@ -2264,7 +2260,7 @@ class DesktopView:
                     for index in range(len(level.rows)):
                         row: DesktopRow = level.rows[index]
                         if row.path == item and row.entry.kind == "zip":
-                            pane.columns = DvwColumns()
+                            pane.reset_columns()
                             dvw_columns_select(pane.columns, 0, index)
                             pane.mode = 2
                             break
@@ -2639,19 +2635,18 @@ class DesktopView:
         check_space: int = ITEM_CHECKBOX_SPACE if order.item_checkboxes else 0
         body_top: int = 195 if compact else 231
         body_end: int = height - 34
-        slots: int = max(1, (body_end - body_top) // row_h)
-        if ui.pointer_x >= x and ui.pointer_x < x + width and ui.pointer_y >= body_top and ui.pointer_y < body_end:
-            if ui.wheel_y != 0:
-                pane.scroll -= ui.wheel_y // max(1, abs(ui.wheel_y)) * 3
-        pane.scroll = max(0, min(pane.scroll, max(0, len(visible) - slots)))
-        ui.push_clip(x, body_top, width, max(1, body_end - body_top))
-        if len(visible) > slots and body_end > body_top and width >= 80:
-            bar: int = ui.make_id("details-scroll")
-            pane.scroll = ui.scrollbar(bar, False, x + width - 11, body_top, 9, body_end - body_top, len(visible), slots, pane.scroll)
-            ui.inspect_label(bar, tr("Cuộn danh sách tệp"))
-        y: int = body_top
-        i: int = pane.scroll
-        while i < min(len(visible), pane.scroll + slots + 1):
+        body_height: int = max(1, body_end - body_top)
+        content: int = len(visible) * row_h
+        if pane.detail_reveal >= 0:
+            pane.list_scroll.jump(pane.detail_reveal * row_h)
+            pane.detail_reveal = -1
+        scroll: int = self.advance_scroll(ui, pane.list_scroll, content, body_height, self.scroll_input(ui, x, body_top, width, body_height))
+        ui.push_clip(x, body_top, width, body_height)
+        if content > body_height and width >= 80:
+            scroll = self.scroll_bar(ui, pane.list_scroll, "details-scroll", tr("Cuộn danh sách tệp"), x + width - 11, body_top, 9, content, body_height)
+        y: int = body_top - scroll % row_h
+        i: int = scroll // row_h
+        while i < len(visible) and y < body_end:
             number: int = visible[i]
             if number < 0:
                 captions: list[str] = DATE_GROUPS if pane.group == 1 else TYPE_GROUPS
@@ -2665,12 +2660,13 @@ class DesktopView:
                     if selection_checkbox(ui, "##group-check-" + str(group), tr("Chọn nhóm ") + title, x + 15, y, row_h, checked, count > 0 and not checked):
                         pane.check_group(group, not checked)
                         self.preview_second = secondary
-                        self.preview_scroll = 0
+                        self.preview_scroll.jump(0)
                 y += row_h
                 i += 1
                 continue
             row: DesktopRow = pane.rows[number]
-            self.file_row_target(row, x + 12, y, width - 24, min(row_h - 2, body_end - y))
+            hit_y: int = max(body_top, y)
+            self.file_row_target(row, x + 12, hit_y, width - 24, min(y + row_h - 2, body_end) - hit_y)
             left: int = x + 12 + check_space + min(7, row.depth) * 17
             selected: bool = pane.highlighted(row)
             if selected:
@@ -2714,12 +2710,12 @@ class DesktopView:
                                 rows.append(pane.rows[index])
                     pane.pick(row, rows, ui.mod_ctrl(), ui.mod_shift(), False)
                     self.preview_second = secondary
-                    self.preview_scroll = 0
+                    self.preview_scroll.jump(0)
             if order.item_checkboxes and row.selectable():
                 if selection_checkbox(ui, "###item-check-" + row.path, tr("Chọn mục ") + row.entry.name, x + 15, y, row_h, selected):
                     pane.pick(row, [], True, False, False)
                     self.preview_second = secondary
-                    self.preview_scroll = 0
+                    self.preview_scroll.jump(0)
             hit_height: int = min(row_h, 24)
             if row.expandable() and branch_button(ui, row, "###branch-" + row.path + chr(0) + row.member, left, y + (row_h - hit_height) // 2, hit_height):
                 pane.toggle(number)
@@ -2849,7 +2845,8 @@ class DesktopView:
         slots: int = max(1, (height - 265) // DETAIL_ROW_HEIGHTS[density])
         name_width: int = DETAIL_MIN_NAME
         widths: list[int] = [max(DETAIL_MIN_WIDTH, dui_text_width(tr(title), self.small) + 12) for title in DETAIL_COLUMN_NAMES]
-        for index in range(pane.scroll, min(len(shown), pane.scroll + slots + 1)):
+        first: int = pane.list_scroll.offset // DETAIL_ROW_HEIGHTS[density]
+        for index in range(first, min(len(shown), first + slots + 1)):
             number: int = shown[index]
             if number < 0:
                 continue
@@ -2940,29 +2937,25 @@ class DesktopView:
         top: int = 195
         end: int = height - 34
         entries: list[DesktopRow] = pane.grid_entries()
-        view_rows: int = max(1, (end - top) // tile_h)
-        total_rows: int = (len(entries) + cols - 1) // cols
-        last_scroll: int = max(0, total_rows - view_rows)
-        if ui.pointer_x >= x and ui.pointer_x < x + width and ui.pointer_y >= top and ui.pointer_y < end and ui.wheel_y != 0:
-            pane.grid_scroll -= ui.wheel_y // max(1, abs(ui.wheel_y))
-        pane.grid_scroll = max(0, min(last_scroll, pane.grid_scroll))
+        body_height: int = max(1, end - top)
+        content: int = ((len(entries) + cols - 1) // cols) * tile_h
         if pane.grid_reveal != "":
             for index in range(len(entries)):
                 if entries[index].path == pane.grid_reveal:
-                    pane.grid_scroll = min(last_scroll, index // cols)
+                    pane.grid_scroll.jump(index // cols * tile_h)
                     break
             pane.grid_reveal = ""
-        ui.push_clip(x, top, width, max(1, end - top))
-        if last_scroll > 0 and end > top and width >= 80:
-            bar: int = ui.make_id("grid-scroll")
-            pane.grid_scroll = ui.scrollbar(bar, False, x + width - 11, top, 9, end - top, total_rows, view_rows, pane.grid_scroll)
-            ui.inspect_label(bar, tr("Cuộn lưới tệp"))
-        start: int = pane.grid_scroll * cols
+        scroll: int = self.advance_scroll(ui, pane.grid_scroll, content, body_height, self.scroll_input(ui, x, top, width, body_height))
+        ui.push_clip(x, top, width, body_height)
+        if content > body_height and width >= 80:
+            scroll = self.scroll_bar(ui, pane.grid_scroll, "grid-scroll", tr("Cuộn lưới tệp"), x + width - 11, top, 9, content, body_height)
+        start: int = scroll // tile_h * cols
+        limit: int = (scroll + body_height + tile_h - 1) // tile_h * cols
         i: int = start
-        while i < min(len(entries), start + (view_rows + 1) * cols):
+        while i < min(len(entries), limit):
             row: DesktopRow = entries[i]
             bx: int = x + 12 + (i % cols) * tile_w
-            by: int = top + ((i - start) // cols) * tile_h
+            by: int = top + i // cols * tile_h - scroll
             selected: bool = pane.highlighted(row)
             key: int = ui.make_id("tile-" + row.path)
             ui.interact(key, bx + 3, by + 3, tile_w - 10, tile_h - 9, DUI_SENSE_CLICK_DRAG | DUI_SENSE_HOVER | DUI_SENSE_FOCUS, "button")
@@ -2970,7 +2963,8 @@ class DesktopView:
             ui.inspect_bool(key, "selected", selected)
             if ui.last.press_began:
                 self.capture_drag(ui, pane, row, key)
-            self.file_row_target(row, bx + 3, by + 3, tile_w - 10, min(tile_h - 9, end - by - 3))
+            hit_y: int = max(top, by + 3)
+            self.file_row_target(row, bx + 3, hit_y, tile_w - 10, min(by + tile_h - 6, end) - hit_y)
             if selected or ui.last.hovered or ui.last.focused:
                 outlined(ui, bx + 3, by + 3, tile_w - 10, tile_h - 9, 12, ACTIVE, 0xFFE1DBF9)
             else:
@@ -3011,7 +3005,7 @@ class DesktopView:
             if ui.last.clicked or ui.last.secondary_clicked:
                 pane.pick(row, entries, ui.mod_ctrl() and not ui.last.secondary_clicked, ui.mod_shift() and not ui.last.secondary_clicked, ui.last.secondary_clicked)
                 self.preview_second = secondary
-                self.preview_scroll = 0
+                self.preview_scroll.jump(0)
                 if ui.last.secondary_clicked and len(pane.checked) > 0 and not self.files.running:
                     ui.open_popup_at("file-actions", ui.pointer_x, ui.pointer_y)
             i += 1
@@ -3057,7 +3051,7 @@ class DesktopView:
                 pane.select(row)
                 if len(pane.column_trail) == depth + 1:
                     self.preview_second = secondary
-                    self.preview_scroll = 0
+                    self.preview_scroll.jump(0)
                     pane.restoring_columns = False
                 return -1
         if depth == 0 and pane.rows_cursor != "":
@@ -3095,6 +3089,7 @@ class DesktopView:
         ui.begin_at(x + 12, top, width - 24)
         row_h: int = DETAIL_ROW_HEIGHTS[density]
         row_font: int = self.detail_fonts[density]
+        self.scroll_columns(ui, pane, row_h)
         dvw_columns_begin(ui, cv, "duyệt-cột", 0, max(1, area_h * 1000 // max(1, ui.scale_permille)), col_w * 1000 // max(1, ui.scale_permille), row_h, "")
         cv.n_levels = self.visible_columns(pane, cv)
         cv.scroll_x = max(0, cv.n_levels * cv.col_w - cv.w)
@@ -3154,6 +3149,7 @@ class DesktopView:
                 bar: int = ui.make_id("column-scroll-" + str(lv))
                 cv.scrolls[lv] = ui.scrollbar(bar, False, col_x + cv.col_w - scrollbar_w - 1, cv.y, scrollbar_w, cv.h, content_height, cv.h, cv.scrolls[lv])
                 ui.inspect_label(bar, tr("Cuộn cột ") + column.name)
+                ui.inspect_int(bar, "offset_pixels", cv.scrolls[lv])
             if lv < len(cv.path) and cv.path[lv] < len(column.rows):
                 entry: DesktopRow = column.rows[cv.path[lv]]
                 path = entry.path
@@ -3200,7 +3196,7 @@ class DesktopView:
                 elif left_press or pane.selection != item.path + chr(0) + item.member:
                     pane.pick(item, levels[level].rows, ui.mod_ctrl(), ui.mod_shift(), False)
                     self.preview_second = secondary
-                    self.preview_scroll = 0
+                    self.preview_scroll.jump(0)
         if revision == pane.load_version:
             if left_press or right_click or cv.changed or cv.activated:
                 pane.restoring_columns = False
@@ -3559,13 +3555,11 @@ class DesktopView:
         top: int = 332
         row_h: int = 44
         end: int = height - 36
-        shown: int = max(1, (end - top) // row_h)
-        if ui.pointer_x >= x and ui.pointer_x < x + width and ui.pointer_y >= top and ui.pointer_y < end and ui.wheel_y != 0:
-            self.search.scroll -= ui.wheel_y // max(1, abs(ui.wheel_y)) * 3
-        self.search.scroll = max(0, min(self.search.scroll, max(0, count - shown)))
-        ui.push_clip(x, top, width, max(1, end - top))
-        y: int = top
-        for i in range(self.search.scroll, min(count, self.search.scroll + shown + 1)):
+        body_height: int = max(1, end - top)
+        scroll: int = self.advance_scroll(ui, self.search.scroll, count * row_h, body_height, self.scroll_input(ui, x, top, width, body_height))
+        ui.push_clip(x, top, width, body_height)
+        y: int = top - scroll % row_h
+        for i in range(scroll // row_h, min(count, (scroll + body_height + row_h - 1) // row_h)):
             item: DesktopRow = self.search.rows[i]
             local: bool = item.workspace == ""
             selected: bool = pane.highlighted(item) if local else pane.preview_workspace == item.workspace and pane.selection == item.path + chr(0)
@@ -3608,7 +3602,7 @@ class DesktopView:
                 elif clicked and not ui.mod_ctrl() and not ui.mod_shift():
                     pane.select_external_result(item)
                     self.preview_second = False
-                    self.preview_scroll = 0
+                    self.preview_scroll.jump(0)
                 y += row_h
                 continue
             if double_clicked and not ui.mod_ctrl() and not ui.mod_shift():
@@ -3621,7 +3615,7 @@ class DesktopView:
             if clicked or context_clicked:
                 pane.pick(item, self.search.local_rows, ui.mod_ctrl() and not context_clicked, ui.mod_shift() and not context_clicked, context_clicked)
                 self.preview_second = False
-                self.preview_scroll = 0
+                self.preview_scroll.jump(0)
                 if context_clicked and not self.files.running:
                     ui.open_popup_at("file-actions", ui.pointer_x, ui.pointer_y)
             y += row_h
@@ -3764,6 +3758,45 @@ class DesktopView:
             self.set_page_zoom(pane, pane.preview_zoom + 1)
         rect(ui, x + 24, top + 64, width - 48, 1, 0, LINE)
 
+    def scroll_input(self, ui: Ui, x: int, y: int, width: int, height: int, in_modal: bool = False) -> int:
+        """Consume only input over this scroll surface, preserving pixel travel."""
+        if ui.popup_id != 0 or (len(ui.modals) > 0 and not in_modal) or not ui.pointer_present:
+            return 0
+        if x <= ui.pointer_x < x + width and y <= ui.pointer_y < y + height:
+            return ui.take_wheel_y()
+        return 0
+
+    def advance_scroll(self, ui: Ui, motion: ScrollMotion, content: int, visible: int, delta: int) -> int:
+        """Advance an animated offset and request a fast poll only during scrolling."""
+        result: int = motion.step(max(0, content - visible), delta, ui.dt_ms)
+        if result != motion.target:
+            self.scroll_animating = True
+        return result
+
+    def scroll_bar(self, ui: Ui, motion: ScrollMotion, name: str, caption: str, x: int, y: int, width: int, content: int, visible: int) -> int:
+        """Keep scrollbar dragging immediate and synchronized with wheel scrolling."""
+        id: int = ui.make_id(name)
+        offset: int = ui.scrollbar(id, False, x, y, width, visible, content, visible, motion.offset)
+        if offset != motion.offset:
+            motion.jump(offset)
+        ui.inspect_label(id, caption)
+        ui.inspect_int(id, "offset_pixels", motion.offset)
+        ui.inspect_int(id, "target_pixels", motion.target)
+        return offset
+
+    def scroll_columns(self, ui: Ui, pane: DesktopPane, row_height: int) -> None:
+        """Animate the visible offsets before the Miller widget processes clicks."""
+        cv: DvwColumns = pane.columns
+        delta: int = self.scroll_input(ui, cv.x, cv.y, cv.w, cv.h)
+        hovered: int = (ui.pointer_x - cv.x + cv.scroll_x) // cv.col_w
+        for level in range(min(cv.n_levels, min(len(cv.counts), len(cv.scrolls)))):
+            if level == len(pane.column_scroll):
+                pane.column_scroll.append(ScrollMotion())
+            motion: ScrollMotion = pane.column_scroll[level]
+            if motion.offset != cv.scrolls[level]:
+                motion.jump(cv.scrolls[level])
+            cv.scrolls[level] = self.advance_scroll(ui, motion, cv.counts[level] * ui.px(row_height), cv.h, delta if level == hovered else 0)
+
     def wheel_ticks(self, ui: Ui, control: bool) -> int:
         """Normalize the raw upward wheel direction before applying zoom or pan."""
         ticks: int = 0
@@ -3777,7 +3810,7 @@ class DesktopView:
                     ticks += info >> 4
                 else:
                     delta: int = ui.events[i + 2]
-                    ticks += -delta if host.IS_WINDOWS else delta
+                    ticks -= delta
         return ticks
 
     def draw_page_image(self, ui: Ui, pane: DesktopPane, image: int, x: int, y: int, width: int, height: int, format: str) -> None:
@@ -3803,9 +3836,7 @@ class DesktopView:
             elif ui.last.hovered:
                 ui.set_cursor(DUI_CURSOR_GRAB)
             if ui.last.hovered and ui.wheel_y != 0:
-                ticks: int = self.wheel_ticks(ui, False)
-                ui.take_wheel_y()
-                amount: int = ticks * 56 // 120 if host.IS_WINDOWS else ticks * 56
+                amount: int = -ui.take_wheel_y()
                 if ui.mod_shift():
                     pane.preview_pan_x += amount
                 else:
@@ -3898,18 +3929,18 @@ class DesktopView:
                     self.paint_media(ui, image, x + 23, top, width - 46, viewport_h)
                 return
             text = self.media.preview_text if self.media.preview_key == self.media.wanted_preview else tr("Đang tải bản xem trước…")
-        if ui.pointer_x >= x and ui.pointer_y >= top and ui.wheel_y != 0:
-            self.preview_scroll = max(0, self.preview_scroll - ui.wheel_y // max(1, abs(ui.wheel_y)) * 3)
-        ui.push_clip(x + 21, top, width - 43, max(1, height - top - 16))
+        body_height: int = max(1, height - top - 16)
         if self.preview_layout_text != text or self.preview_layout_width != width:
             self.preview_layout_text = text
             self.preview_layout_width = width
             self.preview_lines = dui_text_wrap(text, self.small, width - 49)
+            self.preview_scroll.jump(0)
         lines: list[str] = self.preview_lines
-        self.preview_scroll = min(self.preview_scroll, max(0, len(lines) - 1))
-        last: int = min(len(lines), self.preview_scroll + max(1, (height - top - 11) // 20))
-        y: int = top + 5
-        for i in range(self.preview_scroll, last):
+        scroll: int = self.advance_scroll(ui, self.preview_scroll, len(lines) * 20 + 5, body_height, self.scroll_input(ui, x + 21, top, width - 43, body_height, not local_actions))
+        ui.push_clip(x + 21, top, width - 43, body_height)
+        last: int = min(len(lines), (scroll + body_height + 19) // 20)
+        y: int = top + 5 - scroll % 20
+        for i in range(scroll // 20, last):
             label(ui, x + 24, y, width - 49, lines[i], self.small, INK)
             y += 20
         ui.pop_clip()
@@ -3936,6 +3967,7 @@ class DesktopView:
 
     def draw(self, ui: Ui, drop: NativeDrop) -> None:
         """Render one desktop frame for either native back end."""
+        self.scroll_animating = False
         self.media.begin()
         self.folder_sizes.begin()
         self.search.poll()

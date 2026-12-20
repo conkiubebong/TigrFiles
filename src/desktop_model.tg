@@ -5,6 +5,7 @@ import browser_host as host
 from browser_core import BrowserEntry, BrowserListing, describe_entry, resolve
 from daomaiui.views.columns import DvwColumns
 from folder_order import card_view, DATE_GROUPS, TYPE_GROUPS, FolderOrder, date_group, type_group
+from scroll_motion import ScrollMotion
 
 def parent_path(path: str) -> str:
     """Return the relative parent of a file or directory."""
@@ -117,10 +118,11 @@ class DesktopPane:
     tab_id: int
     pinned: bool
     mode: int
-    grid_scroll: int
+    grid_scroll: ScrollMotion
     grid_reveal: str
     columns: DvwColumns
     column_trail: list[str]
+    column_scroll: list[ScrollMotion]
     restoring_columns: bool
     column_cache: dict[str, ColumnRows]
     column_filter: str
@@ -140,7 +142,8 @@ class DesktopPane:
     grid_rows: list[DesktopRow]
     grid_valid: bool
     grid_query: str
-    scroll: int
+    list_scroll: ScrollMotion
+    detail_reveal: int
     selection: str
     checked: dict[str, bool]
     anchor: str
@@ -176,9 +179,10 @@ class DesktopPane:
         self.tab_id = 0
         self.pinned = False
         self.mode = 0
-        self.grid_scroll = 0
+        self.grid_scroll = ScrollMotion()
+        self.list_scroll = ScrollMotion()
         self.grid_reveal = ""
-        self.columns = DvwColumns()
+        self.reset_columns()
         self.column_cache = {}
         self.column_filter = ""
         self.home_query = ""
@@ -240,6 +244,17 @@ class DesktopPane:
             pane.pending_zip = self.pending_zip
         return pane
 
+    def reset_scroll(self) -> None:
+        """Reset file-list offsets when the visible ordering or location changes."""
+        self.list_scroll.jump(0)
+        self.grid_scroll.jump(0)
+        self.detail_reveal = -1
+
+    def reset_columns(self) -> None:
+        """Discard column positions together with their pending scroll motion."""
+        self.columns = DvwColumns()
+        self.column_scroll = []
+
     def refresh(self) -> None:
         """Invalidate the directory and release any cached branch rows."""
         self.detail_valid = False
@@ -256,10 +271,9 @@ class DesktopPane:
         self.grid_rows = []
         self.grid_valid = False
         self.grid_query = ""
-        self.scroll = 0
-        self.grid_scroll = 0
+        self.reset_scroll()
         self.grid_reveal = ""
-        self.columns = DvwColumns()
+        self.reset_columns()
         self.column_trail = []
         self.restoring_columns = False
         self.column_cache = {}
@@ -332,7 +346,7 @@ class DesktopPane:
             self.clear_selection()
             self.detail_valid = False
             self.grid_valid = False
-            self.columns = DvwColumns()
+            self.reset_columns()
             self.column_cache = {}
 
     def append_rows(self, listing: BrowserListing, path: str, member: str, depth: int, inside_zip: bool, output: list[DesktopRow]) -> None:
@@ -372,17 +386,17 @@ class DesktopPane:
         if self.group != order.group:
             self.group = order.group
             self.detail_valid = False
-            self.scroll = 0
+            self.list_scroll.jump(0)
+            self.detail_reveal = -1
         if self.sort_field != order.sort_field or self.sort_reverse != order.reverse:
             self.sort_field = order.sort_field
             self.sort_reverse = order.reverse
             result: list[DesktopRow] = []
             self.reorder_level(0, len(self.rows), result)
             self.rows = result
-            self.columns = DvwColumns()
+            self.reset_columns()
             self.column_cache = {}
-            self.scroll = 0
-            self.grid_scroll = 0
+            self.reset_scroll()
             self.grid_reveal = ""
             self.grid_valid = False
             self.detail_valid = False
@@ -715,7 +729,7 @@ class DesktopPane:
             index: int = slots[slot]
             if index >= 0 and self.rows[index].path == path and self.rows[index].member == "":
                 self.select(self.rows[index])
-                self.scroll = slot
+                self.detail_reveal = slot
                 if card_view(self.mode):
                     self.grid_reveal = path
                 return

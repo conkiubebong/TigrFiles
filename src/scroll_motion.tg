@@ -1,0 +1,29 @@
+"""Pixel scrolling with a short ease-out and bounded content offsets."""
+
+class ScrollMotion:
+    """Accumulate input travel independently of the displayed offset."""
+
+    offset: int
+    target: int
+
+    def __init__(self) -> None:
+        self.offset = 0
+        self.target = 0
+
+    def jump(self, offset: int) -> None:
+        """Cancel the current animation for a scrollbar drag or programmatic reveal."""
+        self.offset = offset
+        self.target = offset
+
+    def step(self, limit: int, movement: int, elapsed: int) -> int:
+        """Advance the visible position without losing high-resolution wheel deltas."""
+        self.offset = max(0, min(limit, self.offset))
+        self.target = max(0, min(limit, self.target))
+        if (movement > 0 and self.target < self.offset) or (movement < 0 and self.target > self.offset):
+            self.target = self.offset
+        self.target = max(0, min(limit, self.target + movement))
+        distance: int = self.target - self.offset
+        if distance != 0:
+            change: int = max(1, (abs(distance) * max(1, min(32, elapsed)) + 89) // 90)
+            self.offset += change if distance > 0 else -change
+        return self.offset

@@ -270,7 +270,7 @@ def main() -> None:
     count: int = 0
     smoke_start: int = -1
     smoke_zip_stage: int = 0
-    while window.poll(frame, 75):
+    while window.poll(frame, 16 if app.scroll_animating else 75):
         if smoke and smoke_start < 0 and app.tabs[app.active].rows_loaded:
             pane: DesktopPane = app.tabs[app.active]
             for i in range(len(pane.rows)):

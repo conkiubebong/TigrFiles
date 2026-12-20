@@ -6,6 +6,7 @@ from browser_core import BrowserEntry, decode_path
 from browser_process import ProcChild, proc_spawn
 from desktop_model import DesktopRow
 from proc_command import ProcCommand, ProcResult
+from scroll_motion import ScrollMotion
 
 REFRESH_MS = 30000
 
@@ -33,7 +34,7 @@ class WorkspaceSearch:
     status: str
     build_error: bool
     scheduled: int
-    scroll: int
+    scroll: ScrollMotion
 
     def __init__(self) -> None:
         self.builder = ProcChild()
@@ -57,7 +58,7 @@ class WorkspaceSearch:
         self.status = ""
         self.build_error = False
         self.scheduled = 0
-        self.scroll = 0
+        self.scroll = ScrollMotion()
 
     def abandon_query(self) -> None:
         """Cancel outdated results without waiting for the child in a frame."""
@@ -149,7 +150,7 @@ class WorkspaceSearch:
             self.tab_id = tab_id
             self.rows = []
             self.local_rows = []
-            self.scroll = 0
+            self.scroll.jump(0)
             self.status = ""
             self.scheduled = now + 180
             self.starting = query.strip() != ""

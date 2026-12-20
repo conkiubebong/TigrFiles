@@ -1,0 +1,29 @@
+"""Verify pixel granularity, reversal, bounds and animation on large steps."""
+
+from scroll_motion import ScrollMotion
+
+def main() -> None:
+    scroll: ScrollMotion = ScrollMotion()
+    assert scroll.step(1000, -48, 16) == 0
+    assert scroll.step(1000, 3, 16) == 1
+    assert scroll.target == 3
+    assert scroll.step(1000, 0, 16) == 2
+    assert scroll.step(1000, 0, 16) == 3
+    scroll.jump(0)
+    first: int = scroll.step(1000, 192, 16)
+    assert 0 < first and first < 192
+    assert scroll.target == 192
+    assert scroll.step(1000, 0, 16) > first
+    previous: int = scroll.offset
+    assert scroll.step(1000, -48, 16) < previous
+    assert scroll.target == max(0, previous - 48)
+    scroll.jump(1500)
+    assert scroll.step(85, 0, 16) == 85
+    assert scroll.target == 85
+    scroll.jump(0)
+    for frame in range(100):
+        scroll.step(82, 192 if frame == 0 else 0, 16)
+    assert scroll.target == 82 and scroll.offset == 82
+    print("Pixel scrolling preserves small deltas, eases, reverses and clamps")
+
+main()
