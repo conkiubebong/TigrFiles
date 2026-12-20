@@ -141,3 +141,39 @@ __declspec(dllexport) int tigr_drop_take(uint64_t handle, char *output, int capa
     point[1] = position.y;
     return length;
 }
+
+static const wchar_t tab_link_property[] = L"TigrFiles.TabLink.v1";
+
+__declspec(dllexport) int tigr_tab_link_mark(uint64_t handle, const char *id) {
+    HWND hwnd = (HWND)(uintptr_t)handle;
+    if (!hwnd) return 0;
+    ATOM old = (ATOM)(uintptr_t)RemovePropW(hwnd, tab_link_property);
+    if (old) GlobalDeleteAtom(old);
+    if (!*id) return 1;
+    if (strlen(id) != 32) return 0;
+    wchar_t name[33];
+    for (size_t i = 0; i < 33; ++i) name[i] = (unsigned char)id[i];
+    ATOM atom = GlobalAddAtomW(name);
+    if (!atom) return 0;
+    if (SetPropW(hwnd, tab_link_property, (HANDLE)(uintptr_t)atom)) return 1;
+    GlobalDeleteAtom(atom);
+    return 0;
+}
+
+__declspec(dllexport) int tigr_tab_link_target(uint64_t handle, int x, int y, char *id) {
+    HWND source = (HWND)(uintptr_t)handle;
+    POINT point = {x, y};
+    if (!source || !ClientToScreen(source, &point)) return 0;
+    HWND target = GetAncestor(WindowFromPoint(point), GA_ROOT);
+    if (!target || target == source || !ScreenToClient(target, &point)) return 0;
+    RECT client;
+    if (!GetClientRect(target, &client) || !PtInRect(&client, point) || point.y >= 58) return 0;
+    ATOM atom = (ATOM)(uintptr_t)GetPropW(target, tab_link_property);
+    wchar_t name[33];
+    if (!atom || GlobalGetAtomNameW(atom, name, 33) != 32) return 0;
+    for (size_t i = 0; i < 32; ++i) {
+        if (name[i] > 127) return 0;
+        id[i] = (char)name[i];
+    }
+    return point.x + 1;
+}

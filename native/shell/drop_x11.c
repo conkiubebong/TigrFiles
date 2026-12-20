@@ -40,6 +40,58 @@ static int ignore_lost_window(Display *d, XErrorEvent *event) {
     return 0;
 }
 
+static const char tab_link_property[] = "_TIGR_FILES_TAB_LINK_V1";
+
+int tigr_x11_tab_link_mark(Display *d, Window source, const char *id) {
+    Atom property = XInternAtom(d, tab_link_property, False);
+    if (!*id) {
+        XDeleteProperty(d, source, property);
+    } else {
+        if (strlen(id) != 32) return 0;
+        XChangeProperty(d, source, property, XA_STRING, 8, PropModeReplace,
+                        (const unsigned char *)id, 32);
+    }
+    XFlush(d);
+    return 1;
+}
+
+int tigr_x11_tab_link_target(Display *d, Window source, int x, int y, char *id) {
+    const Window root = DefaultRootWindow(d);
+    const Atom property = XInternAtom(d, tab_link_property, True);
+    if (!property) return 0;
+    Window child = None, under = root;
+    int root_x, root_y, client_x, client_y, result = 0;
+    XErrorHandler previous = XSetErrorHandler(ignore_lost_window);
+    if (XTranslateCoordinates(d, source, root, x, y, &root_x, &root_y, &child)) {
+        /* A window manager may place one or more decorations above the client. */
+        for (int depth = 0; depth < 16; ++depth) {
+            child = None;
+            if (!XTranslateCoordinates(d, root, under, root_x, root_y,
+                                       &client_x, &client_y, &child)) break;
+            if (under != root) {
+                Atom type = None;
+                int format = 0;
+                unsigned long count = 0, remaining = 0;
+                unsigned char *value = NULL;
+                if (XGetWindowProperty(d, under, property, 0, 8, False,
+                                       XA_STRING, &type, &format, &count, &remaining, &value) == Success &&
+                    type == XA_STRING && format == 8 && count == 32 && remaining == 0 && value &&
+                    client_x >= 0 && client_y >= 0 && client_y < 58) {
+                    memcpy(id, value, 32);
+                    result = client_x + 1;
+                }
+                if (value) XFree(value);
+                if (result) break;
+            }
+            if (!child || child == source) break;
+            under = child;
+        }
+    }
+    XSync(d, False);
+    XSetErrorHandler(previous);
+    return result;
+}
+
 static int64_t now_ms(void) {
     struct timespec now;
     clock_gettime(CLOCK_MONOTONIC, &now);

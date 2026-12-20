@@ -16,6 +16,7 @@ from file_dialog import FileDialog, verb_label
 from transfer_batch import TransferBatch
 from tab_windows import TabWindows
 from tab_links import IncomingTab, TabLinks
+from tab_drag import TabDrop, tab_drop_window
 from command_shortcuts import COMMANDS, COMMAND_SHORTCUTS, CommandShortcuts, command_chord_from_event, command_chord_from_text, command_chord_label
 from workspace_history import HistoryEntry, WorkspaceHistory
 from workspace_search import WorkspaceSearch
@@ -49,6 +50,7 @@ from tigrfs.path import is_abs
 
 SURFACE = 0xFFFFFFFF
 TAB_DESTINATION = "Cửa sổ nhận tab"
+TAB_STRIP_START = 136
 TRANSFER_QUEUE = "Hàng đợi truyền tệp"
 BG = 0xFFF6F7FB
 CHROME = 0xFFE9EAF5
@@ -70,6 +72,10 @@ DETAIL_TEXT_SIZES = [14, 13, 16, 12, 18]
 DETAIL_ICON_SIZES = [19, 18, 22, 16, 26]
 DETAIL_ZOOM_ORDER = [3, 1, 0, 2, 4]
 GRID_ZOOM_ORDER = [1, 0, 2]
+
+def tab_strip_room(width: int) -> int:
+    """Reserve space for the logo and commands outside the scrolling tab strip."""
+    return max(110, width - TAB_STRIP_START - 117)
 
 def tone(ui: Ui, color: int) -> int:
     """Translate the workspace's drawing roles to the selected palette."""
@@ -226,6 +232,7 @@ class DesktopView:
     tab_windows: TabWindows
     tab_menu_id: int
     tab_links: TabLinks
+    tab_native_handle: u64
     tab_offer_id: int
     tab_peer_page: int
     tab_receipt: str
@@ -339,6 +346,7 @@ class DesktopView:
         self.tab_windows = TabWindows()
         self.tab_menu_id = -1
         self.tab_links = TabLinks()
+        self.tab_native_handle = u64(0)
         self.tab_offer_id = -1
         self.tab_peer_page = 0
         self.tab_receipt = ""
@@ -703,6 +711,16 @@ class DesktopView:
             if not self.tab_windows.start(self.root, self.tabs[index].tab_id, self.session_state(index)):
                 self.files.notice = tr("Không mở được cửa sổ mới.")
 
+    def drop_tab(self, index: int, x: int, y: int) -> None:
+        """Merge at a native strip or detach into a new window away from strips."""
+        if not self.can_detach_tab(index):
+            return
+        target: TabDrop | None = tab_drop_window(self.tab_native_handle, x, y)
+        if target is None:
+            self.detach_tab(index)
+        elif not self.tab_links.send(target.peer, self.tabs[index].tab_id, self.session_state(index), target.x):
+            self.files.notice = tr("Cửa sổ đích không nhận tab.")
+
     def poll_tab_windows(self) -> None:
         """Remove only the original, unchanged tab once the second window has painted."""
         for job in self.tab_windows.poll():
@@ -747,10 +765,20 @@ class DesktopView:
                 if path not in self.orders and len(self.orders) < 128:
                     self.orders[path] = restored.orders[path]
             self.next_tab_id += 1
-            self.tabs.append(pane)
+            insertion: int = len(self.tabs)
+            if offer.drop_x >= 0:
+                room: int = tab_strip_room(ui.screen_w)
+                visible: int = min(len(self.tabs), max(1, room // 104))
+                first: int = min(self.tab_first, len(self.tabs) - visible)
+                width: int = min(166, room // visible)
+                relative: int = (offer.drop_x - TAB_STRIP_START + width // 2) // width
+                insertion = first + max(0, min(visible, relative))
+            self.tabs = self.tabs[:insertion] + [pane] + self.tabs[insertion:]
             if len(ui.modals) == 0 and ui.popup_id == 0 and not self.files.busy():
-                self.activate(len(self.tabs) - 1)
+                self.activate(insertion)
                 self.preview_second = restored.preview_second
+            elif insertion <= self.active:
+                self.active += 1
             self.tab_receipt = offer.address
         except Exception:
             self.tab_links.finish(offer.address, False)
@@ -1182,8 +1210,8 @@ class DesktopView:
         outlined(ui, 23, 22, 10, 9, 2, ACCENT, 0xFFF0EAFF)
         outlined(ui, 28, 26, 10, 9, 2, ACCENT, 0xFFF0EAFF)
         label(ui, 54, 21, 78, "Tigr Files", self.small, INK)
-        first_x: int = 136
-        room: int = max(110, width - first_x - 117)
+        first_x: int = TAB_STRIP_START
+        room: int = tab_strip_room(width)
         slots: int = max(1, room // 104)
         visible: int = min(slots, len(self.tabs))
         tab_w: int = min(166, room // visible)
@@ -1223,12 +1251,14 @@ class DesktopView:
             if pane.mode != 3:
                 self.files_drag.target(pane.location, 3, x + 3, 18, tab_w - 33, 35)
             if ui.last.drag_released:
-                outside: bool = ui.pointer_y < 0 or ui.pointer_y >= 88 or ui.pointer_x < 0 or ui.pointer_x >= width
+                drop_x: int = ui.press_x + ui.last.drag_total_x
+                drop_y: int = ui.press_y + ui.last.drag_total_y
+                outside: bool = drop_y < 0 or drop_y >= 88 or drop_x < 0 or drop_x >= width
                 if outside:
-                    self.detach_tab(i)
+                    self.drop_tab(i, drop_x, drop_y)
                 else:
                     reorder_from = i
-                    reorder_to = max(self.tab_first, min(end - 1, self.tab_first + (ui.pointer_x - first_x) // tab_w))
+                    reorder_to = max(self.tab_first, min(end - 1, self.tab_first + (drop_x - first_x) // tab_w))
             file_icon(ui, x + 10, 26, "folder")
             label(ui, x + 35, 27, tab_w - 66, pane.name(), self.small, INK if active else MUTED)
             if tab_close(ui, "close-tab-" + str(pane.tab_id), pane.name(), x + tab_w - 30, 20):

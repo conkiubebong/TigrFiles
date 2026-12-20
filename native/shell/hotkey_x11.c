@@ -6,6 +6,8 @@ int tigr_x11_drop_start(Display *, Window);
 void tigr_x11_drop_stop(Display *, Window);
 int tigr_x11_drop_take(Display *, Window, char *, int, int32_t *);
 int tigr_x11_drag_send(Display *, Window, const char *, int);
+int tigr_x11_tab_link_mark(Display *, Window, const char *);
+int tigr_x11_tab_link_target(Display *, Window, int, int, char *);
 #include "daomaiui_x11.c"
 #include <X11/keysym.h>
 #include "hotkey_chord.h"
@@ -165,4 +167,14 @@ int tigr_drop_take(uint64_t handle, char *output, int capacity, int32_t *point) 
 int tigr_drag_send(uint64_t handle, const char *paths, int length) {
     dm_x11_window *window = from_handle(handle);
     return window && tigr_x11_drag_send(window->display, window->window, paths, length);
+}
+
+int tigr_tab_link_mark(uint64_t handle, const char *id) {
+    dm_x11_window *window = from_handle(handle);
+    return window && tigr_x11_tab_link_mark(window->display, window->window, id);
+}
+
+int tigr_tab_link_target(uint64_t handle, int x, int y, char *id) {
+    dm_x11_window *window = from_handle(handle);
+    return window ? tigr_x11_tab_link_target(window->display, window->window, x, y, id) : 0;
 }

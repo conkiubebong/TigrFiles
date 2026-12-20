@@ -48,7 +48,7 @@ Thanh trên cùng có tab với nút mở, đóng, kéo đổi thứ tự và da
 
 Khi có từ hai tab, kéo một tab ra khỏi dải tab hoặc chọn **Move tab to new window** từ menu chuột phải của tab. Cửa sổ mới giữ thư mục, chế độ xem, hai khung, đường Cột và lịch sử điều hướng gần đây của tab. Tigr Files chỉ gỡ tab khỏi cửa sổ cũ sau khi cửa sổ mới hiển thị. Cửa sổ mới dùng chung lịch sử thao tác tệp và giữ bố cục riêng trong phiên đang mở.
 
-Chọn **Move tab to open window…** để chuyển tab sang một cửa sổ Tigr Files đang mở cùng thư mục gốc. Chọn cửa sổ theo tên tab hiện tại và mã tiến trình. Tab nguồn chỉ được gỡ sau khi đích nhận và hiển thị tab. Nếu đích đóng, đầy tab hoặc thư mục nguồn đã biến mất, tab ở cửa sổ nguồn vẫn còn.
+Để gộp vào cửa sổ Tigr Files đang mở cùng thư mục gốc, thả tab lên dải tab của cửa sổ đó. Tab được chèn gần vị trí thả. Bạn cũng có thể chọn **Move tab to open window…** rồi chọn cửa sổ theo tên tab hiện tại và mã tiến trình. Tab nguồn chỉ được gỡ sau khi đích nhận và hiển thị tab. Nếu đích đóng, đầy tab hoặc thư mục nguồn đã biến mất, tab ở cửa sổ nguồn vẫn còn.
 
 Chọn **Danh sách**, **Lưới** hoặc **Cột** ở đầu khung tệp. Danh sách vẫn bung thư mục ngay trong bảng. Chế độ Cột mở từng cấp sang bên phải. Phiên native lưu đường đang duyệt trong Cột của từng tab và từng khung, kể cả mục trong ZIP. Khi mở lại, Tigr Files dừng ở cấp gần nhất còn tồn tại nếu một mục trên đường đã đổi tên hoặc bị xóa. Lưới hiển thị biểu tượng theo loại tệp. **Trang chủ** mở thư mục gốc và các vị trí ghim. Có thể thu thanh vị trí thành dải hẹp, hoặc chọn nền sáng/tối trong menu tab. Bản Web dùng giao diện dự phòng chỉ đọc.
 
@@ -218,7 +218,7 @@ Bộ phát sử dụng libmpv nạp khi cần. Trên Debian 13, cài gói `libmp
 
 ```powershell
 pwsh -File ./build.ps1
-Get-Content out/dist/SHA256SUMS-0.78.0
+Get-Content out/dist/SHA256SUMS-0.79.0
 ```
 
 Nếu checkout module nằm ở vị trí khác, truyền `-ModuleRoot` và `-HttpRepo`. Script kiểm SHA-256 của nguồn libwebp trước khi biên dịch bộ giải mã CPU đi kèm. Hai gói portable chứa bộ giải mã, tài sản giao diện, font DejaVu và thông báo giấy phép. Mỗi gói ghi phiên bản compiler, commit, target và thời điểm build trong `build.json`.

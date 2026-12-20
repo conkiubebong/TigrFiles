@@ -77,10 +77,12 @@ class IncomingTab:
 
     address: str
     lines: list[str]
+    drop_x: int
 
-    def __init__(self, address: str, lines: list[str]) -> None:
+    def __init__(self, address: str, lines: list[str], drop_x: int = -1) -> None:
         self.address = address
         self.lines = lines
+        self.drop_x = drop_x
 
 class TabLinks:
     """Coordinate same-user native windows through private, short-lived mailboxes."""
@@ -192,12 +194,13 @@ class TabLinks:
                 return True
         return False
 
-    def send(self, peer_id: str, tab: int, snapshot: str) -> bool:
+    def send(self, peer_id: str, tab: int, snapshot: str, drop_x: int = -1) -> bool:
         """Publish a request only to a live receiver for this workspace."""
         if len(self.offers) >= MAX_OFFERS or self.pending(tab) or self.peer(peer_id) is None:
             return False
         try:
-            data: list[int] = utf8(self.id + "\n" + TAB_WINDOW_HEADER + "\n" + snapshot)
+            route: str = self.id if drop_x < 0 else self.id + "|" + str(min(drop_x, 99999))
+            data: list[int] = utf8(route + "\n" + TAB_WINDOW_HEADER + "\n" + snapshot)
             if len(data) > MAX_STATE:
                 return False
             address: str = host.path_join(host.path_join(self.directory, peer_id), bytes_to_hex(host.os_random_bytes(16)))
@@ -245,8 +248,20 @@ class TabLinks:
                 text: str = read_record(path, MAX_STATE, OFFER_TTL)
                 rename_unoccupied(path, address + ".claimed")
                 end: int = text.find("\n")
-                if end == 32 and self.peer(text[:end]) is not None:
-                    return IncomingTab(address, decode_tab_window_state(self.root, utf8(text[end + 1:])))
+                if 32 <= end <= 38:
+                    route: list[str] = text[:end].split("|")
+                    if self.peer(route[0]) is not None:
+                        if len(route) == 1:
+                            return IncomingTab(address, decode_tab_window_state(self.root, utf8(text[end + 1:])))
+                        if len(route) == 2 and 1 <= len(route[1]) <= 5:
+                            drop_x: int = 0
+                            for digit in route[1]:
+                                if digit < "0" or digit > "9":
+                                    drop_x = -1
+                                    break
+                                drop_x = drop_x * 10 + ord(digit) - ord("0")
+                            if drop_x >= 0:
+                                return IncomingTab(address, decode_tab_window_state(self.root, utf8(text[end + 1:])), drop_x)
                 self.finish(address, False)
         except Exception:
             pass

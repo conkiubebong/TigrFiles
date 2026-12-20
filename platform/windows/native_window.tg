@@ -48,6 +48,14 @@ def drop_handle(window: UiWindow) -> u64:
     return u64(window.hwnd())
 
 @extern("C", dll="tigr_shell.dll")
+def tigr_tab_link_mark(handle: u64, id: int) -> i32:
+    pass
+
+@extern("C", dll="tigr_shell.dll")
+def tigr_tab_link_target(handle: u64, x: i32, y: i32, id: int) -> i32:
+    pass
+
+@extern("C", dll="tigr_shell.dll")
 def tigr_volume_watch_start(handle: u64) -> i32:
     pass
 

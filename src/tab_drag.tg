@@ -1,0 +1,45 @@
+"""Map a released tab to a registered native window at the release point."""
+
+import mem
+from clipboard_data import native_packet, read_packet
+from native_window import tigr_tab_link_mark, tigr_tab_link_target
+from tab_links import link_id
+from tigr_http._bytes import utf8
+
+class TabDrop:
+    """A destination mailbox and its client-space horizontal coordinate."""
+
+    peer: str
+    x: int
+
+    def __init__(self, peer: str, x: int) -> None:
+        self.peer = peer
+        self.x = x
+
+def mark_tab_window(handle: u64, id: str) -> None:
+    """Expose only a mailbox identifier on this native window."""
+    buffer: list[int] = native_packet(utf8(id))
+    if buffer[0] != 0:
+        try:
+            tigr_tab_link_mark(handle, buffer[0])
+        finally:
+            mem.free(buffer[0])
+
+def tab_drop_window(handle: u64, x: int, y: int) -> TabDrop | None:
+    """Hit-test the actual release coordinates rather than a later pointer position."""
+    if handle == u64(0):
+        return None
+    buffer: int = mem.alloc(32)
+    if buffer == 0:
+        return None
+    try:
+        client_x: int = int(tigr_tab_link_target(handle, i32(x), i32(y), buffer)) - 1
+        if client_x >= 0:
+            peer: str = read_packet(buffer, 32)
+            if link_id(peer):
+                return TabDrop(peer, client_x)
+    except Exception:
+        return None
+    finally:
+        mem.free(buffer)
+    return None
