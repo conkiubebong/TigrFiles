@@ -14,6 +14,7 @@ const qa=await mkdtemp(join(output,"mcp-scroll-"));
 const root=join(qa,"workspace"), state=join(qa,"state");
 const rowCount = process.env.TIGR_SCROLL_LARGE_FIXTURE === "1" ? 5201 : 220;
 const testPan = process.env.TIGR_TEST_COLUMN_PAN === "1";
+const testKeyboard = process.env.TIGR_TEST_KEYBOARD === "1";
 const folders = Array.from({length:7}, (_, index) => "level-" + (index + 1));
 const rowName = index => "row-" + String(index).padStart(String(rowCount - 1).length,"0") + ".txt";
 await mkdir(root);
@@ -25,6 +26,11 @@ if (testPan) {
   const deep = join(root,...folders);
   await mkdir(deep,{recursive:true});
   await writeFile(join(deep,"deep-leaf.txt"),"horizontal scrolling fixture");
+}
+if (testKeyboard) {
+  await mkdir(join(root,"A branch"));
+  await writeFile(join(root,"A branch","inside.txt"),"keyboard fixture");
+  await writeFile(join(root,"A branch","next.txt"),"keyboard fixture");
 }
 const apps=[];
 async function x11id() {
@@ -159,10 +165,85 @@ async function verifyColumnPan(app, proof) {
   proof.sameRowDoubleClickStillOpens = true;
 }
 
+async function verifyKeyboard(app) {
+  const keys = {
+    down:[40,0xff54], up:[38,0xff52], left:[37,0xff51], right:[39,0xff53],
+    home:[36,0xff50], end:[35,0xff57], pageUp:[33,0xff55], pageDown:[34,0xff56], enter:[13,0xff0d],
+  };
+  const key = (name, shift = false) => perform(app,"key",keys[name][windows ? 0 : 1],Number(shift));
+  const file = w => w.enabled && w.y >= 195 && w.x >= 184 && typeof w.state?.selected === "boolean";
+  const selected = (w, names, region = () => true) => names.every(name => w.some(x =>
+    file(x) && region(x) && x.label === name && x.state?.selected));
+  const pick = (name, region = () => true) => hit(app,name,w => file(w) && region(w));
+  const waitSelected = (...names) => until(app,w => selected(w,names));
+
+  await hit(app,"Sort ▾");
+  await hit(app,"By type");
+  await pick(rowName(0));
+  await key("home");
+  await waitSelected("A branch");
+  await key("right");
+  await until(app,w => w.some(x => file(x) && x.label === "inside.txt"));
+  await key("right");
+  await waitSelected("inside.txt");
+  await key("left");
+  await waitSelected("A branch");
+  await key("left");
+  await until(app,w => !w.some(x => file(x) && x.label === "inside.txt"));
+
+  await pick(rowName(0));
+  await key("down",true);
+  await waitSelected(rowName(0),rowName(1));
+  await key("end");
+  const end = await waitSelected(rowName(rowCount-1));
+  const bottom = thumb(end,fileList).state.offset_pixels;
+  assert(bottom > 0);
+  await key("pageUp");
+  await waitOffset(app,fileList,s => s.offset_pixels < bottom);
+  await key("pageDown");
+  await waitSelected(rowName(rowCount-1));
+  await key("home");
+  await waitSelected("A branch");
+
+  await hit(app,"Split view");
+  await pick(rowName(0),right);
+  await key("down");
+  await until(app,w => selected(w,["A branch"],left) && selected(w,[rowName(1)],right));
+  await hit(app,"Split view");
+
+  for (const mode of ["List","Tiles","Content"]) {
+    await hit(app,"View");
+    await hit(app,mode);
+    await pick("A branch");
+    await key(mode === "Tiles" ? "right" : "down");
+    await waitSelected(rowName(0));
+  }
+  await hit(app,"Filter by name");
+  await key("down");
+  const filtered = await rpc(app);
+  assert(selected(filtered,[rowName(0)]),"A focused text filter must retain the row selection");
+
+  await hit(app,"Grid");
+  await pick("A branch");
+  await key("right");
+  const grid = await waitSelected(rowName(0));
+  const cell = grid.find(w => file(w) && w.label === rowName(0));
+  const below = grid.find(w => file(w) && /^row-/.test(w.label) && w.x === cell.x && w.y > cell.y);
+  assert(below,"The Grid fixture must have a row below the focused tile");
+  await key("down");
+  await waitSelected(below.label);
+  await key("home");
+  await waitSelected("A branch");
+  await key("enter");
+  await until(app,w => w.some(x => x.y === 18 && x.label === "A branch" && x.state?.selected) && selected(w,["inside.txt"]));
+  await key("right");
+  await waitSelected("next.txt");
+  return {groupedHome:true, inlineTree:true, shiftRange:true, pagedOffset:bottom, splitIsolation:true,
+    listTilesContent:true, filterFocusIsolation:true, gridVertical:true, folderEntryKeptFocus:true};
+}
+
 const proof = {rowCount};
-try {
-  const app = await open();
-  await hit(app,"Workspace root");
+async function verifyScroll(app) {
   await waitOffset(app,fileList,s => s.offset_pixels === 0);
   const [intermediate] = await Promise.all([
     waitOffset(app,fileList,s => s.offset_pixels > 0 && s.offset_pixels < s.target_pixels),
@@ -210,9 +291,22 @@ try {
   proof.millerBothDirections = true;
   if (testPan) await verifyColumnPan(app,proof);
 
-  await close(app);
-  await writeFile(join(output,"scroll-mcp.json"),JSON.stringify(proof,null,2));
-  console.log("PASS MCP native scroll direction, intermediate positions, split pane isolation, zoom, and Miller scrolling.");
+}
+
+try {
+  const app = await open();
+  await hit(app,"Workspace root");
+  if (testKeyboard) {
+    const result = await verifyKeyboard(app);
+    await close(app);
+    await writeFile(join(output,"keyboard-mcp.json"),JSON.stringify(result,null,2));
+    console.log("PASS native keyboard file selection, inline tree, paging, split panes and Grid.");
+  } else {
+    await verifyScroll(app);
+    await close(app);
+    await writeFile(join(output,"scroll-mcp.json"),JSON.stringify(proof,null,2));
+    console.log("PASS MCP native scroll direction, intermediate positions, split pane isolation, zoom, and Miller scrolling.");
+  }
 } finally {
   for (const app of apps) if (app.child.exitCode === null) app.child.kill();
 }

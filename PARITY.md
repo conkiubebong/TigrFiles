@@ -30,6 +30,8 @@ Windows dùng thông báo đổi tên trong cây từ [ReadDirectoryChangesW](ht
 
 Danh sách thư mục đang mở trong mỗi khung cũng dùng thông báo của hệ điều hành. Tigr đọc lại toàn bộ phần đã tải qua **Load more** trước khi cập nhật danh sách hiển thị. Sau khi tải lại, Tigr giữ vị trí cuộn dọc, mục còn trong vùng dữ liệu đã tải và các nhánh bung tại chỗ có dấu nhận dạng thư mục còn khớp.
 
+Details, List, Grid, Tiles và Content hỗ trợ điều hướng theo hàng hoặc ô, chọn dải và cuộn theo trang bằng bàn phím. Details và List cũng bung và thu nhánh tại chỗ bằng phím mũi tên. Cột Miller dùng điều hướng bàn phím của DaoMaiUI.
+
 Để di chuyển trong cùng một ảnh ext4, bật **Allow writes to the image**, chọn mục và bấm **Move ext4 item…**. Duyệt đến thư mục đích rồi bấm **Move here**. Khi trùng tên, người dùng có thể đổi tên đích rồi thử lại. Tigr kiểm tra lại ảnh theo dấu nhận dạng lúc chọn mục trước khi ghi.
 
 Trình chọn vị trí trên Windows lấy danh sách ký tự ổ qua [GetLogicalDrives](https://learn.microsoft.com/en-us/windows/win32/api/fileapi/nf-fileapi-getlogicaldrives). Debian tìm ổ lưu trữ qua bảng điểm gắn ổ của tiến trình và hỗ trợ nhập trực tiếp các điểm gắn ổ truy cập được. [Định dạng mountinfo](https://man7.org/linux/man-pages/man5/proc_pid_mountinfo.5.html)
