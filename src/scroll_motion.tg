@@ -24,6 +24,10 @@ class ScrollMotion:
         self.target = max(0, min(limit, self.target + movement))
         distance: int = self.target - self.offset
         if distance != 0:
-            change: int = max(1, (abs(distance) * max(1, min(32, elapsed)) + 89) // 90)
+            frame_ms: int = max(1, min(32, elapsed))
+            if movement != 0:
+                # The idle wait happened before the new wheel movement arrived.
+                frame_ms = min(16, frame_ms)
+            change: int = max(1, (abs(distance) * frame_ms + 89) // 90)
             self.offset += change if distance > 0 else -change
         return self.offset

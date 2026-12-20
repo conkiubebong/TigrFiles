@@ -19,7 +19,7 @@ try {
     $toolchain = (& $compiler --version | Select-Object -First 1).Trim()
     if ($toolchain -ne $requested.toolchain) { throw "Cần $($requested.toolchain). Đang dùng $toolchain" }
 
-    $version = "0.114.0"
+    $version = "0.115.0"
     $output = (New-Item -ItemType Directory -Path out/dist -Force).FullName
     $stageRoot = (New-Item -ItemType Directory -Path "out/stage/$version" -Force).FullName
     $cache = (New-Item -ItemType Directory -Path out/sources -Force).FullName
@@ -126,8 +126,36 @@ try {
         $desktopName = if ($windows) { "tigr-files.exe" } else { "tigr-files-bin" }
         & $compiler build src/main.tg --target $target --path $compilerRoot --path $selector --path $stamp @include -o (Join-Path $stage $webName)
         $desktopInclude = $include
-        if (-not $windows) {
-            # Correct the pinned X11 adapter's Space key and carry wheel modifiers.
+        if ($windows) {
+            # Preserve subpixel Win32 wheel travel across precision touchpad messages.
+            $winOverlay = Join-Path $cache "daomaiui-win32-overlay"
+            $modulePath = "daomaiui/platform/win32.tg"
+            $adapter = Get-Content -Raw -LiteralPath (Join-Path $sources["tigr_daomaiui"] $modulePath)
+            $vertical = 'inp.push_event(DUI_EV_WHEEL, 0, dui_win32_wheel_px(delta, inp.scale_permille), (delta << 4) | (mods & 15))'
+            $horizontal = 'inp.wheel(0 - dui_win32_wheel_px(dui_win32_hi16(wp), inp.scale_permille), 0)'
+            if (-not $adapter.Contains($vertical) -or -not $adapter.Contains($horizontal) -or -not $adapter.Contains('    hi_sur: int') -or -not $adapter.Contains('        self.hi_sur = 0')) {
+                throw "Review the DaoMaiUI Win32 precision wheel integration for the new pin."
+            }
+            $adapter = $adapter.Replace('    hi_sur: int', "    wheel_x_remainder: int`n    wheel_y_remainder: int`n    hi_sur: int")
+            $adapter = $adapter.Replace('        self.hi_sur = 0', "        self.wheel_x_remainder = 0`n        self.wheel_y_remainder = 0`n        self.hi_sur = 0")
+            $adapter = $adapter.Replace($vertical, @'
+numerator = st.wheel_y_remainder - delta * ((DUI_W32_WHEEL_PT * inp.scale_permille + 500) // 1000)
+        pixels = (abs(numerator) // 120) * (1 if numerator >= 0 else -1)
+        st.wheel_y_remainder = numerator - pixels * 120
+        inp.push_event(DUI_EV_WHEEL, 0, pixels, (delta << 4) | (mods & 15))
+'@)
+            $adapter = $adapter.Replace($horizontal, @'
+numerator = st.wheel_x_remainder + dui_win32_hi16(wp) * ((DUI_W32_WHEEL_PT * inp.scale_permille + 500) // 1000)
+        pixels = (abs(numerator) // 120) * (1 if numerator >= 0 else -1)
+        st.wheel_x_remainder = numerator - pixels * 120
+        inp.wheel(pixels, 0)
+'@)
+            $overlayFile = Join-Path $winOverlay $modulePath
+            New-Item -ItemType Directory -Path (Split-Path -Parent $overlayFile) -Force | Out-Null
+            Set-Content -LiteralPath $overlayFile -Value $adapter -Encoding utf8 -NoNewline
+            $desktopInclude = @("--path", $winOverlay) + $include
+        } else {
+            # Correct the pinned X11 adapter's Space key and carry wheel position and modifiers.
             $linuxOverlay = Join-Path $cache "daomaiui-x11-overlay"
             $modulePath = "daomaiui/platform/linux_x11.tg"
             $adapter = Get-Content -Raw -LiteralPath (Join-Path $sources["tigr_daomaiui"] $modulePath)
@@ -138,7 +166,8 @@ try {
             $adapter = $adapter.Replace("0xFF20, DUI_KEY_SPACE", "0x0020, DUI_KEY_SPACE")
             $adapter = $adapter.Replace("UiInput, DUI_EV_FOCUS", "UiInput, DUI_EV_FOCUS, DUI_EV_WHEEL")
             $wheelLines = @(
-                'inp.modifiers = _x11_modifiers(int(events[base + 3]))'
+                'inp.pointer_move(int(events[base + 4]), int(events[base + 5]))'
+                '                inp.modifiers = _x11_modifiers(int(events[base + 3]))'
                 '                dx = int(events[base + 1])'
                 '                dy = int(events[base + 2])'
                 '                notch = max(1, (48 * inp.scale_permille + 500) // 1000)'
@@ -203,7 +232,12 @@ try {
             $nextEvent = "XNextEvent(state->display, &event);"
             $buttonEvent = "count = record_event(events, capacity, count, kind, button,"
             if (-not $shim.Contains($wheelEvent) -or -not $shim.Contains($nextEvent) -or -not $shim.Contains($buttonEvent)) { throw "Review the DaoMaiUI X11 event integration for the new pin." }
-            $fixedEvent = "if (event.type == ButtonPress) count = record_event(events, capacity, count, DM_X11_WHEEL, dx, dy, event.xbutton.state, 0);"
+            $fixedEvent = @'
+if (event.type == ButtonPress) {
+                        count = record_event(events, capacity, count, DM_X11_WHEEL, dx, dy, event.xbutton.state, event.xbutton.x);
+                        events[(count - 1) * DM_X11_EVENT_STRIDE + 5] = event.xbutton.y;
+                    }
+'@
             $wheelButtons = "if (event.xbutton.button == Button4 || event.xbutton.button == Button5) {"
             $wheelAxes = "int32_t dy = event.xbutton.button == Button4 ? 1 : -1;"
             if (-not $shim.Contains($wheelButtons) -or -not $shim.Contains($wheelAxes)) { throw "Review the pinned X11 wheel mapping." }

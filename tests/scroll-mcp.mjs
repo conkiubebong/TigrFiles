@@ -15,6 +15,7 @@ const root=join(qa,"workspace"), state=join(qa,"state");
 const rowCount = process.env.TIGR_SCROLL_LARGE_FIXTURE === "1" ? 5201 : 220;
 const testPan = process.env.TIGR_TEST_COLUMN_PAN === "1";
 const testKeyboard = process.env.TIGR_TEST_KEYBOARD === "1";
+const testPrecision = process.env.TIGR_TEST_PRECISE_SCROLL === "1";
 const folders = Array.from({length:7}, (_, index) => "level-" + (index + 1));
 const rowName = index => "row-" + String(index).padStart(String(rowCount - 1).length,"0") + ".txt";
 await mkdir(root);
@@ -249,15 +250,28 @@ async function verifyScroll(app) {
     waitOffset(app,fileList,s => s.offset_pixels > 0 && s.offset_pixels < s.target_pixels),
     wheel(app,300,390,-480),
   ]);
+  const settlingStarted = performance.now();
   proof.intermediateOffset = intermediate;
   const stopped = await waitOffset(app,fileList,s => s.offset_pixels > 0 && s.offset_pixels === s.target_pixels);
+  proof.remainingSettleMs = Math.round(performance.now() - settlingStarted);
   proof.detailsOffset = stopped;
   assert(stopped >= 100);
+  if (testPrecision && !windows) {
+    assert(proof.remainingSettleMs < 1050, "X11 must advance animation using actual frame time");
+  }
   if (windows) {
     await wheel(app,300,390,-10);
     const fine = await waitOffset(app,fileList,s => s.offset_pixels > stopped && s.offset_pixels === s.target_pixels);
     assert(fine - stopped < 12, "A high-resolution delta should move only a few pixels");
     proof.highResolutionPixels = fine - stopped;
+    if (testPrecision) {
+      for (let i = 0; i < 12; ++i) await wheel(app,300,390,-1);
+      const fractional = await waitOffset(app,fileList,s => s.offset_pixels > fine && s.offset_pixels === s.target_pixels);
+      assert(fractional - fine >= 2 && fractional - fine <= 8, "Subpixel events must accumulate without rounding each event up");
+      for (let i = 0; i < 12; ++i) await wheel(app,300,390,1);
+      await waitOffset(app,fileList,s => s.offset_pixels === fine && s.offset_pixels === s.target_pixels);
+      proof.subpixelRoundTrip = fractional - fine;
+    }
   }
   await wheel(app,300,390,480);
   await waitOffset(app,fileList,s => s.offset_pixels >= 0 && s.offset_pixels < stopped && s.offset_pixels === s.target_pixels);

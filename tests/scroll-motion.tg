@@ -13,6 +13,9 @@ def main() -> None:
     first: int = scroll.step(1000, 192, 16)
     assert 0 < first and first < 192
     assert scroll.target == 192
+    scroll.jump(0)
+    assert scroll.step(1000, 192, 75) == first
+    assert scroll.target == 192
     assert scroll.step(1000, 0, 16) > first
     previous: int = scroll.offset
     assert scroll.step(1000, -48, 16) < previous
