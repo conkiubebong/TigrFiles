@@ -399,6 +399,7 @@
   "Đang chờ mục hiện tại kết thúc.": "Waiting for the current item to finish.",
   "Đích đã có mục: ": "An item already exists at: ",
   "Giữ cả hai sẽ thêm số vào tên mới.": "Keep both adds a number to the new name.",
+  "Áp dụng cho các mục trùng tên còn lại trong lô": "Apply to remaining name conflicts in this batch",
   "Giữ cả hai": "Keep both",
   "Bỏ qua": "Skip",
   "Đã bỏ qua mục trùng tên.": "The conflicting item was skipped.",

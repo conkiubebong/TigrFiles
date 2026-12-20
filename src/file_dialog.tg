@@ -79,6 +79,8 @@ class FileDialog:
     running: bool
     pending_close: bool
     conflict: str
+    conflict_policy: str
+    remember_conflicts: bool
     error: str
     notice: str
     changed: bool
@@ -129,6 +131,8 @@ class FileDialog:
         self.running = False
         self.pending_close = False
         self.conflict = ""
+        self.conflict_policy = ""
+        self.remember_conflicts = False
         self.error = ""
         self.notice = ""
         self.changed = False
@@ -200,6 +204,8 @@ class FileDialog:
         if verb == "compress":
             self.name += ".zip"
         self.conflict = ""
+        self.conflict_policy = ""
+        self.remember_conflicts = False
         self.error = ""
         self.notice = ""
         self.pending_close = False
@@ -322,7 +328,7 @@ class FileDialog:
                 self.error = tr("Hãy nhập đường dẫn tuyệt đối đến thư mục đích.")
                 return
             name: str = "clipboard-absolute" if self.clipboard_batch and is_abs(self.source, host.IS_WINDOWS) else self.name
-            policy: str = "keep" if keep_both else "ask"
+            policy: str = "keep" if keep_both or self.conflict_policy == "keep" else "ask"
             if self.verb == "compress":
                 self.prepare_archive(cmd, to, policy)
             elif self.verb == "extract":
@@ -442,11 +448,12 @@ class FileDialog:
                 self.notice += " · " + str(self.succeeded) + tr(" mục đã hoàn tất")
             self.pending_close = True
         elif status == "conflict":
-            if self.stopping:
+            if self.stopping or self.conflict_policy == "skip":
                 self.skipped += 1
                 self.advance()
             else:
                 self.conflict = host.path_base(where)
+                self.remember_conflicts = False
         elif status in ["done", "partial", "unchanged"]:
             self.notice = message if message != "" else tr("Đã ") + verb_label(self.verb).lower() + " • " + host.path_base(where)
             if status == "unchanged":
@@ -593,11 +600,15 @@ class FileDialog:
         elif self.conflict != "":
             ui.label_fit(tr("Đích đã có mục: ") + self.conflict, 0)
             ui.label(tr("Giữ cả hai sẽ thêm số vào tên mới."))
+            if batch:
+                self.remember_conflicts = ui.checkbox(tr("Áp dụng cho các mục trùng tên còn lại trong lô"), self.remember_conflicts)
             ui.begin_row()
             if primary(ui, tr("Giữ cả hai")):
+                self.conflict_policy = "keep" if self.remember_conflicts else ""
                 self.start(True)
             if ui.button(tr("Bỏ qua")):
                 if batch:
+                    self.conflict_policy = "skip" if self.remember_conflicts else ""
                     self.skipped += 1
                     self.conflict = ""
                     self.advance()
