@@ -2,10 +2,9 @@
 
 from app_locale import tr
 from daomaiui.core.types import DUI_KEY_F1, DUI_KEY_SPACE, DUI_MOD_ALT, DUI_MOD_CTRL, DUI_MOD_SHIFT
-from folder_order import DENSITY_LABELS, GRID_SIZE_LABELS
+from folder_order import DENSITY_LABELS, GRID_SIZE_LABELS, FILE_VIEW_MODES
 
 SETTINGS = "Cài đặt"
-VIEW_LABELS: list[str] = ["Danh sách", "Lưới", "Cột"]
 LAUNCHER_KEYS: list[str] = ["Ctrl+Space", "Ctrl+K", "Tắt"]
 TRANSFER_MODES: list[str] = ["Tiêu chuẩn", "Ưu tiên tốc độ"]
 
@@ -118,7 +117,7 @@ class WorkspaceSettings:
         size: int = int(fields[2])
         view: int = int(fields[3])
         key: int = int(fields[5])
-        if 0 <= density < len(DENSITY_LABELS) and 0 <= size < len(GRID_SIZE_LABELS) and 0 <= view < len(VIEW_LABELS) and fields[4] in ["0", "1"] and 0 <= key < len(LAUNCHER_KEYS):
+        if 0 <= density < len(DENSITY_LABELS) and 0 <= size < len(GRID_SIZE_LABELS) and view in FILE_VIEW_MODES and fields[4] in ["0", "1"] and 0 <= key < len(LAUNCHER_KEYS):
             self.density = density
             self.grid_size = size
             self.tab_view = view

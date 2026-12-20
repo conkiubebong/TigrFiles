@@ -4,7 +4,7 @@ from app_locale import tr
 import browser_host as host
 from browser_core import BrowserEntry, BrowserListing, describe_entry, resolve
 from daomaiui.views.columns import DvwColumns
-from folder_order import DATE_GROUPS, TYPE_GROUPS, FolderOrder, date_group, type_group
+from folder_order import card_view, DATE_GROUPS, TYPE_GROUPS, FolderOrder, date_group, type_group
 
 def parent_path(path: str) -> str:
     """Return the relative parent of a file or directory."""
@@ -113,6 +113,7 @@ class DesktopPane:
     tab_id: int
     mode: int
     grid_scroll: int
+    grid_reveal: str
     columns: DvwColumns
     column_trail: list[str]
     restoring_columns: bool
@@ -166,6 +167,7 @@ class DesktopPane:
         self.tab_id = 0
         self.mode = 0
         self.grid_scroll = 0
+        self.grid_reveal = ""
         self.columns = DvwColumns()
         self.column_cache = {}
         self.column_filter = ""
@@ -225,6 +227,7 @@ class DesktopPane:
         self.grid_query = ""
         self.scroll = 0
         self.grid_scroll = 0
+        self.grid_reveal = ""
         self.columns = DvwColumns()
         self.column_trail = []
         self.restoring_columns = False
@@ -349,6 +352,7 @@ class DesktopPane:
             self.column_cache = {}
             self.scroll = 0
             self.grid_scroll = 0
+            self.grid_reveal = ""
             self.grid_valid = False
             self.detail_valid = False
 
@@ -590,7 +594,7 @@ class DesktopPane:
         return paths
 
     def reveal_item(self, path: str, today: int) -> None:
-        """Select a direct child and scroll the details list to its row."""
+        """Select a direct child and scroll the current view to its row."""
         if parent_path(path) != self.location:
             raise ValueError(tr("Mục không nằm trong thư mục đang mở."))
         found: bool = False
@@ -607,9 +611,8 @@ class DesktopPane:
             self.rows = ordered
             self.grid_valid = False
             self.column_cache = {}
-        self.mode = 0
         self.revealed_path = path
-        self.filter = ""
+        self.grid_valid = False
         self.detail_valid = False
         slots: list[int] = self.details(today)
         for slot in range(len(slots)):
@@ -617,6 +620,8 @@ class DesktopPane:
             if index >= 0 and self.rows[index].path == path and self.rows[index].member == "":
                 self.select(self.rows[index])
                 self.scroll = slot
+                if card_view(self.mode):
+                    self.grid_reveal = path
                 return
         raise ValueError(tr("Không tìm thấy mục trong danh sách."))
 

@@ -50,7 +50,7 @@ Khi có từ hai tab, kéo một tab ra khỏi dải tab hoặc chọn **Move ta
 
 Để gộp vào cửa sổ Tigr Files đang mở cùng thư mục gốc, thả tab lên dải tab của cửa sổ đó. Tab được chèn gần vị trí thả. Bạn cũng có thể chọn **Move tab to open window…** rồi chọn cửa sổ theo tên tab hiện tại và mã tiến trình. Tab nguồn chỉ được gỡ sau khi đích nhận và hiển thị tab. Nếu đích đóng, đầy tab hoặc thư mục nguồn đã biến mất, tab ở cửa sổ nguồn vẫn còn.
 
-Chọn **Danh sách**, **Lưới** hoặc **Cột** ở đầu khung tệp. Danh sách vẫn bung thư mục ngay trong bảng. Chế độ Cột mở từng cấp sang bên phải. Phiên native lưu đường đang duyệt trong Cột của từng tab và từng khung, kể cả mục trong ZIP. Khi mở lại, Tigr Files dừng ở cấp gần nhất còn tồn tại nếu một mục trên đường đã đổi tên hoặc bị xóa. Lưới hiển thị biểu tượng theo loại tệp. **Trang chủ** mở thư mục gốc và các vị trí ghim. Có thể thu thanh vị trí thành dải hẹp, hoặc chọn nền sáng/tối trong menu tab. Bản Web dùng giao diện dự phòng chỉ đọc.
+Chọn **Details**, **Grid** hoặc **Columns** ở đầu khung tệp. Menu **View** có thêm **List**, **Tiles** và **Content**. Details và List đều bung thư mục tại chỗ. List dành nhiều chỗ cho tên và dùng hàng thấp hơn. Tiles đặt tên và dung lượng cạnh hình thu nhỏ, còn Content thêm ngày sửa trong một cột. Chế độ Cột mở từng cấp sang bên phải. Phiên native lưu đường đang duyệt trong Cột của từng tab và từng khung, kể cả mục trong ZIP. Khi mở lại, Tigr Files dừng ở cấp gần nhất còn tồn tại nếu một mục trên đường đã đổi tên hoặc bị xóa. Grid dùng hình thu nhỏ khi có và biểu tượng theo loại cho các mục còn lại. **Trang chủ** mở thư mục gốc và các vị trí ghim. Có thể thu thanh vị trí thành dải hẹp, hoặc chọn nền sáng/tối trong menu tab. Bản Web dùng giao diện dự phòng chỉ đọc.
 
 `--smoke-layout OUTPUT_PREFIX` kiểm điều hướng ba cấp bằng cột Miller, giữ cột khi chuyển tab, đóng và khôi phục tab, Lưới, Trang chủ, thao tác tệp từ chế độ Cột kéo đổi thứ tự tab, tìm kiếm theo tên Unicode và sao chép qua clipboard nội bộ. Chạy trên bản sao fixture vì kiểm thử tạo một bản sao tệp.
 ## Tìm nhanh bằng bàn phím
@@ -77,9 +77,9 @@ Vào **Settings → Shortcuts → Command shortcuts…** để gán phím cho 18
 
 ## Cách hiển thị theo thư mục
 
-Trong menu **Sắp xếp**, chọn một trong năm cỡ hàng Danh sách và Cột với chiều cao 24, 28, 30, 40 hoặc 48 px. Chữ và biểu tượng đổi cỡ theo hàng. Giữ **Ctrl** và cuộn trong khung tệp để đổi cỡ hàng hoặc chọn một trong ba cỡ Lưới. Tigr Files lưu cỡ theo thư mục. Nút mũi tên vẫn mở cây thư mục tại chỗ.
+Trong menu **Sắp xếp**, chọn một trong năm cỡ hàng cho Details, List và Columns. Hàng Details và Columns cao 24, 28, 30, 40 hoặc 48 px. Hàng List cao 20, 22, 24, 32 hoặc 40 px. Chữ và biểu tượng đổi cỡ theo hàng. Giữ **Ctrl** và cuộn trong khung tệp để đổi cỡ hàng hoặc chọn một trong bốn cỡ biểu tượng từ **Small icons** tới **Extra large icons**. Cỡ biểu tượng cũng điều chỉnh Tiles và Content. Tigr Files lưu cỡ theo thư mục. Nút mũi tên vẫn mở cây thư mục tại chỗ.
 
-Menu này cũng có **Hiện mục ẩn** và **Tính kích thước thư mục**. Danh sách và Lưới tính kích thước logic của thư mục hiển thị trong tiến trình nền, dùng lại kết quả trong 30 giây. Nút làm mới và các thao tác thay đổi tệp trong Tigr xóa cache. Phép tính bỏ qua liên kết và điểm gắn ổ bên trong thư mục, giới hạn 25.000 mục mỗi phép đo.
+Menu này cũng có **Hiện mục ẩn** và **Tính kích thước thư mục**. Details, Grid, Tiles và Content tính kích thước logic của thư mục hiển thị trong tiến trình nền, dùng lại kết quả trong 30 giây. Nút làm mới và các thao tác thay đổi tệp trong Tigr xóa cache. Phép tính bỏ qua liên kết và điểm gắn ổ bên trong thư mục, giới hạn 25.000 mục mỗi phép đo.
 
 Trong hộp thoại **Sao chép** hoặc **Di chuyển**, chọn **Tiêu chuẩn** để tính tổng dung lượng trước, hoặc **Ưu tiên tốc độ** để bắt đầu sao chép cây ngay và dùng đường sao chép của hệ điều hành khi phù hợp. Di chuyển qua ổ vẫn kiểm tra nguồn trước khi xóa. Vào **Settings → Transfers** để lưu chế độ mặc định theo từng không gian làm việc. Dán và kéo thả dùng mặc định này, còn lựa chọn trong hộp thoại chỉ áp dụng cho tác vụ đang mở. Khi có đủ mẫu tiến độ, hộp thoại hiển thị tốc độ truyền. Nếu biết tổng dung lượng, hộp thoại cũng ước tính thời gian còn lại của mục hiện tại.
 
@@ -89,7 +89,7 @@ Chọn **Continue in background** để tiếp tục duyệt tệp. Có thể th
 
 Trong khung duyệt, chọn **Sắp xếp** để đổi thứ tự theo tên, dung lượng, ngày sửa hoặc phần mở rộng. Có thể đảo chiều sắp xếp. Các thư mục và ZIP bung tại chỗ vẫn đứng trước tệp thông thường khi sắp xếp.
 
-Chọn **Theo ngày sửa** để xem các nhóm **Hôm nay**, **Hôm qua** và các khoảng ngày cũ hơn theo múi giờ hệ thống. Chọn **Theo loại** để nhóm thư mục, tệp nén, tệp và mục đặc biệt. Hai cách nhóm dùng chế độ Danh sách, giữ các nhánh con dưới mục cha. Tigr Files lưu lựa chọn riêng cho từng thư mục.
+Chọn **Theo ngày sửa** để xem các nhóm **Hôm nay**, **Hôm qua** và các khoảng ngày cũ hơn theo múi giờ hệ thống. Chọn **Theo loại** để nhóm thư mục, tệp nén, tệp và mục đặc biệt. Hai cách nhóm dùng Details và List, giữ các nhánh con dưới mục cha. Tigr Files lưu lựa chọn riêng cho từng thư mục.
 
 ## Khôi phục phiên
 
@@ -125,7 +125,7 @@ Hộp thoại hiển thị số thứ tự mục đang xử lý. Tên bị trùn
 
 ## Mở bằng ứng dụng hệ thống và xem thuộc tính
 
-Chọn một mục vật lý rồi mở menu **Thao tác**. **Mở** dùng ứng dụng mặc định của Windows hoặc Debian. Trong Danh sách, Lưới và Cột, bấm đúp tệp thường để mở. Bấm đúp thư mục vẫn điều hướng trong Tigr Files.
+Chọn một mục vật lý rồi mở menu **Thao tác**. **Mở** dùng ứng dụng mặc định của Windows hoặc Debian. Bấm đúp tệp thường trong các chế độ xem để mở. Bấm đúp thư mục vẫn điều hướng trong Tigr Files.
 
 **Mở bằng…** gọi hộp thoại hệ thống trên Windows. Trên Debian, Tigr Files liệt kê các ứng dụng mà GIO đăng ký cho loại tệp và dùng lựa chọn đó cho lần mở hiện tại.
 
@@ -218,7 +218,7 @@ Bộ phát sử dụng libmpv nạp khi cần. Trên Debian 13, cài gói `libmp
 
 ```powershell
 pwsh -File ./build.ps1
-Get-Content out/dist/SHA256SUMS-0.80.0
+Get-Content out/dist/SHA256SUMS-0.81.0
 ```
 
 Nếu checkout module nằm ở vị trí khác, truyền `-ModuleRoot` và `-HttpRepo`. Script kiểm SHA-256 của nguồn libwebp trước khi biên dịch bộ giải mã CPU đi kèm. Hai gói portable chứa bộ giải mã, tài sản giao diện, font DejaVu và thông báo giấy phép. Mỗi gói ghi phiên bản compiler, commit, target và thời điểm build trong `build.json`.

@@ -8,8 +8,28 @@ SORT_LABELS: list[str] = ["Tên", "Dung lượng", "Ngày sửa", "Loại"]
 GROUP_LABELS: list[str] = ["Không nhóm", "Theo ngày sửa", "Theo loại"]
 DATE_GROUPS: list[str] = ["Ngày tương lai", "Hôm nay", "Hôm qua", "7 ngày qua", "30 ngày qua", "Cũ hơn", "Không rõ ngày"]
 DENSITY_LABELS: list[str] = ["Hàng tiêu chuẩn", "Hàng gọn", "Hàng thoáng", "Hàng rất gọn", "Hàng rất lớn"]
-GRID_SIZE_LABELS: list[str] = ["Biểu tượng vừa", "Biểu tượng nhỏ", "Biểu tượng lớn"]
+GRID_SIZE_LABELS: list[str] = ["Biểu tượng vừa", "Biểu tượng nhỏ", "Biểu tượng lớn", "Biểu tượng rất lớn"]
 TYPE_GROUPS: list[str] = ["Thư mục", "Tệp nén", "Tệp", "Mục đặc biệt"]
+
+# These values are persisted in workspace sessions and native window handoffs.
+FILE_VIEW_MODES: list[int] = [0, 1, 2, 4, 5, 6]
+FILE_VIEW_LABELS: list[str] = ["Chi tiết", "Lưới", "Cột", "Danh sách", "Ô thông tin", "Nội dung"]
+FILE_VIEW_FIELDS: list[str] = ["0", "1", "2", "4", "5", "6"]
+
+def file_view_index(mode: int) -> int:
+    """Return the settings menu index for a persisted file view."""
+    for index in range(len(FILE_VIEW_MODES)):
+        if FILE_VIEW_MODES[index] == mode:
+            return index
+    return 0
+
+def row_view(mode: int) -> bool:
+    """Return whether the layout displays expandable rows."""
+    return mode == 0 or mode == 4
+
+def card_view(mode: int) -> bool:
+    """Return whether the layout displays thumbnails in cards."""
+    return mode in [1, 5, 6]
 
 class FolderOrder:
     """An independent way to present one folder's immediate children."""

@@ -66,8 +66,8 @@ class WorkspaceSmoke:
         self.steps = [
             "Cột", "0:Tài liệu", "1:Ghi chú", "2:thiết kế.md", "@preview",
             "+", "@second", "@previous", "@retained", "@next", "@close", "@reopen", "@returned", "Lưới", "@grid", "Sắp xếp ▾", "Biểu tượng lớn", "@large-grid",
-            "Danh sách", "Sắp xếp ▾", "Hàng gọn", "@compact-rows", "Cột", "@compact-columns",
-            "Danh sách", "Trang chủ", "@home", "Duyệt thư mục gốc", "@details",
+            "Chi tiết", "Sắp xếp ▾", "Hàng gọn", "@compact-rows", "Cột", "@compact-columns",
+            "Chi tiết", "Trang chủ", "@home", "Duyệt thư mục gốc", "@details",
             "Cột", "0:README.md", "Thao tác ›", "Sao chép đến…", "Sao chép", "Giữ cả hai", "@copied", "@drag", "@reordered",
             "Trang chủ", "Tìm tệp trong thư mục gốc", "@query", "@indexed-first", "@switch-query", "@indexed-second", "@restore-query", "Cập nhật chỉ mục", "@updated-index", "@auto-refresh", "@auto-updated", "thiết kế.md", "@search-copy", "@clear-query",
             "Duyệt thư mục gốc", "@paste", "@pasted", "Bung Tài liệu", "@expanded",
