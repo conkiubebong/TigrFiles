@@ -15,6 +15,7 @@ $backupPath = 'Software\DaoMai\TigrFiles'
 $backupName = 'PreviousDirectoryVerb'
 $verbs = @(
     @{ key = 'Software\Classes\*\shell\TigrFiles.Select'; label = 'Show in Tigr Files'; args = '--select -- "%1"' }
+    @{ key = "$directoryShell\TigrFiles.Select"; label = 'Show in Tigr Files'; args = '--select -- "%1"' }
     @{ key = "$directoryShell\$folderVerb"; label = 'Open in Tigr Files'; args = $folderArguments }
     @{ key = 'Software\Classes\SystemFileAssociations\.zip\shell\TigrFiles.BrowseZip'; label = 'Browse ZIP in Tigr Files'; args = '--browse-zip -- "%1"' }
 )

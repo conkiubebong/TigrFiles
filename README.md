@@ -26,7 +26,7 @@ Bấm dấu mũi tên để bung hoặc thu thư mục ngay tại hàng. Bấm �
 
 Truyền đường dẫn tệp cho chương trình native để mở thư mục chứa và chọn tệp. Với ZIP, Tigr Files mở nội dung ở cột Miller kế bên. Có thể gọi rõ bằng `--browse-zip -- PATH`. Dùng `--select` để chọn tệp ZIP hoặc thư mục trong thư mục cha. Truyền riêng đường dẫn thư mục để dùng nó làm gốc. Dấu `--` đứng ngay trước đường dẫn cho phép dùng tên giống cờ dòng lệnh.
 
-**Windows** dùng lệnh đăng ký để thêm **Show in Tigr Files** cho tệp, **Open in Tigr Files** cho thư mục và **Browse ZIP in Tigr Files** cho ZIP. Trên Windows 11, tìm các mục này trong **Show more options**.
+**Windows** dùng lệnh đăng ký để thêm **Show in Tigr Files** cho tệp và thư mục. Lệnh mở thư mục cha và chọn mục tương ứng. **Open in Tigr Files** mở chính thư mục được chọn. **Browse ZIP in Tigr Files** mở nội dung ZIP. Trên Windows 11, tìm các mục này trong **Show more options**.
 
 ```powershell
 .\register-launcher.ps1 -Action Install
@@ -282,7 +282,7 @@ Trình phát dùng libmpv cho video có tiếng, nội dung ngoài giới hạn 
 
 ```powershell
 pwsh -File ./build.ps1
-Get-Content out/dist/SHA256SUMS-0.128.0
+Get-Content out/dist/SHA256SUMS-0.129.0
 ```
 
 Nếu checkout module nằm ở vị trí khác, truyền `-ModuleRoot` và `-HttpRepo`. Script kiểm SHA-256 của nguồn libwebp trước khi biên dịch bộ giải mã CPU đi kèm. Hai gói portable chứa bộ giải mã, tài sản giao diện, font DejaVu và thông báo giấy phép. Mỗi gói ghi phiên bản compiler, commit, target và thời điểm build trong `build.json`.

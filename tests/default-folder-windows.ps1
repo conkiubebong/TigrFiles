@@ -18,23 +18,24 @@ function Assert-True([bool]$Condition, [string]$Description) {
     if (-not $Condition) { throw $Description }
 }
 
-function Assert-ShellLaunch([string]$ExpectedArgument) {
-    $start = [Diagnostics.ProcessStartInfo]::new($target)
+function Assert-ShellLaunch([string]$ExpectedArgument, [string]$TargetPath = $target, [string]$Verb = '') {
+    $start = [Diagnostics.ProcessStartInfo]::new($TargetPath)
     $start.UseShellExecute = $true
+    if ($Verb) { $start.Verb = $Verb }
     $app = [Diagnostics.Process]::Start($start)
     for ($attempt = 0; $attempt -lt 30; $attempt++) {
         $item = if ($app) { Get-CimInstance Win32_Process -Filter "ProcessId=$($app.Id)" -ErrorAction SilentlyContinue }
-        if ($item -and $item.ExecutablePath -eq $Binary -and $item.CommandLine.Contains($target)) {
+        if ($item -and $item.ExecutablePath -eq $Binary -and $item.CommandLine.Contains($TargetPath)) {
             $started.Add([int]$item.ProcessId)
-            Assert-True ($item.CommandLine.Contains($ExpectedArgument)) "Wrong verb opened $target"
+            Assert-True ($item.CommandLine.Contains($ExpectedArgument)) "Wrong verb opened $TargetPath"
             return
         }
         Start-Sleep -Milliseconds 100
     }
-    throw 'Windows Shell did not launch the packaged executable for the Unicode folder.'
+    throw "Windows Shell did not launch the packaged executable for $TargetPath."
 }
 
-$ownedVerbPaths = @('Software\Classes\*\shell\TigrFiles.Select', "$directory\$folderVerb",
+$ownedVerbPaths = @('Software\Classes\*\shell\TigrFiles.Select', "$directory\TigrFiles.Select", "$directory\$folderVerb",
     'Software\Classes\SystemFileAssociations\.zip\shell\TigrFiles.BrowseZip')
 foreach ($path in $ownedVerbPaths) {
     $existing = $hive.OpenSubKey($path)
@@ -61,6 +62,10 @@ try {
     $key.SetValue('', $previous, [Microsoft.Win32.RegistryValueKind]::ExpandString)
     & $script -Action Install
     Assert-True ($key.GetValue('') -eq $previous) 'Install changed the previous handler.'
+    $file = Join-Path $target ($targetName + '.txt')
+    Set-Content -LiteralPath $file -Value 'Tigr Files test fixture'
+    Assert-ShellLaunch ' --select -- "' $file 'TigrFiles.Select'
+    Assert-ShellLaunch ' --select -- "' $target 'TigrFiles.Select'
     & $script -Action SetDefault -WhatIf
     Assert-True ($key.GetValue('') -eq $previous) 'WhatIf altered the previous handler.'
     & $script -Action SetDefault
@@ -85,6 +90,7 @@ try {
     & $script -Action Remove
     Assert-True ($key.GetValue('') -eq "$previous.Newer") 'Remove discarded a newer system choice.'
     Assert-True ($key.GetSubKeyNames() -notcontains $folderVerb) 'Remove left the Tigr Files folder verb.'
+    Assert-True ($key.GetSubKeyNames() -notcontains 'TigrFiles.Select') 'Remove left the folder reveal verb.'
 } finally {
     if ($hadOriginal) { $key.SetValue('', $original, $originalKind) }
     else { $key.DeleteValue('', $false) }
@@ -97,4 +103,4 @@ try {
     }
     $env:LOCALAPPDATA = $appData
 }
-Write-Output 'Windows Shell opened Unicode folders, restored the previous verb and preserved a newer choice.'
+Write-Output 'Windows Shell opened Unicode folders, invoked the file and folder reveal verbs, restored the previous verb and preserved a newer choice.'
