@@ -38,7 +38,7 @@ Thùng rác trên Windows dùng [IFileOperation với FOFX_RECYCLEONDELETE](http
 
 Nút **Windows Properties…** dùng động từ `properties` của Windows Shell. [SHELLEXECUTEINFOW](https://learn.microsoft.com/en-us/windows/win32/api/shellapi/ns-shellapi-shellexecuteinfow)
 
-Menu **Windows Shell menu…** mở các lệnh đã đăng ký cho một tệp hoặc thư mục trong tiến trình riêng. Sau khi chạy lệnh, Tigr đọc lại danh sách. Ghim từng lệnh Shell trực tiếp vào menu Tigr vẫn thuộc phần tích hợp còn lại. Debian cung cấp **Open with…** qua GIO. [Filesmash giới thiệu ghim Shell extension](https://www.filesmash.app/) · [Windows Shell IContextMenu](https://learn.microsoft.com/en-us/windows/win32/api/shobjidl_core/nn-shobjidl_core-icontextmenu)
+Menu **Windows Shell menu…** mở các lệnh đã đăng ký cho một tệp hoặc thư mục trong tiến trình riêng. Sau khi chạy lệnh, Tigr đọc lại danh sách. **Manage Shell pins…** ghim lệnh có tên chuẩn vào **Actions** theo không gian làm việc và đối chiếu lệnh trên mục hiện tại trước khi chạy. Còn phải kiểm các tiện ích bên thứ ba có menu con tải động hoặc thiếu tên chuẩn. Debian cung cấp **Open with…** qua GIO. [Filesmash giới thiệu ghim Shell extension](https://www.filesmash.app/) · [Tên lệnh chuẩn của Windows Shell](https://learn.microsoft.com/en-us/windows/win32/api/shobjidl_core/nf-shobjidl_core-icontextmenu-getcommandstring)
 
 Clipboard Windows dùng [định dạng clipboard của Shell](https://learn.microsoft.com/en-us/windows/win32/shell/clipboard). Debian X11 dùng danh sách URI và [định dạng chuyển tệp GNOME](https://mail.gnome.org/archives/commits-list/2022-January/msg01303.html), cùng chỉ dấu cắt của KDE.
 

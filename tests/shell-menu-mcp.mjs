@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import {randomBytes} from "node:crypto";
 import {spawn,execFile} from "node:child_process";
-import {mkdtemp,mkdir,readFile,writeFile} from "node:fs/promises";
+import {mkdtemp,mkdir,readFile,unlink,writeFile} from "node:fs/promises";
 import {join,resolve} from "node:path";
 import {setTimeout as pause} from "node:timers/promises";
 import {promisify} from "node:util";
@@ -17,6 +17,7 @@ const root=join(qa,"workspace"), state=join(qa,"state");
 const suffix=randomBytes(7).toString("hex");
 const extension=".tgqa"+suffix;
 const name="Tài liệu thử"+extension;
+const other="Other file.txt";
 const path=join(root,name);
 const marker=join(qa,"target.txt");
 const createdFile="Shell created.txt";
@@ -24,6 +25,7 @@ const markerHandler=join(qa,"record-target.mjs");
 const menuLabel="Tigr QA command";
 await mkdir(root);
 await writeFile(path,"Native Shell menu test");
+await writeFile(join(root,other),"This type has no test command.");
 await writeFile(markerHandler,
   'import {writeFileSync} from "node:fs";\n' +
   'writeFileSync(' + JSON.stringify(marker) + ',process.argv[2]);\n' +
@@ -112,13 +114,37 @@ async function manipulateNativeMenu(action) {
 }
 
 const shellMenu = "Windows Shell menu…";
+const managePins = "Manage Shell pins…";
+const unavailable = "The pinned Shell command is unavailable for this item.";
 const proof = {};
-try {
-  if (windows) await registerVerb();
-  const app = await open();
-  await hit(app,"Workspace root");
-  await hit(app,name,w => w.x > 184);
+async function actionsFor(app,item) {
+  await hit(app,item,w => w.x > 184);
   await hit(app,"Actions ›");
+}
+
+async function findPin(app) {
+  for (let page=0; page<20; page++) {
+    const widgets = await until(app,w => w.some(x => x.enabled && x.role &&
+      (x.label === menuLabel || x.label === "Next page")));
+    if (widgets.some(w => w.enabled && w.label === menuLabel)) return;
+    if (!widgets.some(w => w.enabled && w.label === "Next page")) break;
+    await hit(app,"Next page");
+  }
+  throw new Error("The registered verb could not be pinned");
+}
+
+try {
+  if (windows) {
+    await registerVerb();
+    const catalog = await exec(binary,["--shell-worker",root,name,"context-list",""],options);
+    const [state,...entries] = catalog.stdout.trimEnd().split(/\r?\n/);
+    assert.equal(state,"context-list",catalog.stdout);
+    assert(entries.some(entry => Buffer.from(entry.split("/").at(-1),"hex").toString("utf8") === menuLabel),
+      "The registered test entry must expose a canonical verb");
+  }
+  let app = await open();
+  await hit(app,"Workspace root");
+  await actionsFor(app,name);
   if (windows) {
     await hit(app,shellMenu);
     await manipulateNativeMenu("dismiss");
@@ -132,9 +158,45 @@ try {
     assert.equal(await readFile(marker,"utf8"),path);
     proof.installedVerbReceived = path;
     proof.listingRefreshed = createdFile;
+
+    await actionsFor(app,name);
+    await hit(app,managePins);
+    await findPin(app);
+    await hit(app,menuLabel);
+    await hit(app,"Close");
+    await close(app);
+    await unlink(marker);
+    await unlink(join(root,createdFile));
+
+    app = await open();
+    await actionsFor(app,name);
+    await hit(app,menuLabel);
+    await until(app,w => w.some(x => x.enabled && x.label === createdFile));
+    assert.equal(await readFile(marker,"utf8"),path);
+    proof.pinSurvivedRestartAndInvoked = true;
+    await unlink(marker);
+
+    await actionsFor(app,other);
+    await hit(app,menuLabel);
+    await until(app,w => w.some(x => x.painted && x.label.includes(unavailable)));
+    await assert.rejects(readFile(marker),{code:"ENOENT"});
+    proof.unavailablePinDidNotInvoke = true;
+
+    await actionsFor(app,other);
+    await hit(app,managePins);
+    await findPin(app);
+    await hit(app,menuLabel);
+    await hit(app,"Close");
+    await close(app);
+    app = await open();
+    await actionsFor(app,name);
+    const reopenedMenu = await until(app,w => w.some(x => x.enabled && x.label === managePins));
+    assert(!reopenedMenu.some(x => x.enabled && x.label === menuLabel));
+    proof.unpinSurvivedRestart = true;
   } else {
     const menu = await until(app,w => w.some(x => x.enabled && x.label === "Open with…"));
     assert(!menu.some(w => w.label === shellMenu));
+    assert(!menu.some(w => w.label === managePins));
     proof.windowsMenuHidden = true;
     proof.registeredApplicationChooserAvailable = true;
     await perform(app,"escape");
