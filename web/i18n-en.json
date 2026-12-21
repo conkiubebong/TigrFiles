@@ -646,6 +646,8 @@
   "Đang tìm trong chỉ mục…": "Searching the index…",
   "Không thể bắt đầu tìm kiếm.": "Could not start the search.",
   "Đang lập chỉ mục tên tệp…": "Indexing filenames…",
+  "Đang làm mới chỉ mục đã lưu…": "Refreshing the saved index…",
+  " · Đang làm mới chỉ mục đã lưu": " · Refreshing the saved index",
   "Không thể lập chỉ mục tên tệp.": "Could not index filenames.",
   "Đang chuẩn bị tìm kiếm…": "Preparing search…",
   "Cài đặt": "Settings",

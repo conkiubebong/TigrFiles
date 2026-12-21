@@ -152,7 +152,7 @@ Dữ liệu phiên nằm trong bộ nhớ cục bộ của tài khoản, ở %LO
 
 ## Tìm kiếm và clipboard nội bộ
 
-Từ **Trang chủ**, nhập một phần tên tệp hoặc thư mục. Tiến trình nền lập chỉ mục tên và dùng lại chỉ mục khi bạn đổi truy vấn. Tên trùng khớp hoàn toàn và tên bắt đầu bằng cụm tìm xuất hiện trước. Bấm kết quả trong thư mục gốc để xem trước hoặc bấm đúp để mở thư mục chứa.
+Từ **Trang chủ**, nhập một phần tên tệp hoặc thư mục. Tiến trình nền lập chỉ mục tên và dùng lại chỉ mục khi bạn đổi truy vấn. Tigr giữ một bản chỉ mục trong dữ liệu cục bộ của mỗi không gian làm việc. Khi mở lại cùng phạm vi tìm kiếm, Tigr kiểm tra từng kết quả từ bản đã lưu trong lúc quét lại ở nền. Tệp mới xuất hiện sau khi lượt quét hoàn tất. Tên trùng khớp hoàn toàn và tên bắt đầu bằng cụm tìm xuất hiện trước. Bấm kết quả trong thư mục gốc để xem trước hoặc bấm đúp để mở thư mục chứa.
 
 Trang chủ và Tìm nhanh dùng chung mười truy vấn gần nhất cho mỗi không gian làm việc. Nhấn **Enter** trong ô Trang chủ, chọn một kết quả, hoặc mở một kết quả Tìm nhanh để lưu truy vấn. Khi nhập, các truy vấn khớp xuất hiện dưới ô. Bấm nút mũi tên khi ô trống để xem lịch sử. Các truy vấn được khôi phục khi mở lại không gian làm việc.
 
@@ -295,7 +295,7 @@ Trình phát dùng libmpv cho video có tiếng, nội dung ngoài giới hạn 
 
 ```powershell
 pwsh -File ./build.ps1
-Get-Content out/dist/SHA256SUMS-0.140.0
+Get-Content out/dist/SHA256SUMS-0.141.0
 ```
 
 Nếu checkout module nằm ở vị trí khác, truyền `-ModuleRoot` và `-HttpRepo`. Script kiểm SHA-256 của nguồn libwebp trước khi biên dịch bộ giải mã CPU đi kèm. Hai gói portable chứa bộ giải mã, tài sản giao diện, font DejaVu và thông báo giấy phép. Mỗi gói ghi phiên bản compiler, commit, target và thời điểm build trong `build.json`.

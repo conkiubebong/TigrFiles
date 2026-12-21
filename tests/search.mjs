@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
-import {execFile} from "node:child_process";
-import {mkdir, mkdtemp, rename, writeFile} from "node:fs/promises";
+import {execFile, spawn} from "node:child_process";
+import {mkdir, mkdtemp, readFile, readdir, rename, writeFile} from "node:fs/promises";
 import {join, resolve} from "node:path";
+import {setTimeout as pause} from "node:timers/promises";
 import {promisify} from "node:util";
 
 const exec = promisify(execFile);
@@ -81,4 +82,70 @@ if (process.env.TIGR_TEST_SEARCH_PATTERNS === "1") {
     assert.deepEqual(await run(["--search-index-query", root, index, "0", pattern]), ["invalid-query", "0"]);
   }
   console.log("Filename alternatives, Unicode wildcard, regex modifiers, literal punctuation, deduplication and invalid input passed.");
+}
+
+if (process.env.TIGR_TEST_SAVED_SEARCH === "1") {
+  const restartRoot = join(temporary, "Khởi động lại");
+  const state = join(restartRoot, "User state");
+  const workspaceState = join(state, "tigr-files", "workspaces");
+  await mkdir(workspaceState, {recursive: true});
+  const first = await mkdtemp(join(workspaceState, "first-"));
+  const second = await mkdtemp(join(workspaceState, "second-"));
+  const environment = {...process.env, LOCALAPPDATA: state, XDG_STATE_HOME: state};
+  const sample = "restart-live.txt";
+  const deleted = "restart-deleted.txt";
+  const replacement = "restart-new.txt";
+  await writeFile(join(restartRoot, sample), "kept");
+  await writeFile(join(restartRoot, deleted), "deleted after exit");
+  const withCache = async (args) => {
+    const {stdout} = await exec(binary, args, {...options, env: environment});
+    return stdout.trim().split(/\r?\n/);
+  };
+  async function waitFor(condition, description) {
+    const deadline = Date.now() + 10000;
+    while (Date.now() < deadline) {
+      if (await condition()) return;
+      await pause(45);
+    }
+    assert.fail("Timed out waiting for " + description);
+  }
+  async function session(directory, check) {
+    const worker = spawn(binary, ["--search-index-session", restartRoot, directory, "0"], {windowsHide: true, env: environment});
+    const exited = new Promise(ok => worker.once("close", ok));
+    let output = "";
+    worker.stdout.on("data", chunk => output += chunk);
+    const lines = () => output.split(/\r?\n/).slice(0, -1);
+    try {
+      await check(lines);
+    } finally {
+      if (worker.exitCode === null) worker.kill();
+      await exited;
+    }
+  }
+  const savedQuery = (needle, places = []) => withCache(["--search-index-query", restartRoot, second, "saved", needle, ...places]);
+  await session(first, async (lines) => {
+    await waitFor(() => lines().includes("ready"), "first index");
+    assert(!lines().includes("cached"));
+    await waitFor(async () => (await readdir(workspaceState)).some(name => name.endsWith(".state.names")), "atomic cache publication");
+    await writeFile(join(workspaceState, "state-event"), "ignore state changes");
+    await pause(600);
+    assert(!lines().includes("changed"), "Saving state must not schedule another build");
+  });
+  const snapshot = (await readdir(workspaceState)).find(name => name.endsWith(".state.names"));
+  assert((await readFile(join(workspaceState, snapshot), "utf8")).startsWith("TIGR-NAMES-2|complete|0|"));
+  await rename(join(restartRoot, deleted), join(restartRoot, replacement));
+  assert.deepEqual(await savedQuery(deleted), ["complete", "0"]);
+  assert.deepEqual(await savedQuery(replacement), ["complete", "0"]);
+  assert.deepEqual(await savedQuery(sample, [root]), ["cache-miss"]);
+  const [, , live] = await savedQuery(sample);
+  assert.equal(Buffer.from(live.split("|")[3], "hex").toString(), sample);
+  await session(second, async (lines) => {
+    await waitFor(() => lines().includes("ready"), "refreshed index");
+    assert.deepEqual(lines().slice(0, 2), ["cached", "ready"]);
+    const [, , row] = await withCache(["--search-index-query", restartRoot, second, "0", replacement]);
+    assert.equal(Buffer.from(row.split("|")[3], "hex").toString(), replacement);
+    await writeFile(join(restartRoot, "watch-still-active.txt"), "change");
+    await waitFor(() => lines().includes("changed"), "notification after rebuilding a saved index");
+  });
+  console.log("Saved indexes survive process restart, reject foreign scopes and revalidate names before the fresh scan.");
 }

@@ -9,6 +9,7 @@ from proc_command import ProcCommand, ProcResult
 from scroll_motion import ScrollMotion
 from search_query import literal_search_terms
 from tigr_http._bytes import decode_all
+from workspace_session import workspace_state_directory
 
 REFRESH_MS = 30000
 CHANGE_DELAY_MS = 450
@@ -19,6 +20,7 @@ class WorkspaceSearch:
     builder: ProcChild
     child: ProcChild
     directory: str
+    persistent: bool
     indexing: bool
     watching: bool
     running: bool
@@ -29,6 +31,8 @@ class WorkspaceSearch:
     build_revision: int
     slot: int
     ready: bool
+    saved_available: bool
+    may_reuse_saved: bool
     tab_id: int
     query: str
     highlights: list[str]
@@ -46,6 +50,7 @@ class WorkspaceSearch:
         self.builder = ProcChild()
         self.child = ProcChild()
         self.directory = ""
+        self.persistent = False
         self.indexing = False
         self.watching = False
         self.running = False
@@ -56,6 +61,8 @@ class WorkspaceSearch:
         self.build_revision = 0
         self.slot = 0
         self.ready = False
+        self.saved_available = False
+        self.may_reuse_saved = True
         self.tab_id = -1
         self.query = ""
         self.highlights = []
@@ -80,6 +87,8 @@ class WorkspaceSearch:
         self.refresh_at = 0
         self.revision += 1
         self.ready = False
+        self.saved_available = False
+        self.may_reuse_saved = False
         self.build_error = False
         self.rows = []
         self.local_rows = []
@@ -101,11 +110,14 @@ class WorkspaceSearch:
                     self.refresh_at = now + REFRESH_MS
                     self.slot = 1 - self.slot
                     self.ready = True
+                    self.saved_available = False
                     self.abandon_query()
                     self.starting = self.query.strip() != ""
                 elif self.indexing and not alive:
                     self.refresh_at = now + REFRESH_MS
                     self.build_error = True
+                elif self.indexing and "cached" in lines:
+                    self.saved_available = True
                 if not alive and "changed" in lines:
                     self.refresh_at = now + CHANGE_DELAY_MS
             elif not alive:
@@ -126,6 +138,10 @@ class WorkspaceSearch:
             return
         text: str = result.out_text().replace("\r\n", "\n")
         lines: list[str] = text.split("\n")
+        if lines[0] == "cache-miss":
+            self.saved_available = False
+            self.status = ""
+            return
         if lines[0] == "invalid-query":
             self.invalid_pattern = True
             self.status = tr("Mẫu tìm kiếm không hợp lệ hoặc quá dài.")
@@ -161,8 +177,12 @@ class WorkspaceSearch:
 
     def set_locations(self, locations: list[str]) -> None:
         """Replace the scope and abandon all results from the previous one."""
+        if locations == self.locations:
+            return
+        first_scope: bool = self.may_reuse_saved
         self.locations = locations
         self.invalidate()
+        self.may_reuse_saved = first_scope
 
     def tick(self, root: str, tab_id: int, query: str) -> None:
         """Schedule index work independently of a debounced name query."""
@@ -186,22 +206,37 @@ class WorkspaceSearch:
             self.build_error = False
             try:
                 if self.directory == "":
-                    self.directory = host.real_path(host.make_temp_dir("", ".tigr-files-index-"))
+                    state: str = workspace_state_directory()
+                    if state != "":
+                        try:
+                            if not host.is_dir(state):
+                                host.create_dir_all(state)
+                            self.directory = host.real_path(host.make_temp_dir(state, ".tigr-files-index-"))
+                            self.persistent = True
+                        except Exception:
+                            pass
+                    if self.directory == "":
+                        self.directory = host.real_path(host.make_temp_dir("", ".tigr-files-index-"))
                 build: ProcCommand = ProcCommand(host.module_path())
-                build.args = ["--search-index-watch", root, self.directory, str(1 - self.slot)] + self.locations
+                mode: str = "--search-index-watch"
+                if self.persistent:
+                    mode = "--search-index-session" if self.may_reuse_saved else "--search-index-refresh"
+                build.args = [mode, root, self.directory, str(1 - self.slot)] + self.locations
                 build.max_output = 4096
                 build.timeout_ms = 155000
                 self.builder = proc_spawn(build)
+                self.may_reuse_saved = False
                 self.indexing = True
                 self.build_revision = self.revision
             except Exception:
                 self.build_error = True
-        if self.starting and self.ready and not self.running and now >= self.scheduled:
+        if self.starting and (self.ready or self.saved_available) and not self.running and now >= self.scheduled:
             self.starting = False
             self.cancelled = False
             try:
                 command: ProcCommand = ProcCommand(host.module_path())
-                command.args = ["--search-index-query", root, self.directory, str(self.slot), query] + self.locations
+                slot: str = str(self.slot) if self.ready else "saved"
+                command.args = ["--search-index-query", root, self.directory, slot, query] + self.locations
                 command.max_output = 2300000
                 command.timeout_ms = 15000
                 self.child = proc_spawn(command)
@@ -212,6 +247,8 @@ class WorkspaceSearch:
 
     def message(self) -> str:
         """Report the state of the current filename query to either search view."""
+        if not self.ready and self.saved_available and self.indexing:
+            return tr("Đang làm mới chỉ mục đã lưu…") if self.status == "" else self.status + tr(" · Đang làm mới chỉ mục đã lưu")
         if not self.ready and self.indexing:
             return tr("Đang lập chỉ mục tên tệp…")
         if not self.ready and self.build_error:

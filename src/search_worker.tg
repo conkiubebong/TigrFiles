@@ -6,6 +6,7 @@ from hexcodec import bytes_to_hex
 from search_query import NameQuery
 from search_watch import SearchWatch
 from tigr_http._bytes import decode_all, utf8
+from workspace_session import SessionStore, workspace_state_directory
 
 SEARCH_RESULTS = 250
 SEARCH_VISITS = 120000
@@ -24,7 +25,34 @@ def index_scope(roots: list[str]) -> str:
         encoded.append(bytes_to_hex(utf8(root)))
     return ",".join(encoded)
 
-def index_folder(root: str, directory: str, index: int, budget: int, bytes: int, records: list[str], watch: SearchWatch) -> list[int]:
+def saved_index_path(root: str) -> str:
+    """Keep one restart cache per workspace in the user's application state."""
+    session: SessionStore = SessionStore(root, workspace_state_directory())
+    return session.path + ".names" if session.path != "" else ""
+
+def index_header(text: str, scope: str) -> list[str]:
+    """Validate the format and complete ordered scope before using a snapshot."""
+    end: int = text.find("\n")
+    if end < 0:
+        return []
+    header: list[str] = text[:end].split("|")
+    if len(header) != 4 or header[0] != "TIGR-NAMES-2" or header[1] not in ["limited", "complete"] or header[3] != scope:
+        return []
+    return header
+
+def has_saved_index(path: str, scope: str) -> bool:
+    """Probe only the bounded header of a regular snapshot file."""
+    if path == "":
+        return False
+    try:
+        info = host.lstat(path)
+        if info.kind != host.FILE_REGULAR or info.size <= 0 or info.size > SEARCH_BYTES:
+            return False
+        return len(index_header(decode_all(host.read_range(path, 0, len(scope) + 128)), scope)) != 0
+    except Exception:
+        return False
+
+def index_folder(root: str, directory: str, state: str, index: int, budget: int, bytes: int, records: list[str], watch: SearchWatch) -> list[int]:
     """Walk one workspace with its own share of the scan budget."""
     stack: list[str] = [""]
     depths: list[int] = [0]
@@ -43,7 +71,7 @@ def index_folder(root: str, directory: str, index: int, budget: int, bytes: int,
         depth: int = depths.pop()
         try:
             absolute: str = resolve(root, path)
-            if absolute == directory:
+            if absolute == directory or absolute == state:
                 continue
             watch.add_directory(absolute)
             folders: list[str] = []
@@ -55,7 +83,8 @@ def index_folder(root: str, directory: str, index: int, budget: int, bytes: int,
                 if item.kind not in [host.FILE_DIR, host.FILE_REGULAR] or ":" in item.name or chr(92) in item.name:
                     continue
                 child: str = item.name if path == "" else path + "/" + item.name
-                if host.path_join(absolute, item.name) == directory:
+                full: str = host.path_join(absolute, item.name)
+                if full == directory or full == state:
                     continue
                 raw: list[int] = utf8(child)
                 if len(raw) > 4096:
@@ -79,24 +108,42 @@ def index_folder(root: str, directory: str, index: int, budget: int, bytes: int,
             unavailable += 1
     return [int(capped or limited), unavailable]
 
-def build_search_index(roots: list[str], directory: str, slot: str, watching: bool = False) -> None:
+def build_search_index(roots: list[str], directory: str, slot: str, watching: bool = False, persistence: str = "") -> None:
     """Publish the shared snapshot without letting one location consume the budget."""
     scope: str = index_scope(roots)
     if len(roots) < 1 or len(roots) > SEARCH_PLACES + 1 or len(scope) > 41000:
         raise ValueError("Invalid search scope")
+    saved: str = saved_index_path(roots[0]) if persistence != "" else ""
+    state_dir: str = host.path_dir(saved) if saved != "" else ""
+    ignored: str = directory
+    if state_dir != "" and host.is_dir(state_dir):
+        state_dir = host.real_path(state_dir)
+        if host.path_dir(directory) == state_dir:
+            ignored = state_dir
+    if persistence == "reuse" and has_saved_index(saved, scope):
+        print("cached")
     records: list[str] = []
     limited: bool = False
     unavailable: int = 0
-    watch: SearchWatch = SearchWatch(roots, directory, watching)
+    watch: SearchWatch = SearchWatch(roots, ignored, watching)
     try:
         for index in range(len(roots)):
-            state: list[int] = index_folder(roots[index], directory, index, SEARCH_VISITS // len(roots), (SEARCH_BYTES - len(scope) - 128) // len(roots), records, watch)
+            state: list[int] = index_folder(roots[index], directory, state_dir, index, SEARCH_VISITS // len(roots), (SEARCH_BYTES - len(scope) - 128) // len(roots), records, watch)
             limited = limited or state[0] != 0
             unavailable += state[1]
         header: str = "TIGR-NAMES-2|" + ("limited" if limited else "complete") + "|" + str(unavailable) + "|" + scope + "\n"
-        host.write_atomic(index_location(directory, slot), utf8(header + "\n".join(records)), 384)
+        snapshot: list[int] = utf8(header + "\n".join(records))
+        host.write_atomic(index_location(directory, slot), snapshot, 384)
         records = []
         print("ready")
+        if saved != "":
+            try:
+                if not host.is_dir(state_dir):
+                    host.create_dir_all(state_dir)
+                host.write_atomic(saved, snapshot, 384)
+            except Exception:
+                pass
+        snapshot = []
         if watch.wait():
             print("changed")
     finally:
@@ -114,13 +161,26 @@ def query_search_index(roots: list[str], directory: str, slot: str, query: str) 
         print("complete")
         print(0)
         return
-    data: list[int] = host.read_range(index_location(directory, slot), 0, SEARCH_BYTES + 1)
-    if len(data) > SEARCH_BYTES:
-        raise ValueError("Index exceeds its bound")
-    lines: list[str] = decode_all(data).split("\n")
-    header: list[str] = lines[0].split("|")
-    if len(header) != 4 or header[0] != "TIGR-NAMES-2" or header[3] != index_scope(roots):
+    from_disk: bool = slot == "saved"
+    source: str = saved_index_path(roots[0]) if from_disk else index_location(directory, slot)
+    snapshot: str = ""
+    header: list[str] = []
+    try:
+        if from_disk and host.lstat(source).kind != host.FILE_REGULAR:
+            raise ValueError("Invalid saved filename index")
+        data: list[int] = host.read_range(source, 0, SEARCH_BYTES + 1)
+        if len(data) > SEARCH_BYTES:
+            raise ValueError("Index exceeds its bound")
+        snapshot = decode_all(data)
+        header = index_header(snapshot, index_scope(roots))
+        if len(header) == 0:
+            raise ValueError("Invalid filename index")
+    except Exception:
+        if from_disk:
+            print("cache-miss")
+            return
         raise ValueError("Invalid filename index")
+    lines: list[str] = snapshot.split("\n")
     hits: list[str] = []
     seen: dict[str, bool] = {}
     available: list[bool] = []
