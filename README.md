@@ -108,6 +108,8 @@ Chọn **Manage Shell pins…** để ghim tối đa bốn lệnh vào **Actions
 
 Khi liệt kê thư mục, Tigr Files lấy dung lượng tệp từ metadata hệ thống. Trên Windows, tệp thông thường được liệt kê mà không cần mở từng tệp. Trong **Settings → File browsing**, đặt **Folder information bar** ở đầu hoặc cuối khung tệp. Thanh hiện số mục đã tải, trạng thái bộ lọc và tổng dung lượng thư mục khi có số đo. Khung đủ rộng có nút Cut, Copy, Paste, Rename và Trash. Mỗi khung trong bố cục hai khung có thông tin và lệnh riêng.
 
+Chọn **Assign or remove tags…** trong menu tệp để tạo thẻ màu hoặc cập nhật các mục đang chọn. **File tags** trong thanh bên mở danh sách thẻ. Chọn một mục trong thẻ để hiện nó trong thư mục chứa. Có thể nhập `tag:tên` trong thanh địa chỉ để mở thẳng một thẻ. Dấu màu xuất hiện cạnh tên trong Details, List, Grid, Tiles, Content và Columns. Thẻ được lưu riêng theo không gian làm việc. Khi Tigr đổi tên hoặc di chuyển mục trong cùng ổ, thẻ đi theo đường dẫn mới. Nếu đường dẫn cũ đã bị thay bằng mục khác, Tigr báo mục gốc không còn truy cập được. Người dùng có thể gỡ tham chiếu trong bảng thẻ.
+
 Bật **Calculate folder sizes** trong menu **Sort** để đo dung lượng các thư mục đang thấy. Tigr lưu kết quả gần đây theo không gian làm việc. Kết quả quá 30 giây có dấu `~` trong lúc đo lại ở nền. Nút làm mới yêu cầu đo lại ngay. Kết quả lưu hết hạn sau bảy ngày.
 
 Để mở thẳng hộp tìm khi khởi động, dùng `tigr-files --launcher PATH` với đường dẫn đến thư mục gốc. Bật tổ hợp toàn hệ thống từ menu tab, hoặc khởi động bằng `tigr-files --global-shortcut PATH` để đăng ký tổ hợp đã lưu. Mặc định là **Ctrl+Space**. Cửa sổ Tigr đang chạy sẽ nhận phím khi bạn làm việc trong ứng dụng khác. Tùy chọn áp dụng đến khi tắt trong menu hoặc thoát. Trên Debian, đăng ký trực tiếp dùng X11. Trong phiên Wayland, có thể gán lệnh `tigr-files --launcher PATH` trong cài đặt phím tắt của desktop.
@@ -293,7 +295,7 @@ Trình phát dùng libmpv cho video có tiếng, nội dung ngoài giới hạn 
 
 ```powershell
 pwsh -File ./build.ps1
-Get-Content out/dist/SHA256SUMS-0.137.0
+Get-Content out/dist/SHA256SUMS-0.138.0
 ```
 
 Nếu checkout module nằm ở vị trí khác, truyền `-ModuleRoot` và `-HttpRepo`. Script kiểm SHA-256 của nguồn libwebp trước khi biên dịch bộ giải mã CPU đi kèm. Hai gói portable chứa bộ giải mã, tài sản giao diện, font DejaVu và thông báo giấy phép. Mỗi gói ghi phiên bản compiler, commit, target và thời điểm build trong `build.json`.

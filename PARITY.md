@@ -81,7 +81,7 @@ Nguồn đối chiếu là [thông báo của tác giả Filesmash 0.31](https:/
 | Luồng | Tigr Files hiện có | Mốc còn lại |
 | --- | --- | --- |
 | Thanh thông tin thư mục | Hiện số mục đã tải, dung lượng từ cache và trạng thái bộ lọc. Có lệnh cắt, sao chép, dán, đổi tên và đưa vào Thùng rác theo từng khung. Đặt ở trên, ở dưới hoặc tắt trong Settings. | Dung lượng đã dùng của ổ, chia sẻ và thao tác thẻ |
-| Thẻ màu và trang thanh bên | Có vị trí ghim và danh sách gần đây. | Gắn nhiều thẻ cho tệp và thư mục, đổi tên và màu thẻ, hiển thị và mở danh sách theo thẻ trong tab và hai khung, giữ thẻ qua thao tác tệp, phục hồi vị trí, kéo thả và các trang thanh bên |
+| Thẻ màu và trang thanh bên | Có vị trí ghim, danh sách gần đây và thẻ màu theo không gian làm việc. Có thể gắn nhiều thẻ, đổi tên và màu, gỡ liên kết và mở danh sách qua thanh bên hoặc `tag:`. Mục được hiện trong khung tệp sau khi kiểm lại định danh. Thẻ giữ đường dẫn khi Tigr đổi tên hoặc chuyển mục trong cùng ổ. | Mở thẻ như một vị trí ảo trong tab và hai khung, cột thông tin Tags, phục hồi vị trí khi mục được chuyển ngoài Tigr, chuyển qua ổ và kéo thả lên thẻ, cùng các trang thanh bên |
 | Tìm toàn máy | Chỉ mục tên chạy nền cho gốc và tối đa bốn vị trí bổ sung. | Thu thập và tìm trên các ổ trên toàn máy, giới hạn tài nguyên và kiểm với thư mục mạng |
 | Giao diện theo hệ thống | Chọn sáng hoặc tối và lưu mức hiển thị. | Chế độ theo hệ thống, giảm chuyển động, thông tin metadata nâng cao trong cột Miller |
 | Truy cập thư mục cần quyền quản trị | Cơ chế xác thực SMB và thao tác theo quyền hiện tại. Linux dùng cây ổ và công cụ ext4 riêng theo yêu cầu. | Phiên chỉ đọc có xác nhận nâng quyền trên Windows và từng thao tác ghi được xác nhận riêng |

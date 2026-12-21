@@ -230,6 +230,8 @@ def main() -> None:
         app.restore_session(session.load())
     if persistent or smoke_history or smoke_trash:
         app.history.load(session)
+    if persistent:
+        app.tags.store.load(session, root)
     if smoke_session:
         prepare_session_smoke(app, args[1])
     if launch_item != "" or show_folder:
@@ -398,6 +400,7 @@ def main() -> None:
                 next_session: SessionStore = SessionStore(target, directory)
                 next_app.restore_session(next_session.load())
                 next_app.history.load(next_session)
+                next_app.tags.store.load(next_session, target)
                 next_app.tab_windows = app.tab_windows
                 next_app.tab_links = app.tab_links
                 next_app.tab_native_handle = app.tab_native_handle

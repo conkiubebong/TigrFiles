@@ -100,7 +100,7 @@ def mount_key(path: str) -> int:
 def ReplaceFileW(target: list[u16], replacement: list[u16], backup: list[u16], flags: u32, exclude: int, reserved: int) -> i32:
     pass
 
-def lock_text_edit(path: str, writable: bool = True) -> int:
+def lock_text_edit(path: str, writable: bool = True, create: bool = False) -> int:
     """Serialize cooperating Windows editors for one canonical path."""
     raw: list[int] = utf8(path.lower())
     return begin_undo("text-" + str(crc32(raw)) + "-" + str(adler32(raw)))

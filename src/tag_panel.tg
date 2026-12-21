@@ -1,0 +1,208 @@
+"""Native tag management and navigation for the focused file pane."""
+
+from app_locale import tr, tr_options
+from daomaiui.core.context import Ui
+from workspace_tags import FileTag, TAG_COLOR_NAMES, TAG_MAX, TagItem, WorkspaceTags, tag_identity
+
+TAGS = "Thẻ tệp"
+TAGS_PAGE = 7
+
+class TagPanel:
+    """Keep the editable tag and selected paths isolated from the live pane."""
+
+    store: WorkspaceTags
+    current: str
+    name: str
+    color: int
+    targets: list[str]
+    page: int
+    list_page: int
+    editing: bool
+    deleting: bool
+    secondary: bool
+    error: str
+
+    def __init__(self) -> None:
+        self.store = WorkspaceTags()
+        self.current = ""
+        self.name = ""
+        self.color = 0
+        self.targets = []
+        self.page = 0
+        self.list_page = 0
+        self.editing = False
+        self.deleting = False
+        self.secondary = False
+        self.error = ""
+
+    def open(self, ui: Ui, targets: list[str], secondary: bool, requested: str = "") -> None:
+        """Open a tag by name, or list the tags associated with this workspace."""
+        self.current = ""
+        self.name = ""
+        self.color = 0
+        self.targets = targets
+        self.page = 0
+        self.list_page = 0
+        self.editing = False
+        self.deleting = False
+        self.secondary = secondary
+        self.error = ""
+        if not self.store.refresh():
+            self.error = tr("Không thể đọc danh sách thẻ.")
+        elif requested != "":
+            key: str = requested.strip().lower()
+            if key in self.store.tags:
+                self.select(key)
+            else:
+                self.error = tr("Thẻ không còn tồn tại.")
+        ui.open_modal(TAGS)
+
+    def select(self, key: str) -> None:
+        """Show one collection and reset its item page."""
+        self.current = key
+        self.page = 0
+        self.error = ""
+        self.editing = False
+        self.deleting = False
+        self.name = self.store.tags[key].name
+        self.color = self.store.tags[key].color
+
+    def save(self, paths: list[str], assign: bool) -> None:
+        """Commit an explicit edit while preserving the previous catalog on errors."""
+        try:
+            self.store.change(self.current, self.name, self.color, paths, assign)
+            self.select(self.name.strip().lower())
+        except Exception as error:
+            self.error = str(error)
+
+    def paging(self, ui: Ui, index: int, total: int) -> int:
+        """Keep large collections navigable with a short list on every screen."""
+        ui.begin_row()
+        ui.begin_disabled(index == 0)
+        if ui.button(tr("Trang trước")):
+            index -= 1
+        ui.end_disabled()
+        ui.begin_disabled((index + 1) * TAGS_PAGE >= total)
+        if ui.button(tr("Trang sau")):
+            index += 1
+        ui.end_disabled()
+        ui.end_row()
+        return index
+
+    def draw(self, ui: Ui) -> str:
+        """Return a live file location after the user chooses Reveal."""
+        if not ui.begin_modal(TAGS, 570):
+            return ""
+        revealed: str = ""
+        if self.current != "" or self.editing:
+            if ui.button(tr("Tất cả thẻ")):
+                self.current = ""
+                self.editing = False
+                self.deleting = False
+                self.error = ""
+        if self.deleting:
+            self.draw_delete(ui)
+        elif self.editing:
+            ui.set_next_width(255)
+            self.name = ui.text_edit(tr("Tên thẻ"), self.name)
+            ui.inspect_label(ui.last.id, tr("Tên thẻ"))
+            ui.set_next_width(160)
+            self.color = ui.combo(tr("Màu thẻ"), self.color, tr_options(TAG_COLOR_NAMES))
+            ui.inspect_label(ui.last.id, tr("Màu thẻ"))
+            if ui.button(tr("Lưu thẻ")):
+                self.save(self.targets if self.current == "" else [], True)
+        elif self.current in self.store.tags:
+            revealed = self.draw_tag(ui, self.store.tags[self.current])
+        else:
+            self.draw_catalog(ui)
+        if self.error != "":
+            ui.label_wrap(self.error, 0)
+        if ui.button(tr("Đóng thẻ tệp")):
+            ui.close_modal()
+        ui.end_modal()
+        return revealed
+
+    def draw_delete(self, ui: Ui) -> None:
+        """Confirm a destructive change to tag metadata inside the panel."""
+        ui.label_wrap(tr("Xóa thẻ và các liên kết của thẻ? Tệp và thư mục vẫn giữ nguyên."), 0)
+        ui.label(self.name)
+        ui.begin_row()
+        if ui.button(tr("Xóa thẻ")):
+            try:
+                self.store.delete(self.current)
+                self.current = ""
+                self.list_page = 0
+                self.deleting = False
+                self.error = ""
+            except Exception as error:
+                self.error = str(error)
+        if ui.button(tr("Hủy")):
+            self.deleting = False
+        ui.end_row()
+
+    def draw_catalog(self, ui: Ui) -> None:
+        """Offer existing collections and one entry point for creating a label."""
+        caption: str = tr("Tạo thẻ…") if len(self.targets) == 0 else tr("Tạo và gắn thẻ…")
+        if len(self.store.tags) < TAG_MAX and ui.button(caption):
+            self.name = ""
+            self.color = 0
+            self.editing = True
+            self.error = ""
+        keys: list[str] = sorted([key for key in self.store.tags])
+        if len(keys) == 0:
+            ui.label(tr("Chưa có thẻ nào."))
+        first: int = self.list_page * TAGS_PAGE
+        for index in range(first, min(first + TAGS_PAGE, len(keys))):
+            key: str = keys[index]
+            tag: FileTag = self.store.tags[key]
+            ui.push_id_str(key)
+            if ui.button(tag.name):
+                self.select(key)
+            ui.pop_id()
+        if len(keys) > TAGS_PAGE:
+            self.list_page = self.paging(ui, self.list_page, len(keys))
+
+    def draw_tag(self, ui: Ui, tag: FileTag) -> str:
+        """Offer batch assignment and verify a reference before navigating to it."""
+        ui.label(tag.name + "  ·  " + tr(TAG_COLOR_NAMES[tag.color]))
+        ui.begin_row()
+        if ui.button(tr("Sửa tên và màu…")):
+            self.editing = True
+        if ui.button(tr("Xóa thẻ…")):
+            self.deleting = True
+        if len(self.targets) != 0:
+            if ui.button(tr("Gắn vào mục đã chọn")):
+                self.save(self.targets, True)
+            if ui.button(tr("Gỡ khỏi mục đã chọn")):
+                self.save(self.targets, False)
+        ui.end_row()
+        paths: list[str] = sorted([key for key in tag.items])
+        if len(paths) == 0:
+            ui.label(tr("Thẻ này chưa có mục nào."))
+        self.page = min(self.page, max(0, len(paths) - 1) // TAGS_PAGE)
+        first: int = self.page * TAGS_PAGE
+        for index in range(first, min(first + TAGS_PAGE, len(paths))):
+            item: TagItem = tag.items[paths[index]]
+            ui.push_id_str(item.path)
+            ui.begin_row()
+            ui.set_next_width(338)
+            chosen: bool = ui.button(item.path)
+            ui.inspect_label(ui.last.id, item.path)
+            remove: bool = ui.button(tr("Gỡ thẻ"))
+            ui.inspect_label(ui.last.id, tr("Gỡ thẻ khỏi ") + item.path)
+            ui.end_row()
+            ui.pop_id()
+            if remove:
+                self.save([item.path], False)
+                return ""
+            if chosen:
+                try:
+                    if tag_identity(self.store.root, item.path) == item.identity:
+                        ui.close_modal()
+                        return item.path
+                except Exception:
+                    pass
+                self.error = tr("Mục đã gắn thẻ không còn truy cập được.") + " " + item.path
+        if len(paths) > TAGS_PAGE:
+            self.page = self.paging(ui, self.page, len(paths))
+        return ""

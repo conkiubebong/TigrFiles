@@ -1,0 +1,244 @@
+"""Durable colored labels for physical items in a workspace."""
+
+from app_locale import tr
+from browser_core import decode_path, resolve, safe_member
+from browser_fs import lock_text_edit, mount_key, unlock_text_edit
+import browser_host as host
+from tigr_http._bytes import decode_all, utf8, utf8_valid
+from tigrfs.types import FileInfo, FsError, KIND_NOT_FOUND
+from workspace_session import MAX_STATE, SessionStore, encode_path
+
+TAG_COLORS: list[int] = [0xFFA34CC2, 0xFFD15466, 0xFFBE721E, 0xFF328D69, 0xFF347BC2, 0xFF69778F]
+TAG_COLOR_NAMES: list[str] = ["Tím", "Đỏ", "Cam", "Xanh lá", "Xanh dương", "Xám"]
+TAG_MAX = 32
+TAG_PATH_LIMIT = 2048
+
+def tag_key(path: str) -> str:
+    """Use the filesystem's path casing convention for membership lookup."""
+    return path.lower() if host.IS_WINDOWS else path
+
+def valid_tag_name(name: str) -> bool:
+    """Accept short user-defined labels that fit in a sidebar."""
+    if name == "" or len(utf8(name)) > 72:
+        return False
+    for char in name:
+        if ord(char) < 32 or ord(char) == 127:
+            return False
+    return True
+
+class TagItem:
+    """The last known path and filesystem identity for a tagged item."""
+
+    path: str
+    identity: str
+
+    def __init__(self, path: str, identity: str) -> None:
+        self.path = path
+        self.identity = identity
+
+def tag_identity(root: str, relative: str) -> str:
+    """Confirm that navigation still refers to the item originally tagged."""
+    path: str = resolve(root, relative)
+    info: FileInfo = host.lstat(path)
+    if not info.is_file() and not info.is_dir():
+        raise ValueError(tr("Mục đã gắn thẻ không còn truy cập được."))
+    identity: str = str(mount_key(path)) + ":" + str(info.kind) + ":" + str(info.inode)
+    if info.inode == 0:
+        identity += ":" + str(info.mtime_sec) + ":" + str(info.mtime_nsec)
+    return identity
+
+class FileTag:
+    """One named color and the items assigned to it."""
+
+    name: str
+    color: int
+    items: dict[str, TagItem]
+
+    def __init__(self, name: str, color: int) -> None:
+        self.name = name
+        self.color = color
+        self.items = {}
+
+class WorkspaceTags:
+    """Read and atomically update the tag catalog separately from tab sessions."""
+
+    path: str
+    header: str
+    root: str
+    tags: dict[str, FileTag]
+    markers: dict[str, list[int]]
+
+    def __init__(self) -> None:
+        self.path = ""
+        self.header = ""
+        self.root = ""
+        self.tags = {}
+        self.markers = {}
+
+    def load(self, session: SessionStore, root: str) -> None:
+        """Open the catalog belonging to one workspace root."""
+        self.root = root
+        self.path = session.path + ".tags" if session.path != "" else ""
+        self.header = session.header
+        self.refresh()
+
+    def refresh(self) -> bool:
+        """Keep the current catalog if the persisted data cannot be read."""
+        if self.path == "":
+            return False
+        try:
+            if not host.lstat(self.path).is_file():
+                return False
+            data: list[int] = host.read_range(self.path, 0, MAX_STATE + 1)
+            if len(data) > MAX_STATE or not utf8_valid(data, 0, len(data)):
+                return False
+            rows: list[str] = decode_all(data).split("\n")
+            if rows[0] != self.header or rows[-1] != "":
+                return False
+            tags: dict[str, FileTag] = {}
+            current: str = ""
+            for line in rows[1:len(rows) - 1]:
+                fields: list[str] = line.split("|")
+                if len(fields) == 3 and fields[0] == "tag":
+                    name: str = decode_path(fields[1], 72)
+                    color: int = int(fields[2])
+                    current = name.lower()
+                    if not valid_tag_name(name) or current in tags or len(tags) >= TAG_MAX or not (0 <= color < len(TAG_COLORS)):
+                        return False
+                    tags[current] = FileTag(name, color)
+                elif len(fields) == 3 and fields[0] == "item" and current != "":
+                    relative: str = decode_path(fields[1])
+                    identity: str = fields[2]
+                    if not safe_member(relative) or identity == "" or len(identity) > 144 or len(tags[current].items) >= TAG_PATH_LIMIT:
+                        return False
+                    tags[current].items[tag_key(relative)] = TagItem(relative, identity)
+                else:
+                    return False
+            self.tags = tags
+            self.index_markers()
+            return True
+        except FsError as error:
+            if error.kind == KIND_NOT_FOUND:
+                self.tags = {}
+                self.markers = {}
+                return True
+            return False
+        except Exception:
+            return False
+
+    def index_markers(self) -> None:
+        """Prepare colors for visible rows without going back to the filesystem."""
+        self.markers = {}
+        for key in self.tags:
+            tag: FileTag = self.tags[key]
+            for path in tag.items:
+                if path not in self.markers:
+                    colors: list[int] = []
+                    self.markers[path] = colors
+                if tag.color not in self.markers[path]:
+                    self.markers[path].append(tag.color)
+
+    def save(self, updated: dict[str, FileTag]) -> None:
+        """Replace the catalog under the workspace lock and publish it in memory."""
+        lines: list[str] = [self.header]
+        for name in updated:
+            tag: FileTag = updated[name]
+            lines.append("tag|" + encode_path(tag.name) + "|" + str(tag.color))
+            for key in tag.items:
+                item: TagItem = tag.items[key]
+                lines.append("item|" + encode_path(item.path) + "|" + item.identity)
+        data: list[int] = utf8("\n".join(lines) + "\n")
+        if len(data) > MAX_STATE:
+            raise ValueError(tr("Đã đạt giới hạn dữ liệu thẻ của không gian làm việc."))
+        host.write_atomic(self.path, data, 384)
+        self.tags = updated
+        self.index_markers()
+
+    def lock(self) -> int:
+        """Reload under an independent lock that survives atomic replacement."""
+        if self.path == "":
+            raise ValueError(tr("Không thể lưu thẻ."))
+        host.create_dir_all(host.path_dir(self.path))
+        handle: int = lock_text_edit(self.path + ".lock", True, True)
+        if not self.refresh():
+            unlock_text_edit(handle)
+            raise ValueError(tr("Không thể đọc danh sách thẻ."))
+        return handle
+
+    def change(self, current: str, name: str, color: int, paths: list[str], assign: bool) -> None:
+        """Create or edit one tag and optionally assign or remove selected items."""
+        name = name.strip()
+        key: str = name.lower()
+        if not valid_tag_name(name):
+            raise ValueError(tr("Nhập tên thẻ từ 1 đến 72 byte UTF-8."))
+        handle: int = self.lock()
+        try:
+            if current != "" and current not in self.tags:
+                raise ValueError(tr("Thẻ không còn tồn tại."))
+            if key != current and key in self.tags:
+                raise ValueError(tr("Tên thẻ đã được dùng."))
+            if current == "" and len(self.tags) >= TAG_MAX:
+                raise ValueError(tr("Đã đạt giới hạn số thẻ."))
+            tag: FileTag = FileTag(name, color)
+            if current != "":
+                for path in self.tags[current].items:
+                    tag.items[path] = self.tags[current].items[path]
+            for relative in paths:
+                item_key: str = tag_key(relative)
+                if assign:
+                    tag.items[item_key] = TagItem(relative, tag_identity(self.root, relative))
+                elif item_key in tag.items:
+                    del tag.items[item_key]
+            if len(tag.items) > TAG_PATH_LIMIT:
+                raise ValueError(tr("Đã đạt giới hạn số mục của thẻ."))
+            updated: dict[str, FileTag] = {}
+            for old in self.tags:
+                if old != current:
+                    updated[old] = self.tags[old]
+            updated[key] = tag
+            self.save(updated)
+        finally:
+            unlock_text_edit(handle)
+
+    def delete(self, current: str) -> None:
+        """Remove a tag and its assignments while leaving the filesystem items alone."""
+        handle: int = self.lock()
+        try:
+            if current not in self.tags:
+                raise ValueError(tr("Thẻ không còn tồn tại."))
+            updated: dict[str, FileTag] = {}
+            for key in self.tags:
+                if key != current:
+                    updated[key] = self.tags[key]
+            self.save(updated)
+        finally:
+            unlock_text_edit(handle)
+
+    def rebase(self, source: str, target: str) -> None:
+        """Follow a successful in-workspace move, including tagged descendants."""
+        if source == "" or target == "" or self.path == "" or not host.is_file(self.path):
+            return
+        old: str = tag_key(source)
+        handle: int = self.lock()
+        try:
+            changed: bool = False
+            updated: dict[str, FileTag] = {}
+            for key in self.tags:
+                tag: FileTag = self.tags[key]
+                replacement: FileTag = FileTag(tag.name, tag.color)
+                relocated_items: list[TagItem] = []
+                for path in tag.items:
+                    item: TagItem = tag.items[path]
+                    if path == old or path.startswith(old + "/"):
+                        relocated: str = target + item.path[len(source):]
+                        relocated_items.append(TagItem(relocated, item.identity))
+                        changed = True
+                    else:
+                        replacement.items[path] = item
+                for moved in relocated_items:
+                    replacement.items[tag_key(moved.path)] = moved
+                updated[key] = replacement
+            if changed:
+                self.save(updated)
+        finally:
+            unlock_text_edit(handle)

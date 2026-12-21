@@ -26,6 +26,8 @@ from scroll_motion import ScrollMotion, branch_reveal_hidden
 from scroll_wheel import SCROLL_VERTICAL, SCROLL_HORIZONTAL, SCROLL_ZOOM
 from command_shortcuts import COMMANDS, COMMAND_SHORTCUTS, CommandShortcuts, command_chord_from_event, command_chord_from_text, command_chord_label
 from workspace_history import HistoryEntry, WorkspaceHistory
+from tag_panel import TAGS, TagPanel
+from workspace_tags import TAG_COLORS, tag_key
 from workspace_search import WorkspaceSearch
 from search_query import NameQuery
 from launcher_apps import LauncherApps
@@ -379,6 +381,7 @@ class DesktopView:
     seen_secondary: str
     shortcuts: list[BrowserEntry]
     folder_sizes: FolderSizes
+    tags: TagPanel
     font: int
     title_font: int
     small: int
@@ -501,6 +504,7 @@ class DesktopView:
         self.seen_secondary = ""
         self.shortcuts = []
         self.folder_sizes = FolderSizes()
+        self.tags = TagPanel()
         self.folder_primary = FolderJob()
         self.watch_primary = FolderWatch()
         self.watch_secondary = FolderWatch()
@@ -1660,6 +1664,8 @@ class DesktopView:
                 self.ext4.open(ui)
             if ui.menu_item(tr(PORTABLE_DEVICES)):
                 self.portable.open(ui, self.root)
+            if ui.menu_item(tr("Duyệt thẻ…")):
+                self.tags.open(ui, [], False)
             if ui.menu_item(tr(SETTINGS)):
                 ui.open_modal(SETTINGS)
             ui.end_popup()
@@ -1700,7 +1706,7 @@ class DesktopView:
                 ui.inspect_label(ui.last.id, tr("Nhập đường dẫn"))
                 ui.end_at()
                 if opts.submitted or history.accepted:
-                    self.open_address(pane)
+                    self.open_address(ui, pane)
         else:
             outlined(ui, 161, 69, path_end - 161, 34, 9, FIELD, LINE)
             root_w: int = min(dui_text_width(tr("Gốc"), self.font) + 19, path_end - 172)
@@ -1751,8 +1757,12 @@ class DesktopView:
         if width >= 620 and action(ui, "preview-pane", tr("Xem trước"), width - 105, 70, 92, 32, self.small, self.show_preview):
             self.show_preview = not self.show_preview
 
-    def open_address(self, pane: DesktopPane) -> None:
-        """Open an entered folder under the workspace root."""
+    def open_address(self, ui: Ui, pane: DesktopPane) -> None:
+        """Open a workspace folder or a named tag from the location field."""
+        if self.address.lower().startswith("tag:") and self.address[4:].strip() != "":
+            self.tags.open(ui, [], False, self.address[4:])
+            self.address_edit = False
+            return
         try:
             relative: str = self.address.replace(host.SEP, "/")
             if is_abs(self.address, host.IS_WINDOWS):
@@ -2269,7 +2279,9 @@ class DesktopView:
             pane.enter("")
         if action(ui, "show-locations", tr(LOCATIONS), 12, 230, width - 24, 30, self.small):
             self.open_locations(ui)
-        top: int = self.draw_machine_places(ui, pane, width, height, 266)
+        if action(ui, "sidebar-tags", tr(TAGS), 12, 261, width - 24, 27, self.small):
+            self.tags.open(ui, [], False)
+        top: int = self.draw_machine_places(ui, pane, width, height, 291)
         rect(ui, 16, top, width - 32, 1, 0, LINE)
         label(ui, 20, top + 14, width - 35, tr("ĐÃ GHIM"), self.small, MUTED)
         if action(ui, "pin", tr("Ghim / bỏ ghim"), 12, top + 34, width - 24, 31, self.small, pane.location in self.pins, pane.location != ""):
@@ -2376,6 +2388,10 @@ class DesktopView:
                 closed.pane.recover_location(old)
         if new != "":
             self.files.relocated = ""
+            try:
+                self.tags.store.rebase(old, new)
+            except Exception:
+                self.files.notice += tr(" · Không thể cập nhật thẻ")
             updated_orders: dict[str, FolderOrder] = {}
             for folder in self.orders:
                 updated_orders[rebase_path(folder, old, new)] = self.orders[folder]
@@ -2581,6 +2597,7 @@ class DesktopView:
             shell_action: str = ""
             pinned_command: str = ""
             open_zip: bool = False
+            edit_tags: bool = False
             idle: bool = not self.files.busy()
             can_transfer: bool = idle or self.files.transfer_active()
             host_ready: bool = item != "" and not self.shell.running and idle
@@ -2605,6 +2622,8 @@ class DesktopView:
             ui.menu_separator()
             if ui.menu_item_enabled(tr("Tạo thư mục…"), pane.mode != 3 and idle):
                 verb = "mkdir"
+            if ui.menu_item_enabled(tr("Gắn hoặc gỡ thẻ…"), any_item and idle):
+                edit_tags = True
             if ui.menu_item_enabled(tr("Gom vào thư mục mới…"), pane.mode != 3 and idle and any_item):
                 verb = "group"
             if ui.menu_item_enabled(self.commands.caption("copy"), any_item):
@@ -2635,7 +2654,9 @@ class DesktopView:
             if ui.menu_item_enabled(tr("Chuyển vào Thùng rác…"), any_item and idle and not self.shell.running):
                 verb = "trash"
             ui.end_popup()
-            if open_zip:
+            if edit_tags:
+                self.tags.open(ui, [path for path in pane.checked], secondary)
+            elif open_zip:
                 self.browse_zip(pane, item, secondary)
             elif shell_action == "context":
                 self.files.notice = ""
@@ -3181,7 +3202,8 @@ class DesktopView:
                 toggle_row = number
             file_icon(ui, left + 26, y + (row_h - side) // 2, row.entry.kind, side)
             display_name: str = file_display_name(row.entry.name, row.entry.kind, order.show_extensions)
-            label(ui, text_x + 8, y + (row_h - dui_text_height(row_font)) // 2, name_end - text_x - 13, display_name, row_font, INK)
+            name_y: int = y + (row_h - dui_text_height(row_font)) // 2
+            self.tagged_name(ui, row, text_x + 8, name_y, name_end - text_x - 13, display_name, row_font, key)
             if not compact:
                 for column in layout.visible:
                     cell_x: int = layout.positions[column]
@@ -3208,6 +3230,21 @@ class DesktopView:
             pane.toggle(toggle_row)
             ui.out.request_repaint(0)
         return pane.detail_count
+
+    def tagged_name(self, ui: Ui, row: DesktopRow, x: int, y: int, w: int, name: str, font: int, key: int = 0) -> None:
+        """Show a bounded set of dots beside names without reading the item again."""
+        width: int = w
+        path: str = tag_key(row.path)
+        if row.member == "" and path in self.tags.store.markers and w >= 48:
+            colors: list[int] = self.tags.store.markers[path]
+            count: int = min(3, len(colors))
+            width = max(1, w - count * 11 - 3)
+            left: int = x + min(width, dui_text_width(name, font)) + 4
+            for index in range(count):
+                rect(ui, left + index * 11, y + (dui_text_height(font) - 7) // 2, 7, 7, 4, TAG_COLORS[colors[index]])
+            if key != 0:
+                ui.inspect_int(key, "tag_colors", len(colors))
+        label(ui, x, y, width, name, font, INK)
 
     def detail_cell_text(self, row: DesktopRow, column: int) -> str:
         """Use the same metadata text for painting and measuring each column."""
@@ -3476,7 +3513,7 @@ class DesktopView:
             text_x: int = art_x + art_w + 12 if horizontal else art_x
             text_w: int = bx + tile_w - text_x - 14
             text_y: int = by + (tile_h - (55 if pane.mode == 6 else 36)) // 2 if horizontal else by + tile_h - 41
-            label(ui, text_x, text_y, text_w, file_display_name(row.entry.name, row.entry.kind, show_extensions), self.small, INK)
+            self.tagged_name(ui, row, text_x, text_y, text_w, file_display_name(row.entry.name, row.entry.kind, show_extensions), self.small, key)
             label(ui, text_x, text_y + 19, text_w, caption, self.small, MUTED)
             if pane.mode == 6:
                 if row.modified_label == "":
@@ -3652,7 +3689,7 @@ class DesktopView:
                     ui.paint_line(chevron_x - 512, chevron_y - 896, chevron_x + 384, chevron_y, 336, 1, color)
                     ui.paint_line(chevron_x + 384, chevron_y, chevron_x - 512, chevron_y + 896, 336, 1, color)
                 text_left: int = max(37, 20 + side)
-                label(ui, cv.cell_x + text_left, cv.cell_y + (cv.cell_h - dui_text_height(row_font)) // 2, cv.cell_w - text_left - tail, file_display_name(row.entry.name, row.entry.kind, show_extensions), row_font, INK)
+                self.tagged_name(ui, row, cv.cell_x + text_left, cv.cell_y + (cv.cell_h - dui_text_height(row_font)) // 2, cv.col_w - text_left - tail, file_display_name(row.entry.name, row.entry.kind, show_extensions), row_font)
             if scrollbar_w > 0:
                 bar: int = ui.make_id("column-scroll-" + str(lv))
                 cv.scrolls[lv] = ui.scrollbar(bar, False, col_x + cv.col_w - scrollbar_w - 1, cv.y, scrollbar_w, cv.h, content_height, cv.h, cv.scrolls[lv])
@@ -3677,23 +3714,23 @@ class DesktopView:
             ui.inspect_int(bar, "offset_pixels", pan.offset)
             ui.inspect_int(bar, "target_pixels", pan.target)
             ui.inspect_int(bar, "limit_pixels", pan_limit)
-        ui.push_clip(x + 12, 195, width - 24, 31)
+        ui.push_clip(x + 12, 195 + dy, width - 24, 31)
         for lv in range(len(levels)):
             cx: int = cv.x + lv * cv.col_w - cv.scroll_x
             if levels[lv].name != "":
-                outlined(ui, cx, 195, cv.col_w - 3, 31, 8, BG, SOFT_LINE)
+                outlined(ui, cx, 195 + dy, cv.col_w - 3, 31, 8, BG, SOFT_LINE)
                 caption: str = levels[lv].name
                 title_w: int = cv.col_w - 21
                 if levels[lv].cursor != "":
                     title_w -= 84
                     button: str = tr("Đang tải…") if levels[lv].pending else tr("Tải thêm")
-                    if action(ui, "more-column-" + str(lv), button, cx + cv.col_w - 87, 197, 82, 27, self.small, False, not levels[lv].pending, tr("Tải thêm trong ") + caption):
+                    if action(ui, "more-column-" + str(lv), button, cx + cv.col_w - 87, 197 + dy, 82, 27, self.small, False, not levels[lv].pending, tr("Tải thêm trong ") + caption):
                         levels[lv].pending = True
                         request = levels[lv]
                         request_level = lv
                 elif levels[lv].message != "" and len(levels[lv].rows) > 0:
                     caption = levels[lv].message + " · " + caption
-                label(ui, cx + 10, 202, title_w, caption, self.small, MUTED)
+                label(ui, cx + 10, 202 + dy, title_w, caption, self.small, MUTED)
         ui.pop_clip()
         if right_click and cv.hover_level >= 0 and cv.hover_level < len(levels) and cv.hover_item >= 0 and cv.hover_item < len(levels[cv.hover_level].rows):
             item: DesktopRow = levels[cv.hover_level].rows[cv.hover_item]
@@ -4675,6 +4712,13 @@ class DesktopView:
         self.draw_ext4_preview(ui)
         self.ext4.draw_editor(ui)
         self.draw_settings(ui)
+        tagged_item: str = self.tags.draw(ui)
+        if tagged_item != "":
+            target_pane: DesktopPane = second if self.tags.secondary and dual else pane
+            target_pane.enter(parent_path(tagged_item))
+            self.reveal_in_pane(target_pane, tagged_item)
+            self.preview_second = self.tags.secondary and dual
+            self.preview_scroll.jump(0)
         self.updates.poll()
         self.updates.draw_prompt(ui)
         self.draw_tab_destination(ui)
