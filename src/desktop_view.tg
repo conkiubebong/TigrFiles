@@ -3038,7 +3038,7 @@ class DesktopView:
         elif card_view(pane.mode):
             count = self.draw_grid(ui, pane, x, width, content_height, secondary, grid_size, order.show_extensions, content_dy)
         elif pane.mode == 2:
-            count = self.draw_columns(ui, pane, x, width, content_height, secondary, density, branch_job, order.show_extensions, content_dy)
+            count = self.draw_columns(ui, pane, x, width, content_height, secondary, density, branch_job, order, content_dy)
         elif pane.mode == 3:
             count = self.draw_home(ui, pane, x, width, height, secondary, dy)
         else:
@@ -3788,14 +3788,14 @@ class DesktopView:
                     if ui.menu_item(tr("Nền hàng xen kẽ") + (" ✓" if order.striped_rows else "")):
                         order.striped_rows = not order.striped_rows
                         self.save_folder_order(pane.location, order)
-                if pane.mode == 0:
-                    for column in range(len(DETAIL_COLUMN_OPTIONS)):
+                if pane.mode in [0, 2]:
+                    for column in range(len(DETAIL_COLUMN_OPTIONS) if pane.mode == 0 else 2):
                         flag: int = 1 << column
                         checked: bool = order.detail_columns & flag != 0
                         if ui.menu_item(tr(DETAIL_COLUMN_OPTIONS[column]) + (" ✓" if checked else "")):
                             order.detail_columns = order.detail_columns - flag if checked else order.detail_columns + flag
                             self.save_folder_order(pane.location, order)
-                    if ui.menu_item_enabled(tr("Vừa với các mục đang thấy"), pane.rows_loaded):
+                    if pane.mode == 0 and ui.menu_item_enabled(tr("Vừa với các mục đang thấy"), pane.rows_loaded):
                         self.fit_details(pane, order, height - dy)
                 changed: bool = order.detail_columns != DEFAULT_DETAIL_COLUMNS or not order.show_extensions or order.custom_detail_layout()
                 if ui.menu_item_enabled(tr("Đặt lại cột và tên tệp"), changed):
@@ -3979,7 +3979,7 @@ class DesktopView:
             row: DesktopRow = levels[depth].rows[index]
             trail.append(row.entry.kind + chr(0) + row.entry.name)
         pane.column_trail = trail
-    def draw_columns(self, ui: Ui, pane: DesktopPane, x: int, width: int, height: int, secondary: bool, density: int, job: FolderJob, show_extensions: bool, dy: int) -> int:
+    def draw_columns(self, ui: Ui, pane: DesktopPane, x: int, width: int, height: int, secondary: bool, density: int, job: FolderJob, order: FolderOrder, dy: int) -> int:
         """Draw a Miller view using the DaoMaiUI column widget and cached children."""
         if width < 80 or height - dy < 262:
             job.poll("", self.root, "", "listing")
@@ -3987,7 +3987,7 @@ class DesktopView:
         revision: int = pane.load_version
         request: ColumnRows = ColumnRows("")
         request_level: int = 0
-        col_w: int = max(150, min(236, (width - 24) // 3))
+        col_w: int = max(150, min(330, (width - 24) // 3))
         cv: DvwColumns = pane.columns
         top: int = 231 + dy
         area_h: int = max(1, height - top - 48)
@@ -3999,6 +3999,11 @@ class DesktopView:
         ui.begin_at(x + 12, top, width - 24)
         row_h: int = DETAIL_ROW_HEIGHTS[density]
         row_font: int = self.detail_fonts[density]
+        meta_font: int = self.detail_meta_fonts[density]
+        side: int = DETAIL_ICON_SIZES[density]
+        text_left: int = max(37, 20 + side)
+        size_w: int = max(60, dui_text_width("~999.9 GB", meta_font) + 8)
+        date_w: int = dui_text_width("88/88/8888", meta_font) + 12
         self.scroll_columns(ui, pane, row_h)
         other_wheel: int = ui.wheel_y
         ui.wheel_y = 0
@@ -4042,6 +4047,13 @@ class DesktopView:
             dvw_columns_count(ui, cv, len(column.rows))
             content_height: int = len(column.rows) * cv.row_h
             scrollbar_w: int = 10 if content_height > cv.h else 0
+            # Reserve the disclosure and scrollbar even on file rows so metadata stays aligned.
+            end_x: int = col_x + cv.col_w - 26 - scrollbar_w
+            extra: int = end_x - col_x - text_left - 100
+            show_size: bool = order.detail_columns & 1 != 0 and extra >= size_w
+            show_date: bool = order.detail_columns & 2 != 0 and extra >= date_w + (size_w if show_size else 0)
+            date_x: int = end_x - date_w
+            size_x: int = end_x - size_w - (date_w if show_date else 0)
             if len(column.rows) == 0 and (column.pending or column.message != ""):
                 message: str = tr("Đang đọc thư mục…") if column.pending else column.message
                 label(ui, col_x + 11, top + 10, cv.col_w - 22, message, self.small, MUTED)
@@ -4057,7 +4069,6 @@ class DesktopView:
                     outlined(ui, cv.cell_x + 3, cv.cell_y + 1, cv.cell_w - 6, cv.cell_h - 2, 7, ACTIVE if active_path or selected else BG, 0xFFE1DBF9 if active_path or selected else SOFT_LINE)
                 if selected or (active_path and cv.focused and lv == cv.focus_level):
                     rect(ui, cv.cell_x + 4, cv.cell_y + 7, 2, cv.cell_h - 14, 1, ACCENT)
-                side: int = DETAIL_ICON_SIZES[density]
                 file_icon(ui, cv.cell_x + 10, cv.cell_y + (cv.cell_h - side) // 2, row.entry.kind, side)
                 tail: int = 12 + scrollbar_w
                 if row.expandable():
@@ -4067,8 +4078,13 @@ class DesktopView:
                     color: int = tone(ui, ACCENT if active_path else MUTED)
                     ui.paint_line(chevron_x - 512, chevron_y - 896, chevron_x + 384, chevron_y, 336, 1, color)
                     ui.paint_line(chevron_x + 384, chevron_y, chevron_x - 512, chevron_y + 896, 336, 1, color)
-                text_left: int = max(37, 20 + side)
-                self.tagged_name(ui, row, cv.cell_x + text_left, cv.cell_y + (cv.cell_h - dui_text_height(row_font)) // 2, cv.col_w - text_left - tail, file_display_name(row.entry.name, row.entry.kind, show_extensions), row_font)
+                name_end: int = size_x - 4 if show_size else (date_x - 4 if show_date else cv.cell_x + cv.col_w - tail)
+                self.tagged_name(ui, row, cv.cell_x + text_left, cv.cell_y + (cv.cell_h - dui_text_height(row_font)) // 2, name_end - cv.cell_x - text_left, file_display_name(row.entry.name, row.entry.kind, order.show_extensions), row_font)
+                meta_y: int = cv.cell_y + (cv.cell_h - dui_text_height(meta_font)) // 2
+                if show_size and size_x + size_w > clipped_x and size_x < clipped_x + clipped_w:
+                    label(ui, size_x, meta_y, size_w - 8, self.detail_cell_text(row, 0), meta_font, MUTED)
+                if show_date and date_x + date_w > clipped_x and date_x < clipped_x + clipped_w:
+                    label(ui, date_x, meta_y, date_w - 8, self.detail_cell_text(row, 1), meta_font, MUTED)
             if scrollbar_w > 0:
                 bar: int = ui.make_id("column-scroll-" + str(lv))
                 cv.scrolls[lv] = ui.scrollbar(bar, False, col_x + cv.col_w - scrollbar_w - 1, cv.y, scrollbar_w, cv.h, content_height, cv.h, cv.scrolls[lv])

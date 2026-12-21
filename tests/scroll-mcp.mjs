@@ -1,7 +1,7 @@
 
 import assert from "node:assert/strict";
 import {spawn,execFile} from "node:child_process";
-import {mkdtemp,mkdir,writeFile} from "node:fs/promises";
+import {mkdtemp,mkdir,utimes,writeFile} from "node:fs/promises";
 import {join,resolve} from "node:path";
 import {createInterface} from "node:readline";
 import {setTimeout as pause} from "node:timers/promises";
@@ -26,6 +26,7 @@ const testDensity = process.env.TIGR_TEST_DENSITY === "1";
 const testVolumes = process.env.TIGR_TEST_VOLUME_USAGE === "1";
 const testPaneLocations = process.env.TIGR_TEST_PANE_LOCATIONS === "1";
 const testAppearance = process.env.TIGR_TEST_APPEARANCE === "1";
+const testColumnMetadata = process.env.TIGR_TEST_COLUMN_METADATA === "1";
 const wheelEvent = process.env.TIGR_X11_WHEEL_EVENT;
 const folders = Array.from({length:7}, (_, index) => "level-" + (index + 1));
 const rowName = index => "row-" + String(index).padStart(String(rowCount - 1).length,"0") + ".txt";
@@ -40,6 +41,16 @@ if (testPan) {
   const deep = join(root,...folders);
   await mkdir(deep,{recursive:true});
   await writeFile(join(deep,"deep-leaf.txt"),"horizontal scrolling fixture");
+}
+const metadataFile = "a-metadata.txt";
+const metadataFolder = "a-folder";
+if (testColumnMetadata) {
+  const path = join(root, metadataFile);
+  const modified = new Date(2022, 1, 17, 12);
+  await writeFile(path, Buffer.alloc(17 * 1024));
+  await utimes(path, modified, modified);
+  await mkdir(join(root, metadataFolder));
+  await writeFile(join(root, metadataFolder, "child.txt"), Buffer.alloc(29 * 1024));
 }
 if (testKeyboard || testSelectLoaded || testBranchReveal) {
   await mkdir(join(root,"A branch"));
@@ -192,6 +203,45 @@ async function verifyColumnPan(app, proof) {
   await clickColumnText(app,folders[0],"double");
   await until(app,w => w.some(x => x.y === 18 && x.label === folders[0] && x.state?.selected));
   proof.sameRowDoubleClickStillOpens = true;
+}
+
+async function verifyColumnMetadata(app) {
+  const file = w => w.painted && w.label === metadataFile && w.x >= 196 && w.x < 500;
+  const folder = w => w.painted && w.label === metadataFolder && w.x >= 196 && w.x < 500;
+  const field = (widgets, value, row = file) => {
+    const name = widgets.find(row);
+    return name && widgets.find(w => w.painted && w.label === value &&
+      w.x > name.x && w.x < name.x + 290 && Math.abs(w.y - name.y) <= 3);
+  };
+  const size = "17 KB", date = "17/02/2022";
+  await hit(app, "Columns");
+  await hit(app, "Preview");
+  const wide = await until(app, w => field(w, size) && field(w, date)).catch(async error => {
+    const firstRowText = (await rpc(app)).filter(w => w.painted && w.y >= 231 && w.y < 256 && w.x > 184);
+    throw new Error(`Miller metadata paint: ${JSON.stringify(firstRowText)}`, {cause:error});
+  });
+  assert(field(wide, size).x < field(wide, date).x);
+
+  await hit(app, "View", w => w.y < 175);
+  await hit(app, "Size column ✓");
+  await until(app, w => field(w, date) && !field(w, size));
+  await hit(app, "View", w => w.y < 175);
+  await hit(app, "Size column");
+  await until(app, w => field(w, size));
+
+  await until(app, w => field(w, "29 KB", folder), 300);
+  await hit(app, "⌄", w => w.y < 58);
+  await hit(app, "Settings");
+  await hit(app, "File browsing");
+  await hit(app, "Calculate folder sizes");
+  await hit(app, "Close settings");
+  await until(app, w => w.some(folder) && !field(w, "29 KB", folder));
+
+  await hit(app, "Split view");
+  const narrow = await until(app, w => w.some(file) && w.some(x => x.label === "Edit pane path" &&
+    x.state?.secondary === true) && !field(w, size) && !field(w, date));
+  assert(narrow.some(file), "The filename must stay visible when a narrow column omits metadata");
+  return {file: metadataFile, size, date, folderSize: "29 KB", sizeOption: true, narrowName: true};
 }
 
 async function verifyKeyboard(app) {
@@ -657,6 +707,11 @@ try {
     const result = await verifyAppearance(app);
     await writeFile(join(output,"appearance-mcp.json"), JSON.stringify(result, null, 2));
     console.log("PASS desktop appearance lookup, explicit overrides and restart persistence.");
+  } else if (testColumnMetadata) {
+    const result = await verifyColumnMetadata(app);
+    await close(app);
+    await writeFile(join(output,"column-metadata-mcp.json"), JSON.stringify(result, null, 2));
+    console.log("PASS Miller metadata, View options and readable narrow columns.");
   } else if (testPaneLocations) {
     const result = await verifyPaneLocations(app);
     await close(app);
