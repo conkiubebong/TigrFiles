@@ -321,6 +321,8 @@ class DesktopView:
     settings_page: int
     address_edit: bool
     address_focus: bool
+    address_inline: bool
+    address_second: bool
     address: str
     filter_id: int
     address_id: int
@@ -447,6 +449,8 @@ class DesktopView:
         self.settings_page = 0
         self.address_edit = False
         self.address_focus = False
+        self.address_inline = False
+        self.address_second = False
         self.address = ""
         self.filter_id = 0
         self.address_id = 0
@@ -1448,10 +1452,7 @@ class DesktopView:
                     step: int = 1 if id == "next-tab" else -1
                     self.activate((self.active + step + len(self.tabs)) % len(self.tabs))
                 elif id == "address":
-                    pane: DesktopPane = self.selected_pane()
-                    self.address = pane.location if tag_location(pane.location) else host.path_join(self.root, pane.location) if pane.location != "" else self.root
-                    self.address_edit = True
-                    self.address_focus = True
+                    self.begin_address_edit(self.selected_pane(), self.preview_second, False)
                 elif id == "history":
                     self.open_history(ui)
                     return
@@ -1747,26 +1748,9 @@ class DesktopView:
                 self.search.invalidate()
             pane.refresh()
         path_end: int = width - 359 if width >= 810 else width - 208 if width >= 620 else width - 12
-        if self.address_edit:
-            if ui.raw_key_downs(DUI_KEY_ESCAPE) > 0 and not ui.popup_is_open("##navigate-path##complete"):
-                self.address_edit = False
-            else:
-                opts: DinLineOpts = DinLineOpts()
-                opts.width_pt = max(32, (path_end - 161) * 1000 // max(1, ui.scale_permille))
-                opts.select_all_on_focus = True
-                ui.begin_at(161, 72, max(32, path_end - 161))
-                id: int = ui.make_id("##navigate-path")
-                self.address_id = id
-                if self.address_focus:
-                    ui.request_focus(id)
-                    self.address_focus = False
-                paths: list[str] = [host.path_join(self.root, place) for place in self.recent]
-                history: DinCompleterOpts = self.history_options(paths)
-                self.address = din_combo_edit(ui, "##navigate-path", self.address, opts, history)
-                ui.inspect_label(ui.last.id, tr("Nhập đường dẫn"))
-                ui.end_at()
-                if opts.submitted or history.accepted:
-                    self.open_address(self.selected_pane())
+        if self.address_edit and not self.address_inline:
+            target: DesktopPane = self.splits[primary.tab_id].pane if self.address_second and primary.tab_id in self.splits and self.splits[primary.tab_id].enabled else primary
+            self.draw_address_input(ui, target, 161, 72, max(32, path_end - 161))
         else:
             outlined(ui, 161, 69, path_end - 161, 34, 9, FIELD, LINE)
             root_w: int = min(dui_text_width(tr("Gốc"), self.font) + 19, path_end - 172)
@@ -1816,8 +1800,43 @@ class DesktopView:
                 self.splits[primary.tab_id] = TabSplit(self.root, primary.location)
             self.splits[primary.tab_id].enabled = not paired
             self.preview_second = False
+            self.address_edit = False
         if width >= 620 and action(ui, "preview-pane", tr("Xem trước"), width - 105, 70, 92, 32, self.small, self.show_preview):
             self.show_preview = not self.show_preview
+
+    def absolute_location(self, pane: DesktopPane) -> str:
+        """Keep virtual tag addresses distinct from filesystem paths."""
+        return pane.location if tag_location(pane.location) else host.path_join(self.root, pane.location) if pane.location != "" else self.root
+
+    def begin_address_edit(self, pane: DesktopPane, secondary: bool, inline: bool) -> None:
+        """Bind the edit to the pane that opened it."""
+        self.address = self.absolute_location(pane)
+        self.address_edit = True
+        self.address_focus = True
+        self.address_second = secondary
+        self.address_inline = inline
+
+    def draw_address_input(self, ui: Ui, pane: DesktopPane, x: int, y: int, width: int) -> None:
+        """Share the native edit, history and validation across address bars."""
+        if ui.raw_key_downs(DUI_KEY_ESCAPE) > 0 and not ui.popup_is_open("##navigate-path##complete"):
+            self.address_edit = False
+            return
+        opts: DinLineOpts = DinLineOpts()
+        opts.width_pt = max(32, width * 1000 // max(1, ui.scale_permille))
+        opts.select_all_on_focus = True
+        ui.begin_at(x, y, width)
+        id: int = ui.make_id("##navigate-path")
+        self.address_id = id
+        if self.address_focus:
+            ui.request_focus(id)
+            self.address_focus = False
+        paths: list[str] = [host.path_join(self.root, place) for place in self.recent]
+        history: DinCompleterOpts = self.history_options(paths)
+        self.address = din_combo_edit(ui, "##navigate-path", self.address, opts, history)
+        ui.inspect_label(ui.last.id, tr("Nhập đường dẫn"))
+        ui.end_at()
+        if opts.submitted or history.accepted:
+            self.open_address(pane)
 
     def open_address(self, pane: DesktopPane) -> None:
         """Open a workspace folder or a named tag from the location field."""
@@ -1825,7 +1844,10 @@ class DesktopView:
             self.tags.store.refresh()
             name: str = tag_name(self.address).strip().lower()
             if name in self.tags.store.tags:
-                self.show_tag(self.tags.store.tags[name].name, 0)
+                pane.enter(TAG_PREFIX + self.tags.store.tags[name].name)
+                if pane.mode == 3:
+                    pane.mode = 0
+                self.preview_second = self.address_second
                 self.address_edit = False
             else:
                 pane.error = tr("Thẻ không còn tồn tại.")
@@ -1846,6 +1868,7 @@ class DesktopView:
             if pane.mode == 3:
                 pane.mode = 0
             pane.enter(relative)
+            self.preview_second = self.address_second
             self.address_edit = False
         except Exception:
             pane.error = tr("Không mở được đường dẫn. Hãy chọn thư mục trong phạm vi gốc.")
@@ -2938,7 +2961,10 @@ class DesktopView:
             self.poll_inline(pane, branch_job)
         elif not pane.rows_loaded or pane.mode != 2:
             branch_job.poll("", self.root, "", "listing")
-        label(ui, x + 20, 169 + dy, width - (155 if pane.mode != 3 and width >= 220 else 36), path_label, self.small, MUTED)
+        if has_second and pane.mode != 3:
+            self.draw_pane_path(ui, pane, x + 17, 164 + dy, width - (151 if width >= 220 else 35), secondary)
+        else:
+            label(ui, x + 20, 169 + dy, width - (155 if pane.mode != 3 and width >= 220 else 36), path_label, self.small, MUTED)
         if bar != 0:
             bar_y: int = 195 + dy if bar == 1 else content_height - 34
             self.draw_folder_bar(ui, pane, x, bar_y, width, secondary)
@@ -2993,6 +3019,51 @@ class DesktopView:
         ui.pop_clip()
         self.draw_file_menu(ui, pane, secondary, has_second)
         ui.pop_id()
+
+    def draw_pane_path(self, ui: Ui, pane: DesktopPane, x: int, y: int, width: int, secondary: bool) -> None:
+        """Provide a local address and workspace locations in each split pane."""
+        if self.address_edit and self.address_inline and self.address_second == secondary:
+            self.draw_address_input(ui, pane, x, y, width)
+            return
+        outlined(ui, x, y, width, 28, 7, FIELD, LINE)
+        path: str = pane.location if pane.location != "" else self.root
+        if action(ui, "pane-path", path, x + 2, y + 1, width - 27, 26, self.small, access_name=tr("Sửa đường dẫn của khung")):
+            self.preview_second = secondary
+            self.begin_address_edit(pane, secondary, True)
+        ui.inspect_str(ui.last.id, "path", self.absolute_location(pane))
+        ui.inspect_bool(ui.last.id, "secondary", secondary)
+        ui.tooltip(self.absolute_location(pane))
+        if action(ui, "pane-places", "⌄", x + width - 24, y + 1, 23, 26, self.small, access_name=tr("Vị trí của khung")):
+            self.preview_second = secondary
+            ui.open_popup("pane-places-menu")
+        if ui.begin_popup("pane-places-menu"):
+            destination: str = chr(0)
+            if ui.menu_item_enabled(tr("Về thư mục gốc"), pane.location != ""):
+                destination = ""
+            ancestor: str = "" if tag_location(pane.location) else parent_path(pane.location)
+            shown: list[str] = ["", pane.location]
+            for step in range(5):
+                if ancestor == "":
+                    break
+                if ui.menu_item(ancestor):
+                    destination = ancestor
+                shown.append(ancestor)
+                ancestor = parent_path(ancestor)
+            if len(self.pins) + len(self.recent) > 0:
+                ui.menu_separator()
+                for place in self.pins + self.recent[:4]:
+                    if place not in shown:
+                        if ui.menu_item(place):
+                            destination = place
+                        shown.append(place)
+            if destination != chr(0):
+                self.preview_second = secondary
+                self.address_edit = False
+                if destination == "" or folder_available(self.root, destination):
+                    pane.enter(destination)
+                else:
+                    self.files.notice = tr("Vị trí không còn truy cập được.")
+            ui.end_popup()
 
     def draw_folder_bar(self, ui: Ui, pane: DesktopPane, x: int, y: int, width: int, secondary: bool) -> None:
         """Show one pane's loaded entries, cached folder total and common commands."""
@@ -4891,6 +4962,8 @@ class DesktopView:
         stack_room: int = height - 114
         min_stack: int = 270
         dual: bool = paired and (available >= 300 and stack_room >= 2 * min_stack if stacked else available >= 450)
+        if not dual and self.address_inline:
+            self.address_edit = False
         main_width: int = available
         main_height: int = height
         second: DesktopPane = pane

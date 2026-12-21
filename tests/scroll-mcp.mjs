@@ -23,6 +23,7 @@ const testTypeahead = process.env.TIGR_TEST_TYPEAHEAD === "1";
 const testPrecision = process.env.TIGR_TEST_PRECISE_SCROLL === "1";
 const testDensity = process.env.TIGR_TEST_DENSITY === "1";
 const testVolumes = process.env.TIGR_TEST_VOLUME_USAGE === "1";
+const testPaneLocations = process.env.TIGR_TEST_PANE_LOCATIONS === "1";
 const wheelEvent = process.env.TIGR_X11_WHEEL_EVENT;
 const folders = Array.from({length:7}, (_, index) => "level-" + (index + 1));
 const rowName = index => "row-" + String(index).padStart(String(rowCount - 1).length,"0") + ".txt";
@@ -47,6 +48,10 @@ const jumpName = "zqtest-giấy tờ.txt";
 if (testTypeahead) {
   await writeFile(join(root, "zqa-earlier.txt"), "same initial, different prefix");
   await writeFile(join(root, jumpName), "selected by prefix");
+}
+if (testPaneLocations) {
+  await mkdir(join(root, "zqtest"));
+  await writeFile(join(root, "zqtest", "Pane destination.txt"), "independent path");
 }
 const apps=[];
 async function x11id() {
@@ -444,6 +449,37 @@ async function verifyVolumes(app) {
   return results;
 }
 
+async function verifyPaneLocations(app) {
+  const inPane = (widgets, secondary, path) => widgets.some(widget => widget.label === "Edit pane path" &&
+    widget.enabled && widget.state?.secondary === secondary && widget.state?.path === path);
+  const inspectPaths = (leftPath, rightPath) => until(app, w => inPane(w, false, leftPath) && inPane(w, true, rightPath));
+  await hit(app, "Split view");
+  await inspectPaths(root, root);
+  await hit(app, "Edit pane path", w => w.state?.secondary === true);
+  await until(app, w => w.some(widget => widget.label === "Enter a path" && widget.x > 500 && widget.focused));
+  await perform(app, "query");
+  await until(app, w => w.some(widget => widget.label === "Enter a path" && widget.state?.value === "zqtest"));
+  await perform(app, "key", windows ? 13 : 0xff0d);
+  await inspectPaths(root, join(root, "zqtest"));
+  await until(app, w => w.some(widget => widget.label === "Pane destination.txt" && widget.x > 500));
+
+  await hit(app, "Pane locations", w => w.x > 580);
+  await hit(app, "Go to workspace root");
+  await inspectPaths(root, root);
+  await hit(app, "Pane locations", w => w.x < 580);
+  await hit(app, "zqtest");
+  await inspectPaths(join(root, "zqtest"), root);
+
+  await hit(app, "View", w => w.y < 175);
+  await hit(app, "Stack panes");
+  await hit(app, "Edit pane path", w => w.state?.secondary === true && w.y > 375);
+  await until(app, w => w.some(widget => widget.label === "Enter a path" && widget.y > 375 && widget.focused));
+  await perform(app, "query");
+  await perform(app, "key", windows ? 13 : 0xff0d);
+  await inspectPaths(join(root, "zqtest"), join(root, "zqtest"));
+  return {rightPathEdit:true, rightRootMenu:true, leftRememberedLocation:true, stackedPathEdit:true, otherPanePreserved:true};
+}
+
 const proof = {rowCount};
 async function verifyScroll(app) {
   await waitOffset(app,fileList,s => s.offset_pixels === 0);
@@ -539,6 +575,11 @@ try {
     await close(app);
     await writeFile(join(output,"catalog-100k-mcp.json"),JSON.stringify(result,null,2));
     console.log("PASS native Details loaded all 100000 entries and navigated to the last row.");
+  } else if (testPaneLocations) {
+    const result = await verifyPaneLocations(app);
+    await close(app);
+    await writeFile(join(output,"pane-locations-mcp.json"), JSON.stringify(result, null, 2));
+    console.log("PASS independent split-pane addresses and location menus.");
   } else if (testVolumes) {
     const result = await verifyVolumes(app);
     await close(app);
