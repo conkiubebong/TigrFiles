@@ -12,6 +12,7 @@ assert.equal(args.length,4,"Pass the packaged binary, native input helper, MCP a
 const [binary,helper,bridge,output]=args.map(x=>resolve(x));
 const windows=process.platform==="win32";
 const qa=await mkdtemp(join(output,"mcp-scroll-"));
+const outside=join(qa,"outside-workspace");
 const catalogRoot = process.env.TIGR_LARGE_CATALOG_ROOT;
 const root=catalogRoot ? resolve(catalogRoot) : join(qa,"workspace"), state=join(qa,"state");
 const rowCount = process.env.TIGR_SCROLL_LARGE_FIXTURE === "1" ? 5201 : 220;
@@ -52,6 +53,8 @@ if (testTypeahead) {
 if (testPaneLocations) {
   await mkdir(join(root, "zqtest"));
   await writeFile(join(root, "zqtest", "Pane destination.txt"), "independent path");
+  await mkdir(outside);
+  await writeFile(join(outside, "Outside window.txt"), "new workspace");
 }
 const apps=[];
 async function x11id() {
@@ -59,7 +62,8 @@ async function x11id() {
   return reply.stdout.trim();
 }
 async function open(location = root) {
-  const child=spawn(binary,[location,"--inspect","0"],{windowsHide:true,stdio:["ignore","pipe","inherit"],env:{...process.env,TIGR_FILES_LANGUAGE:"en",LOCALAPPDATA:state,XDG_STATE_HOME:state}});
+  const home = testPaneLocations ? {USERPROFILE:outside, HOME:outside} : {};
+  const child=spawn(binary,[location,"--inspect","0"],{windowsHide:true,stdio:["ignore","pipe","inherit"],env:{...process.env,...home,TIGR_FILES_LANGUAGE:"en",LOCALAPPDATA:state,XDG_STATE_HOME:state}});
   const app={child,pid:child.pid,log:""};
   apps.push(app);
   child.stdout.on("data", chunk=>app.log += chunk);
@@ -477,7 +481,28 @@ async function verifyPaneLocations(app) {
   await perform(app, "query");
   await perform(app, "key", windows ? 13 : 0xff0d);
   await inspectPaths(join(root, "zqtest"), join(root, "zqtest"));
-  return {rightPathEdit:true, rightRootMenu:true, leftRememberedLocation:true, stackedPathEdit:true, otherPanePreserved:true};
+
+  await hit(app, "Pane locations", w => w.y > 375);
+  await hit(app, "Drives and folders…");
+  await hit(app, "Use " + outside);
+  await hit(app, "Open location");
+  let newWindow;
+  for (let i = 0; i < 100 && !newWindow; i++) {
+    newWindow = app.log.match(/Workspace Tab window ready (\d+) Inspector port (\d+) token ([a-f0-9]+)/);
+    if (!newWindow) await pause(80);
+  }
+  assert(newWindow, "The outside workspace should acknowledge a separate window");
+  const [, pid, port, token] = newWindow;
+  const child = {pid:Number(pid), port, token};
+  if (!windows) child.xid = await x11id();
+  try {
+    await until(child, w => w.some(widget => widget.label === "Outside window.txt" && widget.enabled));
+    await inspectPaths(join(root, "zqtest"), join(root, "zqtest"));
+  } finally {
+    if (child.peer) child.peer.stdin.end();
+    await perform(child, "close");
+  }
+  return {rightPathEdit:true, rightRootMenu:true, leftRememberedLocation:true, stackedPathEdit:true, outsideWorkspaceWindow:true, otherPanePreserved:true};
 }
 
 const proof = {rowCount};
@@ -579,7 +604,7 @@ try {
     const result = await verifyPaneLocations(app);
     await close(app);
     await writeFile(join(output,"pane-locations-mcp.json"), JSON.stringify(result, null, 2));
-    console.log("PASS independent split-pane addresses and location menus.");
+    console.log("PASS split-pane addresses, location menus and an outside workspace window without changing either pane.");
   } else if (testVolumes) {
     const result = await verifyVolumes(app);
     await close(app);

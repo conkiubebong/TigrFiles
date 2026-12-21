@@ -136,7 +136,7 @@ Chọn **Settings → Row density** cho mặc định chung, hoặc chọn **Ext
 
 Mở **This PC** ở thanh bên trái để xem thanh dung lượng của từng ổ. Phần tô màu biểu thị dung lượng đã dùng và chuyển đỏ khi còn dưới 10% trống. Dòng dưới thanh cho biết dung lượng còn trống. Di chuột lên ổ để xem số đã dùng, còn trống và tổng dung lượng. Tigr chỉ hỏi dung lượng của các ổ đang hiện và làm mới ở tiến trình nền.
 
-Trong **Split view**, bấm đường dẫn ngay trên khung muốn điều hướng. Nhập đường dẫn tương đối hoặc đường dẫn tuyệt đối trong không gian làm việc. Nút cạnh đường dẫn mở menu về thư mục gốc, thư mục cha, vị trí đã ghim và thư mục vừa mở. Điều hướng ở một khung giữ nguyên thư mục đang mở ở khung bên kia.
+Trong **Split view**, bấm đường dẫn ngay trên khung muốn điều hướng. Nút cạnh đường dẫn mở menu về thư mục gốc, thư mục cha, vị trí đã ghim và thư mục vừa mở. Chọn **Drives and folders…** để chọn ổ hoặc nhập một thư mục. Vị trí trong cùng không gian làm việc mở ở khung đang thao tác. Đường dẫn tuyệt đối ngoài không gian làm việc mở trong cửa sổ mới và giữ nguyên cả hai khung cũ.
 
 Menu **Sort** cũng có **Hiện mục ẩn** và **Tính kích thước thư mục**. Details, Grid, Tiles và Content tính kích thước logic của thư mục hiển thị trong tiến trình nền, dùng lại kết quả trong 30 giây. Nút làm mới và các thao tác thay đổi tệp trong Tigr xóa cache. Phép tính bỏ qua liên kết và điểm gắn ổ bên trong thư mục, giới hạn 25.000 mục mỗi phép đo.
 
@@ -301,7 +301,7 @@ Trình phát dùng libmpv cho video có tiếng, nội dung ngoài giới hạn 
 
 ```powershell
 pwsh -File ./build.ps1
-Get-Content out/dist/SHA256SUMS-0.144.0
+Get-Content out/dist/SHA256SUMS-0.145.0
 ```
 
 Nếu checkout module nằm ở vị trí khác, truyền `-ModuleRoot` và `-HttpRepo`. Script kiểm SHA-256 của nguồn libwebp trước khi biên dịch bộ giải mã CPU đi kèm. Hai gói portable chứa bộ giải mã, tài sản giao diện, font DejaVu và thông báo giấy phép. Mỗi gói ghi phiên bản compiler, commit, target và thời điểm build trong `build.json`.

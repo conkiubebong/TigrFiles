@@ -151,7 +151,8 @@ def main() -> None:
     launch_search: bool = len(args) > 0 and args[0] == "--launcher"
     global_shortcut: bool = len(args) > 0 and args[0] == "--global-shortcut"
     detached_tab: bool = len(args) > 0 and args[0] == "--tab-window"
-    if select_target or show_folder or show_properties or browse_zip or launch_search or global_shortcut or detached_tab:
+    workspace_window: bool = len(args) > 0 and args[0] == "--workspace-window"
+    if select_target or show_folder or show_properties or browse_zip or launch_search or global_shortcut or detached_tab or workspace_window:
         args = args[1:]
     literal_path: bool = len(args) > 0 and args[0] == "--"
     if literal_path:
@@ -160,7 +161,7 @@ def main() -> None:
         print("Tigr Files " + BUILD_INFO)
         print("Usage: tigr-files [--select | --show-folder | --properties | --browse-zip | --launcher | --global-shortcut] [--] PATH [--inspect PORT | --smoke OUTPUT_PREFIX | --smoke-ops OUTPUT_PREFIX | --smoke-layout OUTPUT_PREFIX | --smoke-media OUTPUT_PREFIX | --smoke-batch OUTPUT_PREFIX]")
         return
-    if detached_tab and (not literal_path or (len(args) != 1 and (len(args) != 3 or args[1] != "--inspect"))):
+    if (detached_tab or workspace_window) and (not literal_path or (len(args) != 1 and (len(args) != 3 or args[1] != "--inspect"))):
         return
     root: str = ""
     launch_item: str = ""
@@ -170,7 +171,7 @@ def main() -> None:
         info = host.lstat(target_path)
         if not info.is_file() and not info.is_dir():
             raise ValueError("Choose an existing file or folder")
-        if (detached_tab or show_folder) and not info.is_dir():
+        if (detached_tab or show_folder or workspace_window) and not info.is_dir():
             return
         zip_path: bool = info.is_file() and host.path_ext(target_path).lower() == ".zip"
         if browse_zip and not zip_path:
@@ -202,7 +203,7 @@ def main() -> None:
     font_id: int = dui_fonts_load_file(font_path) if host.is_file(font_path) else -1
     app: DesktopView = DesktopView(root, font_id)
     app.updates.load()
-    if len(args) == 1 and not detached_tab and app.updates.check_on_start:
+    if len(args) == 1 and not detached_tab and not workspace_window and app.updates.check_on_start:
         app.updates.start(False, False)
     app.network.owner = clipboard_window(window)
     drop: NativeDrop = NativeDrop()
@@ -247,8 +248,10 @@ def main() -> None:
         app.tags.store.load(session, root)
     if smoke_session:
         prepare_session_smoke(app, args[1])
-    if launch_item != "" or show_folder:
+    if launch_item != "" or show_folder or workspace_window:
         app.reveal_on_launch(launch_item, launch_archive)
+        if workspace_window and app.tabs[app.active].mode == 3:
+            app.tabs[app.active].mode = 0
     layout: WorkspaceSmoke = WorkspaceSmoke(args[2] if smoke_layout else "")
     if smoke_layout and args[1] == "--smoke-choose-app":
         layout.choose_app()
@@ -390,7 +393,7 @@ def main() -> None:
         present(window, pixels, ui.draw, app.media.images)
         app.confirm_tab_frame()
         count += 1
-        if detached_tab and count == 1:
+        if (detached_tab or workspace_window) and count == 1:
             print(TAB_WINDOW_READY + str(tab_window_pid()))
         if server.fd >= 0:
             poll_inspector(server, token, ui, pixels)

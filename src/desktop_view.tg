@@ -372,6 +372,7 @@ class DesktopView:
     search_all: bool
     location_input: str
     location_error: str
+    location_pane: DesktopPane | None
     location_presets: list[str]
     location_page: int
     machine_places: MachinePlaces
@@ -500,6 +501,7 @@ class DesktopView:
         self.search_all = False
         self.location_input = ""
         self.location_error = ""
+        self.location_pane = None
         self.location_presets = []
         self.location_page = 0
         self.machine_places = MachinePlaces()
@@ -1852,6 +1854,13 @@ class DesktopView:
             else:
                 pane.error = tr("Thẻ không còn tồn tại.")
             return
+        if self.address_inline and is_abs(self.address, host.IS_WINDOWS):
+            if self.open_pane_location(pane, self.address):
+                self.preview_second = self.address_second
+                self.address_edit = False
+            else:
+                pane.error = self.location_error
+            return
         try:
             relative: str = self.address.replace(host.SEP, "/")
             if is_abs(self.address, host.IS_WINDOWS):
@@ -1888,10 +1897,11 @@ class DesktopView:
         if self.tabs[self.active].mode == 3:
             self.tabs[self.active].clear_selection()
 
-    def open_locations(self, ui: Ui) -> None:
+    def open_locations(self, ui: Ui, pane: DesktopPane | None = None) -> None:
         """Open the location manager with fresh shortcuts from the host."""
         self.location_input = ""
         self.location_error = ""
+        self.location_pane = pane
         self.refresh_locations()
         ui.open_modal(LOCATIONS)
 
@@ -2127,14 +2137,42 @@ class DesktopView:
         self.requested_folder = folder
         return True
 
+    def open_pane_location(self, pane: DesktopPane, requested: str) -> bool:
+        """Navigate locally or let a new workspace validate an outside location."""
+        if not is_abs(requested, host.IS_WINDOWS) or chr(0) in requested:
+            self.location_error = tr("Hãy chọn thư mục có thể truy cập bằng đường dẫn tuyệt đối.")
+            return False
+        target: str = requested.replace("/", host.SEP) if host.IS_WINDOWS else requested
+        if nested_path(self.root, target):
+            target = self.location_path(target)
+            if target == "":
+                return False
+            if nested_path(self.root, target):
+                prefix: str = self.root if self.root.endswith(host.SEP) else self.root + host.SEP
+                relative: str = "" if same_path(self.root, target) else target[len(prefix):].replace(host.SEP, "/")
+                if not folder_available(self.root, relative):
+                    self.location_error = tr("Vị trí không còn truy cập được.")
+                    return False
+                pane.enter(relative)
+                if pane.mode == 3:
+                    pane.mode = 0
+                return True
+        if not self.tab_windows.start_workspace(target):
+            self.location_error = tr("Không mở được cửa sổ mới.")
+            return False
+        return True
+
     def draw_location_manager(self, ui: Ui, pane: DesktopPane) -> None:
         """Manage optional search roots and open folders as separate workspaces."""
         if not ui.begin_modal(LOCATIONS, 600):
+            if not ui.modal_is_open(LOCATIONS):
+                self.location_pane = None
             return
         ui.label(tr("Thư mục gốc hiện tại"))
         ui.label_fit(self.root, 0)
         ui.separator()
-        ui.label(tr("Mở một vị trí hoặc thêm vào phạm vi tìm kiếm"))
+        pane_picker: bool = self.location_pane is not None
+        ui.label(tr("Vị trí ngoài không gian làm việc mở trong cửa sổ mới.") if pane_picker else tr("Mở một vị trí hoặc thêm vào phạm vi tìm kiếm"))
         opts: DinLineOpts = DinLineOpts()
         opts.placeholder = tr("Đường dẫn tuyệt đối đến thư mục")
         opts.clear_button = True
@@ -2146,7 +2184,7 @@ class DesktopView:
         ui.begin_disabled(self.location_input == "")
         if ui.button(tr("Mở vị trí")) or opts.submitted:
             requested = self.location_input
-        if ui.button(tr("Thêm vào tìm kiếm")):
+        if not pane_picker and ui.button(tr("Thêm vào tìm kiếm")):
             path: str = self.location_path(self.location_input)
             if path != "":
                 if self.remember_search_place(path):
@@ -2159,30 +2197,8 @@ class DesktopView:
         ui.end_row()
         if self.location_error != "":
             ui.label_fit(self.location_error, 0)
-        ui.separator()
-        ui.label(tr("Vị trí tìm kiếm bổ sung"))
-        if len(self.search_locations) == 0:
-            ui.label(tr("Chưa thêm vị trí."))
-        elif ui.button(tr("Chỉ tìm trong thư mục gốc") if self.search_all else tr("Tìm cả các vị trí đã thêm")):
-            self.search_all = not self.search_all
-            self.update_search_scope()
-        remove: int = -1
-        for index in range(len(self.search_locations)):
-            place: str = self.search_locations[index]
-            ui.push_id_int(index)
-            ui.begin_row()
-            if ui.button(tr("Chọn")):
-                self.location_input = place
-            if ui.button(tr("Bỏ")):
-                remove = index
-            ui.label_fit(place, 0)
-            ui.end_row()
-            ui.pop_id()
-        if remove >= 0:
-            self.search_locations = self.search_locations[0:remove] + self.search_locations[remove + 1:]
-            if len(self.search_locations) == 0:
-                self.search_all = False
-            self.update_search_scope()
+        if not pane_picker:
+            self.draw_search_location_settings(ui)
         ui.separator()
         ui.label(tr("Lối tắt hệ thống"))
         if ui.button(tr("Cập nhật ổ đĩa")):
@@ -2209,19 +2225,51 @@ class DesktopView:
         closed: bool = ui.button(tr("Đóng vị trí"))
         ui.end_row()
         if requested != "":
-            target: str = self.location_path(requested)
-            if target != "":
-                if same_path(self.root, target):
-                    pane.enter("")
-                    pane.mode = 0
-                    closed = True
-                elif self.request_workspace(target):
-                    closed = True
-                else:
-                    self.location_error = tr("Hãy đợi thao tác hiện tại hoàn tất.")
+            pane_target: DesktopPane | None = self.location_pane
+            if pane_target is not None:
+                closed = self.open_pane_location(pane_target, requested)
+            else:
+                target: str = self.location_path(requested)
+                if target != "":
+                    if same_path(self.root, target):
+                        pane.enter("")
+                        pane.mode = 0
+                        closed = True
+                    elif self.request_workspace(target):
+                        closed = True
+                    else:
+                        self.location_error = tr("Hãy đợi thao tác hiện tại hoàn tất.")
         if closed:
+            self.location_pane = None
             ui.close_modal()
         ui.end_modal()
+
+    def draw_search_location_settings(self, ui: Ui) -> None:
+        """Show the search scope controls only in the workspace location manager."""
+        ui.separator()
+        ui.label(tr("Vị trí tìm kiếm bổ sung"))
+        if len(self.search_locations) == 0:
+            ui.label(tr("Chưa thêm vị trí."))
+        elif ui.button(tr("Chỉ tìm trong thư mục gốc") if self.search_all else tr("Tìm cả các vị trí đã thêm")):
+            self.search_all = not self.search_all
+            self.update_search_scope()
+        remove: int = -1
+        for index in range(len(self.search_locations)):
+            place: str = self.search_locations[index]
+            ui.push_id_int(index)
+            ui.begin_row()
+            if ui.button(tr("Chọn")):
+                self.location_input = place
+            if ui.button(tr("Bỏ")):
+                remove = index
+            ui.label_fit(place, 0)
+            ui.end_row()
+            ui.pop_id()
+        if remove >= 0:
+            self.search_locations = self.search_locations[0:remove] + self.search_locations[remove + 1:]
+            if len(self.search_locations) == 0:
+                self.search_all = False
+            self.update_search_scope()
 
     def open_machine_place(self, pane: DesktopPane, row: MachineTreeRow, new_tab: bool) -> None:
         """Navigate within the current workspace or switch to the selected volume."""
@@ -3063,6 +3111,10 @@ class DesktopView:
                     pane.enter(destination)
                 else:
                     self.files.notice = tr("Vị trí không còn truy cập được.")
+            ui.menu_separator()
+            if ui.menu_item(tr("Ổ đĩa và thư mục…")):
+                self.preview_second = secondary
+                self.open_locations(ui, pane)
             ui.end_popup()
 
     def draw_folder_bar(self, ui: Ui, pane: DesktopPane, x: int, y: int, width: int, secondary: bool) -> None:

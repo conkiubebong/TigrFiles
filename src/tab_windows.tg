@@ -12,6 +12,7 @@ from folder_order import FILE_VIEW_FIELDS
 TAB_WINDOW_HEADER = "TIGR-FILES-TAB-1"
 TAB_WINDOW_READY = "Tab window ready "
 MAX_TAB_WINDOWS = 16
+WORKSPACE_WINDOW = -2
 
 def tab_window_state(root: str) -> list[str]:
     """Read the state handed to a newly launched native window."""
@@ -74,15 +75,23 @@ class TabWindows:
 
     def start(self, root: str, tab: int, snapshot: str) -> bool:
         """Start the exact running executable with an independent process lifetime."""
+        return self.launch(root, tab, snapshot)
+
+    def start_workspace(self, path: str) -> bool:
+        """Open an independent workspace without handing off an existing tab."""
+        return self.launch(path, WORKSPACE_WINDOW, "", True)
+
+    def launch(self, root: str, tab: int, snapshot: str, workspace: bool = False) -> bool:
         payload: list[int] = utf8(TAB_WINDOW_HEADER + "\n" + snapshot)
         if len(self.jobs) >= MAX_TAB_WINDOWS or self.pending(tab) or len(payload) > MAX_STATE:
             return False
         try:
             command: ProcCommand = ProcCommand(host.module_path())
-            command.args = ["--tab-window", "--", root]
+            command.args = ["--workspace-window" if workspace else "--tab-window", "--", root]
             if self.inspect:
                 command.args += ["--inspect", "0"]
-            command.input(payload)
+            if not workspace:
+                command.input(payload)
             command.kill_tree = False
             command.max_output = 4096
             self.jobs.append(TabWindowJob(tab, snapshot, proc_spawn(command)))
@@ -105,7 +114,7 @@ class TabWindows:
                         if self.inspect:
                             for diagnostic in reply[:-1]:
                                 if diagnostic.startswith("Inspector port "):
-                                    print("Detached " + line + " " + diagnostic)
+                                    print(("Workspace " if job.tab == WORKSPACE_WINDOW else "Detached ") + line + " " + diagnostic)
                 if job.ready or not alive or now >= job.deadline:
                     job.pending = False
                     completed.append(job)
