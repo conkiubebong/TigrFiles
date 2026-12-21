@@ -4,7 +4,7 @@ from app_locale import initialize_locale, tr
 import sys
 from build_info import BUILD_INFO
 import browser_host as host
-from native_window import UiWindow, clipboard_window, drop_handle, poll_global_shortcut, present, set_global_shortcut, tigr_volume_watch_poll, tigr_volume_watch_start, tigr_volume_watch_stop
+from native_window import UiWindow, clipboard_window, drop_handle, poll_global_shortcut, present, release_window_icons, set_global_shortcut, set_window_icon, tigr_volume_watch_poll, tigr_volume_watch_start, tigr_volume_watch_stop
 from native_clipboard import clipboard_worker
 from native_drop import NativeDrop
 from daomaiui.core.context import Ui
@@ -69,6 +69,10 @@ def main() -> None:
     """Open the platform window and render the shared DaoMaiUI workspace."""
     initialize_locale()
     args: list[str] = sys.argv[1:] if host.IS_WINDOWS else sys.argv
+    if len(args) == 0 and host.IS_WINDOWS:
+        home: str = host.environment_value("USERPROFILE")
+        if home != "":
+            args = [home]
     if len(args) == 2 and args[0] == "--update-worker":
         run_update_worker(args[1])
         return
@@ -179,7 +183,9 @@ def main() -> None:
     if not window.open("Tigr Files", 1240, 780):
         print("No native display. Run the Web launcher instead.")
         return
-    font_path: str = host.path_join(host.path_dir(host.module_path()), "assets/DejaVuSans.ttf")
+    assets: str = host.path_join(host.path_dir(host.module_path()), "assets")
+    icons: list[int] = set_window_icon(window, host.path_join(assets, "tigr-files.ico"))
+    font_path: str = host.path_join(assets, "DejaVuSans.ttf")
     font_id: int = dui_fonts_load_file(font_path) if host.is_file(font_path) else -1
     app: DesktopView = DesktopView(root, font_id)
     app.updates.load()
@@ -499,5 +505,6 @@ def main() -> None:
     if watch_volumes:
         tigr_volume_watch_stop(volume_handle)
     window.close()
+    release_window_icons(icons)
 
 main()

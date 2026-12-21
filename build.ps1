@@ -8,6 +8,19 @@ param(
 
 $ErrorActionPreference = "Stop"
 $PSNativeCommandUseErrorActionPreference = $true
+
+function Set-WindowsDesktopSubsystem([string]$Path) {
+    $bytes = [IO.File]::ReadAllBytes($Path)
+    if ($bytes.Length -lt 256 -or [BitConverter]::ToUInt16($bytes, 0) -ne 0x5a4d) { throw 'Expected a Windows PE image' }
+    $header = [BitConverter]::ToInt32($bytes, 60)
+    if ($header -lt 64 -or $header -gt ($bytes.Length - 94) -or [BitConverter]::ToUInt32($bytes, $header) -ne 0x4550 -or
+        [BitConverter]::ToUInt16($bytes, $header + 24) -ne 0x20b -or [BitConverter]::ToUInt16($bytes, $header + 92) -ne 3) {
+        throw 'Expected a PE32+ console executable from DaoMai'
+    }
+    # IMAGE_SUBSYSTEM_WINDOWS_GUI. Leave the compiler's executable and imports intact.
+    $bytes[$header + 92] = 2
+    [IO.File]::WriteAllBytes($Path, $bytes)
+}
 Push-Location -LiteralPath $PSScriptRoot
 try {
     if (-not $IsLinux -or [System.Runtime.InteropServices.RuntimeInformation]::OSArchitecture -ne 'X64') {
@@ -24,7 +37,7 @@ try {
     $toolchain = (& $compiler --version | Select-Object -First 1).Trim()
     if ($toolchain -ne $requested.toolchain) { throw "Cần $($requested.toolchain). Đang dùng $toolchain" }
 
-    $version = "0.133.0"
+    $version = "0.134.0"
     $output = (New-Item -ItemType Directory -Path out/dist -Force).FullName
     $stageRoot = (New-Item -ItemType Directory -Path "out/stage/$version" -Force).FullName
     $cache = (New-Item -ItemType Directory -Path out/sources -Force).FullName
@@ -142,6 +155,10 @@ try {
         $desktopName = if ($windows) { "tigr-files.exe" } else { "tigr-files-bin" }
         & $compiler build src/main.tg --target $target --path $compilerRoot --path $selector --path $stamp @include -o (Join-Path $stage $webName)
         & $compiler build src/desktop.tg --target $target --path $compilerRoot --path $selector --path $stamp @include -o (Join-Path $stage $desktopName)
+        if ($windows) {
+            Copy-Item -LiteralPath (Join-Path $stage $desktopName) -Destination (Join-Path $stage 'tigr-files-cli.exe') -Force
+            Set-WindowsDesktopSubsystem (Join-Path $stage $desktopName)
+        }
 
         sh "$PSScriptRoot/native/webp/build.sh" $webpArchive $webp.version $target $stage
 

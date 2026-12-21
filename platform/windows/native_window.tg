@@ -2,6 +2,36 @@ from daomaiui.platform.win32 import UiWindow
 from daomaiui.core.types import UiDrawList
 from daomaiui.render.raster import UiFramebuffer
 from daomaiui.render.images import UiImages
+from tigrfs_windows import _w
+
+@extern("C", dll="user32.dll", name="LoadImageW")
+def load_window_icon(instance: int, name: list[u16], kind: u32, width: i32, height: i32, flags: u32) -> int:
+    pass
+
+@extern("C", dll="user32.dll", name="SendMessageW")
+def send_window_icon(hwnd: int, message: u32, parameter: int, value: int) -> int:
+    pass
+
+@extern("C", dll="user32.dll")
+def DestroyIcon(icon: int) -> i32:
+    pass
+
+def set_window_icon(window: UiWindow, path: str) -> list[int]:
+    """Set separate title-bar and application icons on this window."""
+    name: list[u16] = _w(path)
+    icons: list[int] = []
+    for kind in range(2):
+        side: i32 = i32(16 if kind == 0 else 48)
+        icon: int = load_window_icon(0, name, u32(1), side, side, u32(16))
+        if icon != 0:
+            send_window_icon(window.hwnd(), u32(128), kind, icon)
+            icons.append(icon)
+    return icons
+
+def release_window_icons(icons: list[int]) -> None:
+    """Free icon handles after the owning window has closed."""
+    for icon in icons:
+        DestroyIcon(icon)
 
 def present(window: UiWindow, buffer: UiFramebuffer, draw: UiDrawList, images: UiImages) -> None:
     """Present a Win32 framebuffer with registered preview images."""

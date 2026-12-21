@@ -3,6 +3,13 @@ from daomaiui.core.types import UiDrawList
 from daomaiui.render.raster import UiFramebuffer, dui_render_images
 from daomaiui.render.images import UiImages
 
+def set_window_icon(window: UiWindow, path: str) -> list[int]:
+    """The packaged desktop entry supplies the Linux launcher icon."""
+    return []
+
+def release_window_icons(icons: list[int]) -> None:
+    pass
+
 def present(window: UiWindow, buffer: UiFramebuffer, draw: UiDrawList, images: UiImages) -> None:
     """Present a DaoMaiUI framebuffer through the X11 shim."""
     width: int = window.client_w()

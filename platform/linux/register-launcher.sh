@@ -210,7 +210,7 @@ temporary=$(mktemp -- "$directory/.tigr-files.XXXXXX")
 trap 'rm -f -- "$temporary"' EXIT
 {
     printf '%s\n' '[Desktop Entry]' 'Type=Application' 'Name=Tigr Files' \
-        "Exec=/bin/sh \"$escaped\" -- %f" 'Icon=system-file-manager' 'Terminal=false' \
+        "Exec=/bin/sh \"$escaped\" -- %f" "Icon=$bundle/assets/tigr-files.png" 'Terminal=false' \
         'Categories=System;FileManager;' 'MimeType=inode/directory;application/zip;' "$marker"
 } > "$temporary"
 chmod 644 "$temporary"

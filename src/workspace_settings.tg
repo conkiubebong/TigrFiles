@@ -75,7 +75,7 @@ class WorkspaceSettings:
         self.launcher_key = 0
         self.global_chord = GLOBAL_SHORTCUT_DEFAULT
         self.show_hidden = False
-        self.folder_sizes = False
+        self.folder_sizes = True
         self.transfer_mode = 0
 
     def restore_transfer_mode(self, fields: list[str]) -> None:

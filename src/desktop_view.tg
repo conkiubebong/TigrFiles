@@ -1554,9 +1554,10 @@ class DesktopView:
         self.tab_keys(ui)
         rect(ui, 0, 0, width, 58, 0, CHROME)
         rect(ui, 0, 57, width, 1, 0, LINE)
-        rect(ui, 16, 15, 28, 28, 9, ACCENT)
-        outlined(ui, 23, 22, 10, 9, 2, ACCENT, 0xFFF0EAFF)
-        outlined(ui, 28, 26, 10, 9, 2, ACCENT, 0xFFF0EAFF)
+        rect(ui, 16, 15, 28, 28, 8, 0xFF5142AA)
+        rect(ui, 22, 22, 8, 6, 2, 0xFFDED7FF)
+        rect(ui, 22, 25, 16, 11, 3, 0xFFF6F2FF)
+        rect(ui, 25, 27, 10, 2, 1, 0xFFDED7FF)
         label(ui, 54, 21, 78, "Tigr Files", self.small, INK)
         strip: TabStrip = TabStrip(tab_strip_room(width), len(self.tabs), self.pinned_tab_count(), self.tab_first, self.active)
         self.tab_first = strip.first_regular
@@ -1570,18 +1571,18 @@ class DesktopView:
             active: bool = i == self.active
             body_w: int = tab_w - (8 if pane.pinned else 33)
             if active:
-                ui.paint_rrect4(x * 256, 11 * 256, (tab_w - 3) * 256, 47 * 256, 12 * 256, 12 * 256, 0, 0, tone(ui, LINE))
-                ui.paint_rrect4((x + 1) * 256, 12 * 256, (tab_w - 5) * 256, 46 * 256, 11 * 256, 11 * 256, 0, 0, tone(ui, SURFACE))
-                rect(ui, x + 13, 14, 24, 2, 1, ACCENT)
+                ui.paint_rrect4(x * 256, 13 * 256, (tab_w - 2) * 256, 45 * 256, 12 * 256, 12 * 256, 0, 0, tone(ui, LINE))
+                ui.paint_rrect4((x + 1) * 256, 14 * 256, (tab_w - 4) * 256, 44 * 256, 11 * 256, 11 * 256, 0, 0, tone(ui, SURFACE))
+                rect(ui, x + 1, 55, tab_w - 4, 3, 0, SURFACE)
             elif i + 1 != self.active:
-                rect(ui, x + tab_w - 3, 26, 1, 15, 0, LINE)
+                rect(ui, x + tab_w - 3, 27, 1, 14, 0, LINE)
             id: int = ui.make_id("tab-" + str(pane.tab_id))
             ui.interact(id, x + 3, 18, body_w, 35, DUI_SENSE_CLICK_DRAG | DUI_SENSE_FOCUS, "tab")
             ui.inspect_label(id, pane.name())
             ui.inspect_bool(id, "selected", active)
             ui.inspect_bool(id, "pinned", pane.pinned)
             if ui.last.hovered and not active:
-                rect(ui, x + 4, 19, body_w - 1, 31, 7, ACTIVE)
+                rect(ui, x + 2, 18, tab_w - 6, 33, 8, ACTIVE)
             if ui.last.clicked:
                 self.activate(i)
             if ui.last.middle_clicked:

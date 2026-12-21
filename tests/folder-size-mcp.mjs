@@ -112,8 +112,6 @@ const proof = {};
 try {
   let app = await open();
   await click(app,"Workspace root");
-  await click(app,"Sort ▾");
-  await click(app,"Calculate folder sizes");
   await until(app,snapshot => valueOnRow(snapshot,"1 KB"));
   await close(app);
   const initial = await cacheRecord();
