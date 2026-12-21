@@ -720,6 +720,16 @@ class DesktopPane:
             self.anchor = row.path
         self.focus_row(row)
 
+    def check_loaded(self, rows: list[DesktopRow], anchor: str) -> None:
+        """Select prepared file rows without changing the preview or viewport."""
+        self.checked = {}
+        for row in rows:
+            if row.selectable():
+                self.checked[row.path] = True
+        self.anchor = anchor if anchor in self.checked else ""
+        self.detail_selection_dirty = True
+        self.jump_prefix = ""
+
     def focus_row(self, row: DesktopRow) -> None:
         """Update the preview without changing the checked paths."""
         self.selection = row.path + chr(0) + row.member

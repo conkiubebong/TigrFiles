@@ -16,6 +16,7 @@ const root=join(qa,"workspace"), state=join(qa,"state");
 const rowCount = process.env.TIGR_SCROLL_LARGE_FIXTURE === "1" ? 5201 : 220;
 const testPan = process.env.TIGR_TEST_COLUMN_PAN === "1";
 const testKeyboard = process.env.TIGR_TEST_KEYBOARD === "1";
+const testSelectLoaded = process.env.TIGR_TEST_SELECT_LOADED === "1";
 const testTypeahead = process.env.TIGR_TEST_TYPEAHEAD === "1";
 const testPrecision = process.env.TIGR_TEST_PRECISE_SCROLL === "1";
 const wheelEvent = process.env.TIGR_X11_WHEEL_EVENT;
@@ -31,7 +32,7 @@ if (testPan) {
   await mkdir(deep,{recursive:true});
   await writeFile(join(deep,"deep-leaf.txt"),"horizontal scrolling fixture");
 }
-if (testKeyboard) {
+if (testKeyboard || testSelectLoaded) {
   await mkdir(join(root,"A branch"));
   await writeFile(join(root,"A branch","inside.txt"),"keyboard fixture");
   await writeFile(join(root,"A branch","next.txt"),"keyboard fixture");
@@ -219,24 +220,30 @@ async function verifyKeyboard(app) {
 
   await hit(app,"Split view");
   await pick(rowName(0),right);
+  await until(app,w => w.some(x => file(x) && right(x) && x.label === rowName(0) && x.state.selected && x.focused));
   await key("down");
   await until(app,w => selected(w,["A branch"],left) && selected(w,[rowName(1)],right));
   await hit(app,"Split view");
+  await until(app,w => w.filter(x => x.enabled && x.label === fileList).length === 1);
 
   for (const mode of ["List","Tiles","Content"]) {
+    const previous = (await until(app,w => w.some(x => file(x) && x.label === "A branch")))
+      .find(x => file(x) && x.label === "A branch");
     await hit(app,"View");
     await hit(app,mode);
-    await pick("A branch");
+    await hit(app,"A branch",x => file(x) && x.h !== previous.h);
     await until(app,w => w.some(x => file(x) && x.label === "A branch" && x.focused));
     await key(mode === "Tiles" ? "right" : "down");
     await waitSelected(rowName(0));
   }
   await hit(app,"Filter by name");
+  await until(app,w => w.some(x => x.label === "Filter by name" && x.focused));
   await key("down");
   const filtered = await rpc(app);
   assert(selected(filtered,[rowName(0)]),"A focused text filter must retain the row selection");
 
   await hit(app,"Grid");
+  await until(app,w => w.some(x => x.label === "Grid" && x.state?.selected));
   await pick("A branch");
   await key("right");
   const grid = await waitSelected(rowName(0));
@@ -253,6 +260,36 @@ async function verifyKeyboard(app) {
   await waitSelected("next.txt");
   return {groupedHome:true, inlineTree:true, shiftRange:true, pagedOffset:bottom, splitIsolation:true,
     listTilesContent:true, filterFocusIsolation:true, gridVertical:true, folderEntryKeptFocus:true};
+}
+
+async function verifySelectLoaded(app) {
+  const selectLoaded = () => perform(app,"key",windows ? 65 : 97,2);
+  const row = (widget, name) => widget.enabled && widget.label === name && typeof widget.state?.selected === "boolean";
+  await hit(app,rowName(0),x => row(x,rowName(0)));
+  await until(app,w => w.some(x => row(x,rowName(0)) && x.state.selected && x.focused));
+  await selectLoaded();
+  const picked = await until(app,w => w.some(x => row(x,rowName(1)) && x.state.selected));
+  const visible = picked.filter(x => /^row-/.test(x.label) && row(x,x.label));
+  assert(visible.length > 1 && visible.every(x => x.state.selected));
+
+  await hit(app,"Filter by name");
+  await until(app,w => w.some(x => x.label === "Filter by name" && x.focused));
+  await selectLoaded();
+  await perform(app,"query");
+  await until(app,w => w.some(x => x.label === "Filter by name" && x.state?.value === "zqtest") && !w.some(x => row(x,rowName(0))));
+  await selectLoaded();
+  await perform(app,"key",windows ? 8 : 0xff08);
+  await until(app,w => w.some(x => row(x,rowName(0)) && !x.state.selected));
+
+  await hit(app,"Columns");
+  await until(app,w => w.some(x => x.label === "Columns" && x.state?.selected));
+  await clickColumnText(app,"A branch");
+  await clickColumnText(app,"inside.txt");
+  await until(app,w => w.some(x => x.label === "Browse in columns" && x.focused));
+  await selectLoaded();
+  const checked = await until(app,w => w.some(x => x.painted && /Selected 2(?![0-9])/.test(x.label)));
+  return {rowCount, visibleSelection:visible.length, filterFocus:true,
+    columnSelection:checked.find(x => x.painted && /Selected 2(?![0-9])/.test(x.label)).label};
 }
 
 async function verifyTypeahead(app) {
@@ -386,7 +423,12 @@ async function verifyScroll(app) {
 try {
   const app = await open();
   await hit(app,"Workspace root");
-  if (testTypeahead) {
+  if (testSelectLoaded) {
+    const result = await verifySelectLoaded(app);
+    await close(app);
+    await writeFile(join(output,"select-loaded-mcp.json"),JSON.stringify(result,null,2));
+    console.log("PASS native Ctrl+A in the file list, filter, and focused child column.");
+  } else if (testTypeahead) {
     const result = await verifyTypeahead(app);
     await close(app);
     await writeFile(join(output,"typeahead-mcp.json"),JSON.stringify(result,null,2));

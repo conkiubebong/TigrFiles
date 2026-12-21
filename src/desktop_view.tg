@@ -2921,16 +2921,14 @@ class DesktopView:
             repeat: bool = ui.events[event + 3] != 0
             event += DUI_EV_STRIDE
             if kind == DUI_EV_KEY_DOWN and not repeat and self.commands.owner(command_chord_from_event(mods, key)) == "select-loaded":
-                pane.checked = {}
-                pane.anchor = ""
-                for slot in range(count):
-                    visible_index: int = slot if cards else visual[slot]
-                    if visible_index >= 0 and entries[visible_index].selectable():
-                        pane.checked[entries[visible_index].path] = True
-                if entries[index].selectable():
-                    pane.anchor = entries[index].path
-                pane.detail_selection_dirty = True
-                pane.jump_prefix = ""
+                if cards:
+                    pane.check_loaded(entries, entries[index].path)
+                else:
+                    loaded: list[DesktopRow] = []
+                    for visible_index in visual:
+                        if visible_index >= 0:
+                            loaded.append(entries[visible_index])
+                    pane.check_loaded(loaded, entries[index].path)
                 continue
             if kind != DUI_EV_KEY_DOWN or mods not in [0, DUI_MOD_SHIFT]:
                 continue
@@ -3641,6 +3639,17 @@ class DesktopView:
                     self.preview_scroll.jump(0)
         if cv.changed or left_press or right_click:
             pane.jump_prefix = ""
+        if revision == pane.load_version and cv.focused and ui.popup_id == 0 and len(ui.modals) == 0 and 0 <= cv.focus_level < len(levels):
+            event: int = 0
+            while event + 3 < len(ui.events):
+                if ui.events[event] == DUI_EV_KEY_DOWN and ui.events[event + 3] == 0:
+                    chord: int = command_chord_from_event(ui.events[event + 2], ui.events[event + 1])
+                    if self.commands.owner(chord) == "select-loaded":
+                        pane.check_loaded(levels[cv.focus_level].rows, pane.anchor)
+                        self.preview_second = secondary
+                        ui.out.request_repaint(0)
+                        break
+                event += DUI_EV_STRIDE
         if revision == pane.load_version and cv.focused and ui.popup_id == 0 and len(ui.modals) == 0 and not ui.mod_ctrl() and not ui.mod_alt() and ui.text_in != "" and cv.focus_level < len(levels):
             focus_level: int = cv.focus_level
             current: int = cv.path[focus_level] if focus_level < len(cv.path) else -1
