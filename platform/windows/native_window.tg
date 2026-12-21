@@ -16,6 +16,14 @@ def send_window_icon(hwnd: int, message: u32, parameter: int, value: int) -> int
 def DestroyIcon(icon: int) -> i32:
     pass
 
+@extern("C", dll="winmm.dll")
+def timeBeginPeriod(period: u32) -> u32:
+    pass
+
+@extern("C", dll="winmm.dll")
+def timeEndPeriod(period: u32) -> u32:
+    pass
+
 def set_window_icon(window: UiWindow, path: str) -> list[int]:
     """Set separate title-bar and application icons on this window."""
     name: list[u16] = _w(path)
@@ -33,9 +41,44 @@ def release_window_icons(icons: list[int]) -> None:
     for icon in icons:
         DestroyIcon(icon)
 
-def present(window: UiWindow, buffer: UiFramebuffer, draw: UiDrawList, images: UiImages) -> None:
-    """Present a Win32 framebuffer with registered preview images."""
-    window.render_images_and_present(buffer, draw, images)
+class NativePresenter:
+    """Use the Win32 adapter's native presentation and high-resolution clock."""
+
+    full: bool
+    check: bool
+    precise_timer: bool
+    animation_active: bool
+
+    def __init__(self, full: bool, check: bool) -> None:
+        self.full = full
+        self.check = check
+        self.precise_timer = False
+        self.animation_active = False
+
+    def time_us(self, window: UiWindow) -> int:
+        return window.time_us()
+
+    def set_animation(self, active: bool) -> None:
+        """Shorten animation waits without changing the timer while idle."""
+        if active == self.animation_active:
+            return
+        self.animation_active = active
+        if active:
+            self.precise_timer = timeBeginPeriod(u32(1)) == u32(0)
+        elif self.precise_timer:
+            timeEndPeriod(u32(1))
+            self.precise_timer = False
+
+    def present(self, window: UiWindow, buffer: UiFramebuffer, draw: UiDrawList, images: UiImages) -> bool:
+        window.skip_same = not self.full
+        window.rep.set_check(self.check)
+        return window.render_images_and_present(buffer, draw, images)
+
+    def mismatches(self, window: UiWindow) -> int:
+        return window.rep.mismatch_px
+
+    def close(self) -> None:
+        self.set_animation(False)
 
 def clipboard_window(window: UiWindow) -> int:
     """Return the clipboard owner handle when the platform requires one."""

@@ -1,7 +1,7 @@
 
 import assert from "node:assert/strict";
 import {spawn,execFile} from "node:child_process";
-import {mkdtemp,mkdir,utimes,writeFile} from "node:fs/promises";
+import {mkdtemp,mkdir,readFile,utimes,writeFile} from "node:fs/promises";
 import {join,resolve} from "node:path";
 import {createInterface} from "node:readline";
 import {setTimeout as pause} from "node:timers/promises";
@@ -28,6 +28,7 @@ const testPaneLocations = process.env.TIGR_TEST_PANE_LOCATIONS === "1";
 const testAppearance = process.env.TIGR_TEST_APPEARANCE === "1";
 const testColumnMetadata = process.env.TIGR_TEST_COLUMN_METADATA === "1";
 const testQuickPreview = process.env.TIGR_TEST_QUICK_PREVIEW === "1";
+const testAnimationTrace = process.env.TIGR_TEST_ANIMATION_TRACE === "1";
 const wheelEvent = process.env.TIGR_X11_WHEEL_EVENT;
 const folders = Array.from({length:7}, (_, index) => "level-" + (index + 1));
 const rowName = index => "row-" + String(index).padStart(String(rowCount - 1).length,"0") + ".txt";
@@ -62,7 +63,7 @@ if (testColumnMetadata) {
   await mkdir(join(root, metadataFolder));
   await writeFile(join(root, metadataFolder, "child.txt"), Buffer.alloc(29 * 1024));
 }
-if (testKeyboard || testSelectLoaded || testBranchReveal) {
+if (testKeyboard || testSelectLoaded || testBranchReveal || testAnimationTrace) {
   await mkdir(join(root,"A branch"));
   await writeFile(join(root,"A branch","inside.txt"),"keyboard fixture");
   await writeFile(join(root,"A branch","next.txt"),"keyboard fixture");
@@ -775,6 +776,35 @@ try {
     await close(app);
     await writeFile(join(output,"catalog-100k-mcp.json"),JSON.stringify(result,null,2));
     console.log("PASS native Details loaded all 100000 entries and navigated to the last row.");
+  } else if (testAnimationTrace) {
+    if (process.env.TIGR_TEST_ANIMATION_INDEX === "1") {
+      await hit(app, "Home", w => w.x < 165);
+      await hit(app, "Local drives");
+      await hit(app, "Workspace root");
+    }
+    const branch = await verifyBranchReveal(app);
+    await verifyScroll(app);
+    const workspaceTab = w => w.enabled && w.label === "workspace" && w.y === 18;
+    await hit(app, "+");
+    await until(app, w => w.filter(workspaceTab).length === 2);
+    for (let i = 0; i < 6; i++) {
+      await hit(app, "workspace", w => workspaceTab(w) && !w.state?.selected);
+    }
+    await close(app);
+    const tracePath = process.env.TIGR_FILES_FRAME_TRACE;
+    if (tracePath) {
+      const trace = await readFile(tracePath, "utf8");
+      const frames = trace.trim().split(/\r?\n/).slice(1,-1).map(line => line.split(",").map(Number));
+      assert(frames.some(frame => frame[5] === 1), "A frame trace must record active animation");
+      if (process.env.TIGR_TEST_ANIMATION_INDEX === "1") {
+        assert(frames.some(frame => frame[5] === 1 && frame[6] === 1), "Animation must overlap the background index build");
+      }
+      if (process.env.TIGR_FILES_CHECK_REPAINT === "1") {
+        assert.match(trace, /^# pixel_mismatches=0$/m);
+      }
+    }
+    await writeFile(join(output,"animation-mcp.json"), JSON.stringify({branch, scroll:proof, tabSwitches:6},null,2));
+    console.log("PASS native scroll, branch animation and repeated tab switches for a frame trace.");
   } else if (testAppearance) {
     const result = await verifyAppearance(app);
     await writeFile(join(output,"appearance-mcp.json"), JSON.stringify(result, null, 2));

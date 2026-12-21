@@ -4,7 +4,7 @@ from app_locale import initialize_locale, tr
 import sys
 from build_info import BUILD_INFO
 import browser_host as host
-from native_window import UiWindow, clipboard_window, drop_handle, poll_global_shortcut, present, release_window_icons, set_global_shortcut, set_window_icon, tigr_volume_watch_poll, tigr_volume_watch_start, tigr_volume_watch_stop
+from native_window import NativePresenter, UiWindow, clipboard_window, drop_handle, poll_global_shortcut, release_window_icons, set_global_shortcut, set_window_icon, tigr_volume_watch_poll, tigr_volume_watch_start, tigr_volume_watch_stop
 from native_clipboard import clipboard_worker
 from native_drop import NativeDrop
 from daomaiui.core.context import Ui
@@ -323,12 +323,16 @@ def main() -> None:
     count: int = 0
     smoke_start: int = -1
     smoke_zip_stage: int = 0
-    frame_clock_start: int = host.monotonic_millis()
+    trace_path: str = host.environment_value("TIGR_FILES_FRAME_TRACE")
+    trace: list[str] = []
+    presenter: NativePresenter = NativePresenter(host.environment_value("TIGR_FILES_FULL_REPAINT") == "1", host.environment_value("TIGR_FILES_CHECK_REPAINT") == "1")
+    frame_clock_start: int = presenter.time_us(window)
     frame_started: int = frame_clock_start
-    while window.poll(frame, max(0, frame_started + 16 - host.monotonic_millis()) if app.scroll_animating else 75):
+    while window.poll(frame, max(0, (frame_started + 16000 - presenter.time_us(window) + 999) // 1000) if app.scroll_animating else 75):
         # Both adapters need the same monotonic timeline, including idle frames.
-        frame_started = host.monotonic_millis()
-        frame.time_ms = frame_started - frame_clock_start
+        previous_frame: int = frame_started
+        frame_started = presenter.time_us(window)
+        frame.time_ms = (frame_started - frame_clock_start) // 1000
         if smoke and smoke_start < 0 and app.tabs[app.active].rows_loaded:
             pane: DesktopPane = app.tabs[app.active]
             for i in range(len(pane.rows)):
@@ -393,10 +397,15 @@ def main() -> None:
         app.draw(ui, drop)
         ui.end_frame()
         frame.frame_done()
+        presenter.set_animation(app.scroll_animating)
         if app.shortcut_request >= 0:
             update_global_shortcut(window, app, app.shortcut_request)
             app.shortcut_request = -1
-        present(window, pixels, ui.draw, app.media.images)
+        presenting: int = presenter.time_us(window) if trace_path != "" else 0
+        rendered: bool = presenter.present(window, pixels, ui.draw, app.media.images)
+        if trace_path != "" and len(trace) < 16000:
+            presented: int = presenter.time_us(window)
+            trace.append(str(count) + "," + str(frame_started - previous_frame) + "," + str(presenting - frame_started) + "," + str(presented - presenting) + "," + str(int(rendered)) + "," + str(int(app.scroll_animating)) + "," + str(int(app.search.indexing)) + "," + str(app.active))
         app.confirm_tab_frame()
         count += 1
         if (detached_tab or workspace_window) and count == 1:
@@ -532,6 +541,12 @@ def main() -> None:
     drop.close()
     if watch_volumes:
         tigr_volume_watch_stop(volume_handle)
+    if trace_path != "":
+        try:
+            host.write_text(trace_path, "frame,interval_us,prepare_us,present_us,rasterized,animation,indexing,tab\n" + "\n".join(trace) + "\n# pixel_mismatches=" + str(presenter.mismatches(window)) + "\n")
+        except Exception:
+            print("Could not save the frame timing trace.")
+    presenter.close()
     window.close()
     release_window_icons(icons)
 

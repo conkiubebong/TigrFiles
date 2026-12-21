@@ -1,7 +1,10 @@
 from daomaiui.platform.linux_x11 import UiWindow
 from daomaiui.core.types import UiDrawList
+from daomaiui.render.damage import UiRepaint
 from daomaiui.render.raster import UiFramebuffer, dui_render_images
 from daomaiui.render.images import UiImages
+from tigrfs_linux import clock_gettime, monotonic_millis
+import mem
 
 def set_window_icon(window: UiWindow, path: str) -> list[int]:
     """The packaged desktop entry supplies the Linux launcher icon."""
@@ -10,15 +13,52 @@ def set_window_icon(window: UiWindow, path: str) -> list[int]:
 def release_window_icons(icons: list[int]) -> None:
     pass
 
-def present(window: UiWindow, buffer: UiFramebuffer, draw: UiDrawList, images: UiImages) -> None:
-    """Present a DaoMaiUI framebuffer through the X11 shim."""
-    width: int = window.client_w()
-    height: int = window.client_h()
-    if width > 0 and height > 0:
-        if buffer.w != width or buffer.h != height:
-            buffer.resize(width, height)
-        dui_render_images(buffer, draw, images)
+class NativePresenter:
+    """Reuse the last X11 framebuffer and rasterize the damaged area only."""
+
+    repaint: UiRepaint
+    clock: int
+    full: bool
+
+    def __init__(self, full: bool, check: bool) -> None:
+        self.repaint = UiRepaint()
+        self.full = full
+        self.repaint.set_check(check)
+        self.clock = mem.alloc(16)
+
+    def time_us(self, window: UiWindow) -> int:
+        if self.clock != 0 and clock_gettime(i32(1), self.clock) == i32(0):
+            return mem.read_i64(self.clock) * 1000000 + mem.read_i64(self.clock + 8) // 1000
+        return monotonic_millis() * 1000
+
+    def set_animation(self, active: bool) -> None:
+        pass
+
+    def present(self, window: UiWindow, buffer: UiFramebuffer, draw: UiDrawList, images: UiImages) -> bool:
+        width: int = window.client_w()
+        height: int = window.client_h()
+        if width <= 0 or height <= 0:
+            return False
+        if self.full:
+            if buffer.w != width or buffer.h != height:
+                buffer.resize(width, height)
+            dui_render_images(buffer, draw, images)
+            window.present(buffer)
+            return True
+        changed: bool = self.repaint.prepare(draw, images, width, height)
+        if changed:
+            self.repaint.render(buffer, draw, images, width, height)
+        # An X11 expose still needs the retained pixels even when the draw list is identical.
         window.present(buffer)
+        return changed
+
+    def mismatches(self, window: UiWindow) -> int:
+        return self.repaint.mismatch_px
+
+    def close(self) -> None:
+        if self.clock != 0:
+            mem.free(self.clock)
+            self.clock = 0
 
 def clipboard_window(window: UiWindow) -> int:
     """Return the clipboard owner handle when the platform requires one."""

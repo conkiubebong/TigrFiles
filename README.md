@@ -144,6 +144,8 @@ Trong **View**, bật hoặc tắt **File name extensions** cho thư mục đang
 
 Chọn **Settings → Row density** cho mặc định chung, hoặc chọn **Extra compact** trong menu **Sort** của thư mục hiện tại. **Ctrl** + lăn chuột đổi mật độ và giữ vùng tệp đang xem. **Extra compact** dùng hàng 20 px ở Details và Columns, 18 px ở List. Bật **View → Alternating row backgrounds** để tô nền xen kẽ cho Details và List của thư mục đó.
 
+Trên Debian X11, Tigr giữ lại bộ đệm ảnh và vẽ lại những vùng thay đổi. Trên Windows, Tigr dùng timer chính xác hơn trong lúc chạy hoạt ảnh để giữ khoảng cách giữa các khung ổn định. Khi kiểm thử, đặt `TIGR_FILES_FRAME_TRACE` thành đường dẫn CSV để ghi thời gian chuẩn bị, hiển thị và khoảng cách khung hình. Luồng `TIGR_TEST_ANIMATION_TRACE=1` kiểm cuộn, bung thư mục và đổi tab. Đặt thêm `TIGR_TEST_ANIMATION_INDEX=1` để kiểm khi chỉ mục chạy nền.
+
 Trong **Columns**, dung lượng và ngày sửa xuất hiện cạnh tên khi đủ chỗ. Khi khung hẹp, Tigr Files dành chỗ cho tên và nút mở thư mục trước. **View → Size column** và **View → Date modified column** áp dụng cho cả Columns và Details của thư mục đang mở. Bật **Settings → File browsing → Calculate folder sizes** để tính dung lượng thư mục ở tiến trình nền và dùng lại kết quả đã lưu.
 
 Mở **This PC** ở thanh bên trái để xem thanh dung lượng của từng ổ. Phần tô màu biểu thị dung lượng đã dùng và chuyển đỏ khi còn dưới 10% trống. Dòng dưới thanh cho biết dung lượng còn trống. Di chuột lên ổ để xem số đã dùng, còn trống và tổng dung lượng. Tigr chỉ hỏi dung lượng của các ổ đang hiện và làm mới ở tiến trình nền.
@@ -317,7 +319,7 @@ Trình phát dùng libmpv cho video có tiếng, nội dung ngoài giới hạn 
 
 ```powershell
 pwsh -File ./build.ps1
-Get-Content out/dist/SHA256SUMS-0.152.0
+Get-Content out/dist/SHA256SUMS-0.153.0
 ```
 
 Nếu checkout module nằm ở vị trí khác, truyền `-ModuleRoot` và `-HttpRepo`. Script kiểm SHA-256 của nguồn libwebp trước khi biên dịch bộ giải mã CPU đi kèm. Hai gói portable chứa bộ giải mã, tài sản giao diện, font DejaVu và thông báo giấy phép. Mỗi gói ghi phiên bản compiler, commit, target và thời điểm build trong `build.json`.
