@@ -27,6 +27,7 @@ const testVolumes = process.env.TIGR_TEST_VOLUME_USAGE === "1";
 const testPaneLocations = process.env.TIGR_TEST_PANE_LOCATIONS === "1";
 const testAppearance = process.env.TIGR_TEST_APPEARANCE === "1";
 const testColumnMetadata = process.env.TIGR_TEST_COLUMN_METADATA === "1";
+const testQuickPreview = process.env.TIGR_TEST_QUICK_PREVIEW === "1";
 const wheelEvent = process.env.TIGR_X11_WHEEL_EVENT;
 const folders = Array.from({length:7}, (_, index) => "level-" + (index + 1));
 const rowName = index => "row-" + String(index).padStart(String(rowCount - 1).length,"0") + ".txt";
@@ -44,6 +45,15 @@ if (testPan) {
 }
 const metadataFile = "a-metadata.txt";
 const metadataFolder = "a-folder";
+if (testQuickPreview) {
+  const {singleEntryZip} = await import("./zip-fixture.mjs");
+  await writeFile(join(root, "a-quick.txt"), "Quick preview text fixture");
+  await writeFile(join(root, "zqtest-preview.txt"), "Search result preview fixture");
+  await mkdir(join(root, "a-preview"));
+  await writeFile(join(root, "a-preview", "inside.txt"), "Right pane preview fixture");
+  await writeFile(join(root, "a-archive.zip"), singleEntryZip("member.txt", "Archive member preview fixture"));
+  await writeFile(join(root, "a-image.png"), Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAJAAAABICAIAAACWSeutAAAAxklEQVR4nO3RQQ3AIADAQJgQ3vhXhoRp4EWa3Clo0nnWHnR8rwO4Y1iMYTGGxRgWY1iMYTGGxRgWY1iMYTGGxRgWY1iMYTGGxRgWY1iMYTGGxRgWY1iMYTGGxRgWY1iMYTGGxRgWY1iMYTGGxRgWY1iMYTGGxRgWY1iMYTGGxRgWY1iMYTGGxRgWY1iMYTGGxRgWY1iMYTGGxRgWY1iMYTGGxRgWY1iMYTGGxRgWY1iMYTGGxRgWY1iMYTGGxRgWY1iMYaPlBzs+AcYlHKbPAAAAAElFTkSuQmCC", "base64"));
+}
 if (testColumnMetadata) {
   const path = join(root, metadataFile);
   const modified = new Date(2022, 1, 17, 12);
@@ -242,6 +252,68 @@ async function verifyColumnMetadata(app) {
     x.state?.secondary === true) && !field(w, size) && !field(w, date));
   assert(narrow.some(file), "The filename must stay visible when a narrow column omits metadata");
   return {file: metadataFile, size, date, folderSize: "29 KB", sizeOption: true, narrowName: true};
+}
+
+async function verifyQuickPreview(app) {
+  const modal = w => w.enabled && w.label === "Close quick preview";
+  const space = () => perform(app, "key", 32);
+  const escape = () => perform(app, "key", windows ? 27 : 0xff1b);
+  const openedText = body => until(app, widgets => widgets.some(modal) &&
+    widgets.some(w => w.painted && w.label.includes(body)));
+  const focusedRow = (label, region = () => true) => until(app, widgets => widgets.some(w =>
+    w.focused && w.label === label && region(w)) && !widgets.some(modal));
+  await hit(app, "Preview");
+  await hit(app, "a-quick.txt", w => w.x > 184);
+  await space();
+  await openedText("Quick preview text fixture");
+  await space();
+  await focusedRow("a-quick.txt");
+  assert(!(await rpc(app)).some(w => w.painted && w.label === "PREVIEW"));
+
+  await hit(app, "Filter by name");
+  await space();
+  await until(app, widgets => !widgets.some(modal) && widgets.some(w =>
+    w.label === "Filter by name" && w.focused && w.state?.value === " "));
+  await perform(app, "key", windows ? 8 : 0xff08);
+
+  await hit(app, "Split view");
+  const rightPane = w => w.x > 650;
+  await hit(app, "a-preview", rightPane, "double");
+  await hit(app, "inside.txt", rightPane);
+  await focusedRow("inside.txt", rightPane);
+  await space();
+  await openedText("Right pane preview fixture");
+  await escape();
+  await focusedRow("inside.txt", rightPane);
+  await hit(app, "Split view");
+
+  await hit(app, "Columns");
+  await clickColumnText(app, "a-image.png");
+  await space();
+  const image = await until(app, widgets => widgets.some(modal) &&
+    widgets.some(w => w.label === "Preview image" && w.state?.image_width === 144 && w.state?.image_height === 72));
+  await perform(app, "click", ...center(image.find(modal)));
+  await until(app, widgets => !widgets.some(modal));
+
+  await clickColumnText(app, "a-archive.zip");
+  await clickColumnText(app, "member.txt");
+  await space();
+  await openedText("Archive member preview fixture");
+  await escape();
+  await until(app, widgets => !widgets.some(modal));
+
+  await hit(app, "Home", w => w.x < 165);
+  await hit(app, "Search workspace files");
+  await perform(app, "query");
+  await perform(app, "key", windows ? 13 : 0xff0d);
+  await hit(app, "zqtest-preview.txt", w => w.x > 184);
+  await focusedRow("zqtest-preview.txt");
+  await space();
+  await openedText("Search result preview fixture");
+  await escape();
+  await focusedRow("zqtest-preview.txt");
+  return {text: true, closeOnSpace: true, retainsFileFocus: true, filterSpace: true,
+    splitPane: true, millerImage: true, zipMember: true, searchResult: true};
 }
 
 async function verifyKeyboard(app) {
@@ -712,6 +784,11 @@ try {
     await close(app);
     await writeFile(join(output,"column-metadata-mcp.json"), JSON.stringify(result, null, 2));
     console.log("PASS Miller metadata, View options and readable narrow columns.");
+  } else if (testQuickPreview) {
+    const result = await verifyQuickPreview(app);
+    await close(app);
+    await writeFile(join(output,"quick-preview-mcp.json"), JSON.stringify(result, null, 2));
+    console.log("PASS native Space preview for text, images and the focused split pane.");
   } else if (testPaneLocations) {
     const result = await verifyPaneLocations(app);
     await close(app);

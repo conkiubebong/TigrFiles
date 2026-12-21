@@ -14,7 +14,7 @@ from workspace_video import WorkspaceVideo, video_format, video_time
 from shell_actions import CHOOSE_APP, PROPERTIES, SHELL_PINS, TRASH_VIEW, ShellActions
 from desktop_model import ColumnRows, DesktopPane, DesktopRow, parent_path, rebase_path
 from daomaiui.core.types import DUI_EV_KEY_DOWN, DUI_EV_STRIDE, DUI_KEY_ENTER, DUI_KEY_ESCAPE, DUI_KEY_UP, DUI_KEY_DOWN, DUI_KEY_LEFT, DUI_KEY_RIGHT, DUI_CURSOR_RESIZE_H, DUI_CURSOR_RESIZE_V, DUI_CURSOR_GRAB, DUI_CURSOR_GRABBING, DUI_CURSOR_COPY, DUI_CURSOR_MOVE, DUI_CURSOR_NOT_ALLOWED, DUI_MOD_CTRL, DUI_MOD_SHIFT
-from daomaiui.core.types import DUI_KEY_HOME, DUI_KEY_END, DUI_KEY_PAGE_UP, DUI_KEY_PAGE_DOWN
+from daomaiui.core.types import DUI_KEY_HOME, DUI_KEY_END, DUI_KEY_PAGE_UP, DUI_KEY_PAGE_DOWN, DUI_KEY_SPACE
 from daomaiui.views.columns import DvwColumns, dvw_columns_begin, dvw_columns_level, dvw_columns_count, dvw_columns_next, dvw_columns_end, dvw_columns_select
 from file_dialog import FileDialog, verb_label
 from transfer_batch import TransferBatch
@@ -263,6 +263,17 @@ def size_text(size: int) -> str:
         return str(size // 1073741824) + " GB"
     return str(size // 1099511627776) + "." + str((size % 1099511627776) * 10 // 1099511627776) + " TB"
 
+QUICK_PREVIEW = "quick-file-preview"
+
+def quick_preview_key(ui: Ui) -> bool:
+    """Recognize a single unmodified press, leaving Ctrl+Space to the launcher."""
+    index: int = 0
+    while index + 3 < len(ui.events):
+        if ui.events[index] == DUI_EV_KEY_DOWN and ui.events[index + 1] == DUI_KEY_SPACE and ui.events[index + 2] == 0 and ui.events[index + 3] == 0:
+            return True
+        index += DUI_EV_STRIDE
+    return False
+
 class TabSplit:
     """Navigation and divider state for one tab's secondary pane."""
 
@@ -388,6 +399,7 @@ class DesktopView:
     splits: dict[int, TabSplit]
     show_preview: bool
     preview_second: bool
+    quick_preview_focus: int
     orders: dict[str, FolderOrder]
     local_day: int
     day_check: int
@@ -519,6 +531,7 @@ class DesktopView:
         self.splits = {}
         self.show_preview = True
         self.preview_second = False
+        self.quick_preview_focus = 0
         self.orders = {}
         self.local_day = -1
         self.day_check = 0
@@ -3320,6 +3333,8 @@ class DesktopView:
         index: int = position if cards else visual[position]
         if index < 0 or self.item_id(ui, entries[index], cards) != ui.focus_id:
             return False
+        if quick_preview_key(ui) and self.open_quick_preview(ui, pane, secondary):
+            return False
         motion: ScrollMotion = pane.grid_scroll if cards else pane.list_scroll
         if ui.text_in != "" and not ui.mod_ctrl() and not ui.mod_alt():
             match: int = self.prefix_item(pane, entries, visual, cards, position, ui.text_in, ui.time_ms)
@@ -4151,6 +4166,8 @@ class DesktopView:
                     self.preview_scroll.jump(0)
         if cv.changed or left_press or right_click:
             pane.jump_prefix = ""
+        if revision == pane.load_version and cv.focused and ui.popup_id == 0 and len(ui.modals) == 0 and quick_preview_key(ui):
+            self.open_quick_preview(ui, pane, secondary)
         if revision == pane.load_version and cv.focused and ui.popup_id == 0 and len(ui.modals) == 0 and 0 <= cv.focus_level < len(levels):
             event: int = 0
             while event + 3 < len(ui.events):
@@ -4574,6 +4591,7 @@ class DesktopView:
             clicked: bool = ui.last.clicked
             double_clicked: bool = ui.last.double_clicked
             context_clicked: bool = ui.last.secondary_clicked
+            quick: bool = ui.last.focused and item.entry.kind == "file" and len(ui.modals) == 0 and ui.popup_id == 0 and quick_preview_key(ui)
             if selected or ui.last.hovered or ui.last.focused:
                 rect(ui, x + 14, y + 1, width - 28, row_h - 2, 8, ACTIVE)
             media_root: str = pane.root if local else item.workspace
@@ -4593,6 +4611,14 @@ class DesktopView:
                 detail = host.path_base(item.workspace) + " · " + host.path_join(item.workspace, item.path)
             self.draw_search_name(ui, x + 52, y + 5, width - (72 if local else 116), item.entry.name)
             label(ui, x + 52, y + 23, width - (72 if local else 116), detail, self.small, MUTED)
+            if quick:
+                if local:
+                    if not selected:
+                        pane.select(item)
+                elif not selected:
+                    pane.select_external_result(item)
+                if self.open_quick_preview(ui, pane, False):
+                    clicked = False
             if not local:
                 caption: str = tr("Mở vị trí của ") + item.entry.name
                 open_location: bool = action(ui, "result-location-" + item.workspace + chr(0) + item.path, "↗", x + width - 55, y + 6, 35, 31, self.font, False, True, caption)
@@ -4960,6 +4986,34 @@ class DesktopView:
             self.files.notice = tr("Đã sao chép văn bản.") if copied else tr("Không thể sao chép văn bản vào clipboard.")
             ui.out.copy_requested = False
 
+    def open_quick_preview(self, ui: Ui, pane: DesktopPane, secondary: bool) -> bool:
+        """Inspect the focused file without changing the saved preview panel preference."""
+        if self.quick_preview_focus != 0 or pane.preview_file == "" or not self.verify_tag_row(pane, pane.preview_file):
+            return False
+        self.quick_preview_focus = ui.focus_id
+        self.preview_second = secondary
+        self.preview_scroll.jump(0)
+        ui.open_modal(QUICK_PREVIEW)
+        return True
+
+    def draw_quick_preview(self, ui: Ui) -> None:
+        """Give the focused file a dedicated preview surface."""
+        width_pt: int = min(960, ui.screen_w * 850 // max(1, ui.scale_permille))
+        if not ui.begin_modal(QUICK_PREVIEW, width_pt, dismiss_on_scrim=True):
+            return
+        if ui.button(tr("Đóng xem nhanh")):
+            ui.close_modal()
+        pane: DesktopPane = self.selected_pane()
+        width: int = ui.available_width()
+        height: int = max(1, min(ui.px(650), ui.screen_h - ui.px(94)))
+        ui.allocate(width, height)
+        x: int = ui.ax
+        y: int = ui.ay
+        ui.push_clip(x, y, width, height)
+        self.draw_preview(ui, pane, x, width, y + height, y, False)
+        ui.pop_clip()
+        ui.end_modal()
+
     def draw_ext4_preview(self, ui: Ui) -> None:
         """Render a staged ext4 member in the same player and image renderer."""
         if not ui.begin_modal(EXT4_MEDIA, 700):
@@ -4982,6 +5036,12 @@ class DesktopView:
 
     def draw(self, ui: Ui, drop: NativeDrop) -> None:
         """Render one desktop frame for either native back end."""
+        if self.quick_preview_focus != 0:
+            if not ui.modal_is_open(QUICK_PREVIEW):
+                ui.request_focus(self.quick_preview_focus)
+                self.quick_preview_focus = 0
+            elif len(ui.modals) == 1 and ui.popup_id == 0 and quick_preview_key(ui):
+                ui.close_modal()
         if self.swap_split_tab >= 0:
             self.apply_split_swap()
         self.scroll_animating = False
@@ -5085,7 +5145,7 @@ class DesktopView:
         if next_secondary != self.seen_secondary:
             self.seen_secondary = next_secondary
             self.remember_location(next_secondary)
-        if preview > 0 and not ui.modal_is_open(EXT4_MEDIA):
+        if preview > 0 and not ui.modal_is_open(EXT4_MEDIA) and not ui.modal_is_open(QUICK_PREVIEW):
             shown: DesktopPane = second if dual and self.preview_second else pane
             self.draw_preview(ui, shown, width - preview, preview, height)
         if sidebar > 100:
@@ -5115,6 +5175,7 @@ class DesktopView:
         self.ext4.draw(ui)
         self.ext4.draw_delete(ui)
         self.draw_ext4_preview(ui)
+        self.draw_quick_preview(ui)
         self.ext4.draw_editor(ui)
         self.draw_settings(ui)
         if self.tag_drop.poll():

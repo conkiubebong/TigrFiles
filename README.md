@@ -277,6 +277,8 @@ Trong vùng xem trước văn bản UTF-8, kéo chuột hoặc giữ **Shift** k
 
 Chế độ Lưới và kết quả tìm kiếm hiện ảnh thu nhỏ PNG, APNG, JPEG, WebP, GIF và TIFF ở các mục đang hiển thị. Khung **Xem trước** hỗ trợ JPEG baseline và progressive, tự xoay JPEG và WebP theo EXIF, phát ảnh động và mở từng trang TIFF. Việc đọc văn bản, ảnh và thành viên ZIP chạy ở một tiến trình riêng. Đổi mục hoặc đóng khung xem trước sẽ hủy lượt tải đang chờ, và giao diện chỉ nhận kết quả khớp với mục đang chọn.
 
+Chọn một tệp rồi nhấn **Space** để mở hộp thoại xem nhanh, kể cả khi khung **Preview** đang ẩn. Trong chế độ chia đôi, hộp thoại dùng tệp ở khung có tiêu điểm. Có thể xem trực tiếp từ kết quả tìm kiếm hoặc xem thành viên ZIP trong **Columns**. Nhấn **Space** lần nữa hoặc **Esc** để đóng và trở về mục đang chọn.
+
 ### Xem video và nghe âm thanh
 
 Chọn một tệp cục bộ rồi nhấn **Phát** trong khung **Xem trước**. Có thể tạm dừng, lùi hoặc tới 10 giây, và tắt hoặc bật tiếng. Bấm một vị trí trên thanh thời gian để tua đến đó, hoặc chọn thanh rồi dùng phím mũi tên để tua từng 5 giây. Chuyển mục hoặc đóng khung xem trước sẽ dừng phát.
@@ -305,7 +307,7 @@ Trình phát dùng libmpv cho video có tiếng, nội dung ngoài giới hạn 
 
 ```powershell
 pwsh -File ./build.ps1
-Get-Content out/dist/SHA256SUMS-0.147.0
+Get-Content out/dist/SHA256SUMS-0.148.0
 ```
 
 Nếu checkout module nằm ở vị trí khác, truyền `-ModuleRoot` và `-HttpRepo`. Script kiểm SHA-256 của nguồn libwebp trước khi biên dịch bộ giải mã CPU đi kèm. Hai gói portable chứa bộ giải mã, tài sản giao diện, font DejaVu và thông báo giấy phép. Mỗi gói ghi phiên bản compiler, commit, target và thời điểm build trong `build.json`.
