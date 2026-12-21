@@ -465,14 +465,32 @@ async function verifyAppearance(app) {
 
 async function verifyVolumes(app) {
   await hit(app, "This PC", w => w.x < 150);
+  const expected = (process.env.TIGR_TEST_EXPECTED_VOLUMES ?? "").split("|").filter(Boolean);
   const isVolume = w => w.enabled && w.x < 150 && w.state?.volume_total > 0;
-  const snapshot = await until(app, w => w.some(isVolume));
-  const visible = snapshot.filter(isVolume);
-  assert(snapshot.some(w => w.painted && w.x < 150 && w.label.includes("free")), "The available bytes must be painted on the left");
+  const capacityPainted = (widgets, row) => widgets.some(w => w.painted && w.x >= row.x && w.x < row.x + row.w &&
+    w.y >= row.y + 27 && w.y < row.y + row.h && w.label.includes("free"));
+  const readRows = async () => {
+    const rows = new Map();
+    const scrollbar = w => w.label === "This PC" && Number.isInteger(w.state?.offset_pixels);
+    const complete = () => rows.size > 0 && expected.every(path => rows.has(path));
+    const capture = widgets => {
+      for (const row of widgets.filter(isVolume)) {
+        if (capacityPainted(widgets, row)) rows.set(row.state.volume_path, row.state);
+      }
+      return complete();
+    };
+    const start = await until(app, widgets => capture(widgets) || (rows.size > 0 && widgets.some(scrollbar)), 300);
+    const scroller = start.find(scrollbar);
+    if (scroller && !complete()) {
+      await wheel(app, 75, scroller.y + 65, -240);
+      await until(app, capture, 300);
+      await wheel(app, 75, scroller.y + 65, 240);
+      await until(app, widgets => widgets.some(w => scrollbar(w) && w.state.offset_pixels === 0), 100);
+    }
+    return rows;
+  };
   const results = [];
-  for (const row of visible) {
-    const state = row.state;
-    const path = state.volume_path;
+  for (const [path, state] of await readRows()) {
     const {stdout} = await exec(binary, ["--volume-usage", path], {windowsHide:true, timeout:7000});
     const [kind, total, used, available] = stdout.trim().split("|");
     assert.equal(kind, "volume");
@@ -484,7 +502,7 @@ async function verifyVolumes(app) {
     results.push({path, total:state.volume_total, used:state.volume_used, available:state.volume_available});
   }
   await hit(app, "Refresh drives", w => w.x < 180);
-  await until(app, w => w.some(isVolume));
+  await readRows();
   return results;
 }
 
