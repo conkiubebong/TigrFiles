@@ -1,12 +1,14 @@
 """Read a visible directory or root shortcuts through a bounded child pipe."""
 
 import browser_host as host
-from browser_core import BrowserEntry, BrowserListing, archive_entries, decode_path, directory_stamp, list_entries, resolve
+from browser_core import BrowserEntry, BrowserListing, archive_entries, decode_path, directory_stamp, list_entries, resolve, safe_member
 from browser_process import ProcChild, proc_spawn
 from browser_fs import mount_key
 from hexcodec import bytes_to_hex
 from proc_command import ProcCommand, ProcResult
 from tigr_http._bytes import utf8
+from workspace_session import SessionStore, workspace_state_directory
+from workspace_tags import TAG_PATH_LIMIT, tag_listing
 
 SHORTCUT_LIMIT = 7
 FOLDER_REPLY_LIMIT = 8200000
@@ -60,7 +62,9 @@ def run_folder_worker(root: str, path: str, mode: str, member: str, cursor: str)
     listing: BrowserListing = BrowserListing()
     stamp: str = ""
     try:
-        if mode == "shortcuts":
+        if mode == "tags":
+            listing = tag_listing(root, SessionStore(root, workspace_state_directory()), path)
+        elif mode == "shortcuts":
             visible: int = 0
             hidden: int = 0
             for shortcut in host.read_dir(root):
@@ -120,7 +124,9 @@ def run_folder_worker(root: str, path: str, mode: str, member: str, cursor: str)
     next_index: int = 0
     for entry in listing.entries:
         line: str = entry.kind + "|" + str(entry.size) + "|" + str(entry.modified) + "|" + bytes_to_hex(utf8(entry.name)) + ("|1" if entry.hidden else "|0")
-        if entry.directory_stamp != "" and mode in ["listing", "size"]:
+        if mode == "tags":
+            line += "|" + bytes_to_hex(utf8(entry.source_path)) + "|" + entry.directory_stamp
+        elif entry.directory_stamp != "" and mode in ["listing", "size"]:
             line += "|" + entry.directory_stamp
         used += len(line) + 2
         if used > FOLDER_REPLY_LIMIT:
@@ -128,7 +134,9 @@ def run_folder_worker(root: str, path: str, mode: str, member: str, cursor: str)
             break
         rows.append(line)
         next_index = entry.next_index
-    if mode == "tree":
+    if mode == "tags":
+        print("tags-limited" if limited else "tags")
+    elif mode == "tree":
         print("tree|" + stamp + ("|" + stamp + "/" + str(next_index) if limited and next_index > 0 else ""))
     elif mode == "listing":
         print("listing|" + stamp + ("|limited|" + stamp + "/" + str(next_index) if limited and next_index > 0 else "|limited" if limited else "|complete"))
@@ -154,7 +162,10 @@ def folder_reply(result: ProcResult) -> BrowserListing:
     if lines[0] == "unchanged" and len(lines) == 2:
         listing.unchanged = True
         return listing
-    if header[0] == "tree" and len(header) in [2, 3] and len(lines) <= TREE_PAGE + 2:
+    tagged: bool = lines[0] in ["tags", "tags-limited"]
+    if tagged and len(lines) <= TAG_PATH_LIMIT + 2:
+        listing.truncated = lines[0] == "tags-limited"
+    elif header[0] == "tree" and len(header) in [2, 3] and len(lines) <= TREE_PAGE + 2:
         listing.stamp = header[1]
         if len(header) == 3:
             listing.cursor = header[2]
@@ -172,14 +183,20 @@ def folder_reply(result: ProcResult) -> BrowserListing:
         listing.cursor = header[1]
     for index in range(1, len(lines) - 1):
         fields: list[str] = lines[index].split("|")
-        if len(fields) not in [5, 6] or fields[0] not in ["folder", "file", "zip", "special", "zip-folder", "zip-file"] or fields[4] not in ["0", "1"]:
+        if len(fields) not in ([7] if tagged else [5, 6]) or fields[0] not in ["folder", "file", "zip", "special", "zip-folder", "zip-file"] or fields[4] not in ["0", "1"]:
             raise ValueError("Invalid folder entry")
         archive_member: bool = fields[0] in ["zip-folder", "zip-file"]
         name: str = decode_path(fields[3], 196605 if archive_member else 1024)
         if name == "" or "/" in name or chr(0) in name:
             raise ValueError("Invalid folder entry name")
         row: BrowserEntry = BrowserEntry(name, fields[0], int(fields[1]), int(fields[2]), fields[4] == "1")
-        if len(fields) == 6 and row.kind == "folder":
+        if tagged:
+            source: str = decode_path(fields[5])
+            if not safe_member(source) or (not source.endswith("/" + name) and source != name) or archive_member:
+                raise ValueError("Invalid tagged source path")
+            row.source_path = source
+            row.directory_stamp = fields[6]
+        elif len(fields) == 6 and row.kind == "folder":
             row.directory_stamp = fields[5]
         listing.entries.append(row)
     return listing

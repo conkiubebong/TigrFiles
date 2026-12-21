@@ -69,6 +69,7 @@ class BrowserEntry:
     hidden: bool
     next_index: int
     directory_stamp: str
+    source_path: str
 
     def __init__(self, name: str, kind: str, size: int, modified: int, hidden: bool = False) -> None:
         self.name = name
@@ -78,6 +79,7 @@ class BrowserEntry:
         self.hidden = hidden or name.startswith(".")
         self.next_index = 0
         self.directory_stamp = ""
+        self.source_path = ""
 
 class BrowserListing:
     """One bounded folder level, shared by the desktop and Web interfaces."""

@@ -10,6 +10,7 @@ const exec = promisify(execFile);
 const [binary, helper, adapter, output] = process.argv.slice(2).map(path => resolve(path));
 assert(output, "Pass the binary, native input helper, MCP adapter and evidence directory");
 const windows = process.platform === "win32";
+const collections = process.env.TIGR_TEST_TAG_VIEWS === "1";
 const qa = await mkdtemp(join(output,"tags-mcp-"));
 const root = join(qa,"workspace"), state = join(qa,"state");
 const original = "Tài liệu thử.txt";
@@ -86,6 +87,7 @@ async function close(app) {
 }
 
 const fileRow = w => w.x >= 184 && w.y >= 228;
+const isTab = w => w.y === 18 && typeof w.state?.selected === "boolean";
 const tagged = (snapshot,name) => snapshot.widgets.find(w => w.label===name && fileRow(w) && w.state?.tag_colors===1);
 try {
   let app = await open();
@@ -104,6 +106,38 @@ try {
   await click(app,"Close file tags");
   await until(app,s => tagged(s,original));
 
+  if (collections) {
+    await click(app,"File tags",w => w.x<184);
+    await click(app,"zqtest",w => w.x>=330 && w.y>=150);
+    await click(app,"Open tag in new tab");
+    await until(app,s => s.widgets.some(w => isTab(w) && w.label==="zqtest" && w.state.selected) &&
+      tagged(s,original) && !s.widgets.some(w => fileRow(w) && w.label==="Other folder"));
+    await click(app,"Grid");
+    await until(app,s => s.widgets.some(w => w.label==="Grid" && w.state?.selected) &&
+      s.widgets.some(w => w.label===original && w.state?.tag_colors===1));
+    await click(app,"Columns");
+    await until(app,s => s.widgets.some(w => w.label==="Browse in columns") &&
+      s.texts.some(run => run.text===original && run.x>=184));
+    await click(app,"Details");
+
+    await click(app,"File tags",w => w.x<184);
+    await click(app,"zqtest",w => w.x>=330 && w.y>=150);
+    await click(app,"Open in other pane");
+    await until(app,s => s.widgets.filter(w => w.label===original && w.state?.tag_colors===1).length===2);
+    await click(app,"Split view");
+    await click(app,"workspace",isTab);
+    await click(app,"File tags",w => w.x<184);
+    await click(app,"zqtest",w => w.x>=330 && w.y>=150);
+    await click(app,"Open in this pane");
+    await until(app,s => tagged(s,original) && !s.widgets.some(w => fileRow(w) && w.label==="Other folder"));
+    await click(app,"←");
+    await until(app,s => s.widgets.some(w => isTab(w) && w.label==="workspace" && w.state.selected));
+    await click(app,"→");
+    await until(app,s => tagged(s,original) && !s.widgets.some(w => fileRow(w) && w.label==="Other folder"));
+    await click(app,"←");
+    await until(app,s => s.widgets.some(w => isTab(w) && w.label==="workspace" && w.state.selected));
+  }
+
   await click(app,original,fileRow,"right");
   await click(app,"Rename…");
   await click(app,"New name");
@@ -116,6 +150,11 @@ try {
   await close(app);
   app = await open();
   await until(app,s => tagged(s,changed));
+  if (collections) {
+    await click(app,"zqtest",isTab);
+    await until(app,s => tagged(s,changed) && s.widgets.some(w => isTab(w) && w.label==="zqtest" && w.state.selected));
+    await click(app,"workspace",isTab);
+  }
   await click(app,"File tags",w => w.x<184);
   await click(app,"zqtest",w => w.x>=330 && w.y>=150);
   await click(app,changed,w => w.x>=330);
@@ -129,6 +168,12 @@ try {
 
   await rename(join(root,changed),join(root,"moved-outside-tigr"));
   await writeFile(join(root,changed),"replacement");
+  if (collections) {
+    await click(app,"zqtest",isTab);
+    await click(app,"↻");
+    await until(app,s => s.texts.some(run => run.text.includes("Tagged item unavailable")));
+    await click(app,"workspace",isTab);
+  }
   await click(app,"File tags",w => w.x<184);
   await click(app,"zqtest",w => w.x>=330 && w.y>=150);
   await click(app,changed,w => w.x>=330);
@@ -143,8 +188,8 @@ try {
   await until(app,s => s.widgets.some(w => w.label===changed && fileRow(w) && w.state?.tag_colors===undefined));
   assert.equal(await readFile(join(root,changed),"utf8"),"replacement");
   await close(app);
-  await writeFile(join(output,"tags-mcp.json"),JSON.stringify({unicodeItem:true,folder:true,color:"Blue",rename:true,persisted:true,reveal:true,staleRejected:true,removed:true},null,2));
-  console.log("PASS native tag creation, color, rename, persistence, reveal and stale identity checks.");
+  await writeFile(join(output,"tags-mcp.json"),JSON.stringify({unicodeItem:true,folder:true,color:"Blue",rename:true,persisted:true,reveal:true,staleRejected:true,removed:true,collections},null,2));
+  console.log("PASS native tag creation, color, rename, persistence, reveal and stale identity checks." + (collections ? " Verified collection tabs, Grid, Columns, split panes, history and reload." : ""));
 } finally {
   for (const app of apps) {
     if (app.bridge) app.bridge.stdin.end();

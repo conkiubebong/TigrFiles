@@ -5,6 +5,7 @@ from browser_core import decode_path, resolve
 from file_operations import nested_path, same_path
 from tab_windows import TAB_WINDOW_HEADER, decode_tab_window_state
 from tigr_http._bytes import utf8
+from tag_location import tag_location
 from workspace_session import decode_navigation, encode_navigation, encode_path
 
 def tab_roots_overlap(left: str, right: str) -> bool:
@@ -24,7 +25,7 @@ def tab_relative(source: str, target: str, path: str) -> str:
 
 def tab_navigation(source: str, target: str, encoded: str) -> str:
     """Move surviving history entries without dropping any live path at the boundary."""
-    return encode_navigation([tab_relative(source, target, path) for path in decode_navigation(source, encoded)])
+    return encode_navigation([tab_relative(source, target, path) for path in decode_navigation(source, encoded) if not tag_location(path)])
 
 def rebase_tab_state(source: str, target: str, packet: list[int]) -> list[str]:
     """Convert one validated snapshot while keeping tab-relative column identities."""

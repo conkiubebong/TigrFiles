@@ -21,6 +21,11 @@ class TagPanel:
     deleting: bool
     secondary: bool
     error: str
+    collection: str
+    collection_target: int
+    changed: bool
+    renamed_from: str
+    renamed_to: str
 
     def __init__(self) -> None:
         self.store = WorkspaceTags()
@@ -34,6 +39,11 @@ class TagPanel:
         self.deleting = False
         self.secondary = False
         self.error = ""
+        self.collection = ""
+        self.collection_target = 0
+        self.changed = False
+        self.renamed_from = ""
+        self.renamed_to = ""
 
     def open(self, ui: Ui, targets: list[str], secondary: bool, requested: str = "") -> None:
         """Open a tag by name, or list the tags associated with this workspace."""
@@ -70,8 +80,13 @@ class TagPanel:
     def save(self, paths: list[str], assign: bool) -> None:
         """Commit an explicit edit while preserving the previous catalog on errors."""
         try:
+            previous: str = self.store.tags[self.current].name if self.current in self.store.tags else ""
             self.store.change(self.current, self.name, self.color, paths, assign)
             self.select(self.name.strip().lower())
+            self.changed = True
+            if previous != "" and previous != self.name:
+                self.renamed_from = previous
+                self.renamed_to = self.name
         except Exception as error:
             self.error = str(error)
 
@@ -130,6 +145,7 @@ class TagPanel:
         if ui.button(tr("Xóa thẻ")):
             try:
                 self.store.delete(self.current)
+                self.changed = True
                 self.current = ""
                 self.list_page = 0
                 self.deleting = False
@@ -165,6 +181,14 @@ class TagPanel:
     def draw_tag(self, ui: Ui, tag: FileTag) -> str:
         """Offer batch assignment and verify a reference before navigating to it."""
         ui.label(tag.name + "  ·  " + tr(TAG_COLOR_NAMES[tag.color]))
+        ui.begin_row()
+        labels: list[str] = ["Mở trong khung này", "Mở thẻ trong tab mới", "Mở trong khung kia"]
+        for target in range(len(labels)):
+            if ui.button(tr(labels[target])):
+                self.collection = tag.name
+                self.collection_target = target
+                ui.close_modal()
+        ui.end_row()
         ui.begin_row()
         if ui.button(tr("Sửa tên và màu…")):
             self.editing = True

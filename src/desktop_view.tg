@@ -27,7 +27,8 @@ from scroll_wheel import SCROLL_VERTICAL, SCROLL_HORIZONTAL, SCROLL_ZOOM
 from command_shortcuts import COMMANDS, COMMAND_SHORTCUTS, CommandShortcuts, command_chord_from_event, command_chord_from_text, command_chord_label
 from workspace_history import HistoryEntry, WorkspaceHistory
 from tag_panel import TAGS, TagPanel
-from workspace_tags import TAG_COLORS, tag_key
+from workspace_tags import TAG_COLORS, tag_identity, tag_key
+from tag_location import TAG_PREFIX, tag_location, tag_name
 from workspace_search import WorkspaceSearch
 from search_query import NameQuery
 from launcher_apps import LauncherApps
@@ -1219,6 +1220,9 @@ class DesktopView:
 
     def paste_selection(self, ui: Ui, pane: DesktopPane) -> None:
         """Request the desktop's current file list, then reuse the transfer queue."""
+        if tag_location(pane.location):
+            self.files.notice = tr("Hãy mở một thư mục để dán tệp.")
+            return
         if (self.files.busy() and not self.files.transfer_active()) or self.clipboard_pasting > 0:
             return
         if self.clipboard_native:
@@ -1371,6 +1375,8 @@ class DesktopView:
 
     def selection_shortcut(self, ui: Ui, id: str, target: DesktopPane) -> None:
         """Route file commands through the existing clipboard and worker checks."""
+        if id in ["properties", "trash", "copy-path", "copy", "cut", "rename", "copy-to", "move-to"] and not self.verify_tag_selection(target):
+            return
         if id == "properties":
             self.pending_properties = target.selected_item()
         elif id == "trash":
@@ -1383,16 +1389,16 @@ class DesktopView:
             self.copy_selection(target, id == "cut")
         elif id == "paste":
             self.paste_selection(ui, target)
-        elif id == "new-folder" and not self.files.busy() and target.mode != 3:
+        elif id == "new-folder" and not self.files.busy() and target.mode != 3 and not tag_location(target.location):
             self.files.open(ui, "mkdir", "", target.location)
         elif id == "rename" and not self.files.busy() and target.selected_item() != "":
-            self.files.open(ui, "rename", target.selected_item(), target.location)
+            self.files.open(ui, "rename", target.selected_item(), parent_path(target.selected_item()))
         elif id in ["copy-to", "move-to"] and (not self.files.busy() or self.files.transfer_active()):
             main: DesktopPane = self.tabs[self.active]
             destination: str = target.location
             if main.tab_id in self.splits and self.splits[main.tab_id].enabled:
                 destination = main.location if self.preview_second else self.splits[main.tab_id].pane.location
-            self.begin_transfer_command(ui, target, "copy" if id == "copy-to" else "move", destination)
+            self.begin_transfer_command(ui, target, "copy" if id == "copy-to" else "move", "" if tag_location(destination) else destination)
 
     def tab_keys(self, ui: Ui) -> None:
         """Dispatch one configured workspace command per native key press."""
@@ -1417,8 +1423,8 @@ class DesktopView:
                     step: int = 1 if id == "next-tab" else -1
                     self.activate((self.active + step + len(self.tabs)) % len(self.tabs))
                 elif id == "address":
-                    pane: DesktopPane = self.tabs[self.active]
-                    self.address = self.root if pane.location == "" else host.path_join(self.root, pane.location)
+                    pane: DesktopPane = self.selected_pane()
+                    self.address = pane.location if tag_location(pane.location) else host.path_join(self.root, pane.location) if pane.location != "" else self.root
                     self.address_edit = True
                     self.address_focus = True
                 elif id == "history":
@@ -1443,12 +1449,14 @@ class DesktopView:
 
     def capture_drag(self, ui: Ui, pane: DesktopPane, row: DesktopRow, owner: int) -> None:
         """Record a drag candidate before changing the visible selection."""
-        if (not self.files.busy() or self.files.transfer_active()) and len(ui.modals) == 0:
+        if (not self.files.busy() or self.files.transfer_active()) and len(ui.modals) == 0 and self.verify_tag_row(pane, row.path):
             self.files_drag.capture(ui, pane, row, self.tabs[self.active].tab_id, owner)
 
     def file_row_target(self, row: DesktopRow, x: int, y: int, w: int, h: int) -> None:
         """Make only real folders row-level drop targets."""
-        if row.member == "" and row.workspace == "" and row.entry.kind == "folder":
+        if row.entry.source_path != "":
+            self.files_drag.target(chr(0), 3, x, y, w, h)
+        elif row.member == "" and row.workspace == "" and row.entry.kind == "folder":
             self.files_drag.target(row.path, 3, x, y, w, h)
         elif row.member != "" or row.workspace != "" or row.entry.kind in ["special", "zip"]:
             self.files_drag.target(chr(0), 3, x, y, w, h)
@@ -1599,7 +1607,8 @@ class DesktopView:
                 self.tab_menu_id = pane.tab_id
                 ui.open_popup_at("tab-actions", ui.pointer_x, ui.pointer_y)
             if pane.mode != 3:
-                self.files_drag.target(pane.location, 3, x + 3, 18, body_w, 35)
+                tab_destination: str = chr(0) if tag_location(pane.location) else pane.location
+                self.files_drag.target(tab_destination, 3, x + 3, 18, body_w, 35)
             if ui.last.drag_released:
                 drop_x: int = ui.press_x + ui.last.drag_total_x
                 drop_y: int = ui.press_y + ui.last.drag_total_y
@@ -1669,8 +1678,9 @@ class DesktopView:
             if ui.menu_item(tr(SETTINGS)):
                 ui.open_modal(SETTINGS)
             ui.end_popup()
-    def draw_toolbar(self, ui: Ui, pane: DesktopPane, width: int) -> None:
-        """Draw history, breadcrumbs, filter and view switches."""
+    def draw_toolbar(self, ui: Ui, primary: DesktopPane, width: int) -> None:
+        """Draw navigation for the focused pane and layout controls for its tab."""
+        pane: DesktopPane = self.selected_pane()
         rect(ui, 0, 58, width, 56, 0, SURFACE)
         rect(ui, 0, 113, width, 1, 0, LINE)
         if action(ui, "back", "←", 12, 70, 33, 33, self.font, False, len(pane.back_stack) > 0):
@@ -1678,7 +1688,7 @@ class DesktopView:
         if action(ui, "forward", "→", 48, 70, 33, 33, self.font, False, len(pane.forward_stack) > 0):
             pane.forward()
         if action(ui, "parent", "↑", 84, 70, 33, 33, self.font, False, pane.location != ""):
-            pane.enter(parent_path(pane.location))
+            pane.enter("" if tag_location(pane.location) else parent_path(pane.location))
         if action(ui, "reload", "↻", 120, 70, 33, 33, self.font):
             self.media.clear()
             self.folder_sizes.clear()
@@ -1706,7 +1716,7 @@ class DesktopView:
                 ui.inspect_label(ui.last.id, tr("Nhập đường dẫn"))
                 ui.end_at()
                 if opts.submitted or history.accepted:
-                    self.open_address(ui, pane)
+                    self.open_address(self.selected_pane())
         else:
             outlined(ui, 161, 69, path_end - 161, 34, 9, FIELD, LINE)
             root_w: int = min(dui_text_width(tr("Gốc"), self.font) + 19, path_end - 172)
@@ -1714,7 +1724,9 @@ class DesktopView:
                 if pane.mode == 3:
                     pane.mode = 0
                 pane.enter("")
-            if pane.location != "":
+            if tag_location(pane.location):
+                label(ui, 171 + root_w, 77, path_end - root_w - 180, pane.location, self.small, INK)
+            elif pane.location != "":
                 parts: list[str] = pane.location.split("/")
                 path: str = ""
                 position: int = 167 + root_w
@@ -1748,20 +1760,25 @@ class DesktopView:
                 pane.reset_columns()
             ui.pop_layout_measure()
             ui.pop_id()
-        paired: bool = pane.tab_id in self.splits and self.splits[pane.tab_id].enabled
+        paired: bool = primary.tab_id in self.splits and self.splits[primary.tab_id].enabled
         if width >= 620 and action(ui, "dual-pane", tr("Hai khung"), width - 197, 70, 88, 32, self.small, paired):
-            if pane.tab_id not in self.splits:
-                self.splits[pane.tab_id] = TabSplit(self.root, pane.location)
-            self.splits[pane.tab_id].enabled = not paired
+            if primary.tab_id not in self.splits:
+                self.splits[primary.tab_id] = TabSplit(self.root, primary.location)
+            self.splits[primary.tab_id].enabled = not paired
             self.preview_second = False
         if width >= 620 and action(ui, "preview-pane", tr("Xem trước"), width - 105, 70, 92, 32, self.small, self.show_preview):
             self.show_preview = not self.show_preview
 
-    def open_address(self, ui: Ui, pane: DesktopPane) -> None:
+    def open_address(self, pane: DesktopPane) -> None:
         """Open a workspace folder or a named tag from the location field."""
-        if self.address.lower().startswith("tag:") and self.address[4:].strip() != "":
-            self.tags.open(ui, [], False, self.address[4:])
-            self.address_edit = False
+        if self.address.lower().startswith(TAG_PREFIX) and self.address[len(TAG_PREFIX):].strip() != "":
+            self.tags.store.refresh()
+            name: str = tag_name(self.address).strip().lower()
+            if name in self.tags.store.tags:
+                self.show_tag(self.tags.store.tags[name].name, 0)
+                self.address_edit = False
+            else:
+                pane.error = tr("Thẻ không còn tồn tại.")
             return
         try:
             relative: str = self.address.replace(host.SEP, "/")
@@ -2284,7 +2301,7 @@ class DesktopView:
         top: int = self.draw_machine_places(ui, pane, width, height, 291)
         rect(ui, 16, top, width - 32, 1, 0, LINE)
         label(ui, 20, top + 14, width - 35, tr("ĐÃ GHIM"), self.small, MUTED)
-        if action(ui, "pin", tr("Ghim / bỏ ghim"), 12, top + 34, width - 24, 31, self.small, pane.location in self.pins, pane.location != ""):
+        if action(ui, "pin", tr("Ghim / bỏ ghim"), 12, top + 34, width - 24, 31, self.small, pane.location in self.pins, pane.location != "" and not tag_location(pane.location)):
             if pane.location in self.pins:
                 keep: list[str] = []
                 for pin in self.pins:
@@ -2427,7 +2444,8 @@ class DesktopView:
 
     def poll_folder(self, pane: DesktopPane, job: FolderJob, watch: FolderWatch) -> None:
         """Resolve only the current visible request and any pending reveal."""
-        stamp: str = pane.listing_stamp if pane.mode != 3 and not pane.live_reload else ""
+        tagged: bool = tag_location(pane.location)
+        stamp: str = pane.listing_stamp if pane.mode != 3 and not pane.live_reload and not tagged else ""
         if watch.tick(self.root, pane.location, stamp):
             pane.live_reload = True
         live: bool = pane.live_reload and not pane.rows_next
@@ -2435,7 +2453,10 @@ class DesktopView:
         key: str = ""
         if pane.mode != 3 and (not pane.rows_loaded or pane.rows_next or live):
             key = str(pane.tab_id) + "/" + str(pane.load_version) + "/" + ("live/" if live else "") + cursor
-        if job.poll(key, self.root, pane.location, "listing", "", cursor):
+        folder_arg: str = tag_name(pane.location) if tagged else pane.location
+        if job.poll(key, self.root, folder_arg, "tags" if tagged else "listing", "", cursor):
+            if tagged:
+                self.tags.store.refresh()
             first: bool = not pane.rows_loaded
             if live:
                 if not pane.stage_live_page(job.listing, job.failed):
@@ -2592,11 +2613,15 @@ class DesktopView:
             if has_second:
                 main: DesktopPane = self.tabs[self.active]
                 destination = main.location if secondary else self.splits[main.tab_id].pane.location
+            tagged: bool = tag_location(pane.location)
+            if tag_location(destination):
+                destination = ""
             verb: str = ""
             clipboard_action: int = 0
             shell_action: str = ""
             pinned_command: str = ""
             open_zip: bool = False
+            reveal_tagged: bool = False
             edit_tags: bool = False
             idle: bool = not self.files.busy()
             can_transfer: bool = idle or self.files.transfer_active()
@@ -2607,6 +2632,8 @@ class DesktopView:
                 shell_action = "choose" if host.IS_WINDOWS else "apps"
             if ui.menu_item_enabled(tr("Duyệt ZIP"), host_ready and item.lower().endswith(".zip")):
                 open_zip = True
+            if tagged and ui.menu_item_enabled(tr("Hiện trong thư mục chứa"), host_ready):
+                reveal_tagged = True
             if ui.menu_item_enabled(tr("Thuộc tính…"), host_ready):
                 shell_action = "properties"
             if host.IS_WINDOWS:
@@ -2620,17 +2647,17 @@ class DesktopView:
                         pinned_command = pin
                     ui.pop_id()
             ui.menu_separator()
-            if ui.menu_item_enabled(tr("Tạo thư mục…"), pane.mode != 3 and idle):
+            if ui.menu_item_enabled(tr("Tạo thư mục…"), pane.mode != 3 and idle and not tagged):
                 verb = "mkdir"
             if ui.menu_item_enabled(tr("Gắn hoặc gỡ thẻ…"), any_item and idle):
                 edit_tags = True
-            if ui.menu_item_enabled(tr("Gom vào thư mục mới…"), pane.mode != 3 and idle and any_item):
+            if ui.menu_item_enabled(tr("Gom vào thư mục mới…"), pane.mode != 3 and idle and any_item and not tagged):
                 verb = "group"
             if ui.menu_item_enabled(self.commands.caption("copy"), any_item):
                 clipboard_action = 1
             if ui.menu_item_enabled(self.commands.caption("cut"), any_item):
                 clipboard_action = 2
-            if ui.menu_item_enabled(self.commands.caption("paste"), (self.clipboard_native or len(self.clipboard_paths) > 0) and can_transfer):
+            if ui.menu_item_enabled(self.commands.caption("paste"), not tagged and (self.clipboard_native or len(self.clipboard_paths) > 0) and can_transfer):
                 clipboard_action = 3
             if ui.menu_item_enabled(self.commands.caption("copy-path"), any_item and self.clipboard_native):
                 clipboard_action = 4
@@ -2654,8 +2681,14 @@ class DesktopView:
             if ui.menu_item_enabled(tr("Chuyển vào Thùng rác…"), any_item and idle and not self.shell.running):
                 verb = "trash"
             ui.end_popup()
+            if (edit_tags or reveal_tagged or open_zip or shell_action != "" or pinned_command != "" or clipboard_action in [1, 2, 4] or (verb != "" and verb != "mkdir")) and not self.verify_tag_selection(pane):
+                return
             if edit_tags:
                 self.tags.open(ui, [path for path in pane.checked], secondary)
+            elif reveal_tagged:
+                pane.enter(parent_path(item))
+                self.reveal_in_pane(pane, item)
+                self.preview_second = secondary
             elif open_zip:
                 self.browse_zip(pane, item, secondary)
             elif shell_action == "context":
@@ -2686,7 +2719,79 @@ class DesktopView:
                 elif verb in ["compress", "extract"]:
                     self.files.open_items(ui, verb, pane.chosen(), destination)
                 else:
-                    self.files.open(ui, verb, item, pane.location if verb == "mkdir" else destination)
+                    self.files.open(ui, verb, item, pane.location if verb == "mkdir" else parent_path(item) if verb == "rename" else destination)
+
+    def show_tag(self, name: str, destination: int) -> None:
+        """Navigate without treating the collection as an on-disk directory."""
+        location: str = TAG_PREFIX + name
+        primary: DesktopPane = self.tabs[self.active]
+        if destination == 1:
+            if len(self.tabs) < MAX_TABS:
+                self.add_tab(location)
+                if self.tabs[self.active].mode == 3:
+                    self.tabs[self.active].mode = 0
+            return
+        pane: DesktopPane = self.selected_pane()
+        if destination == 2:
+            if primary.tab_id not in self.splits:
+                self.splits[primary.tab_id] = TabSplit(self.root, "")
+            split: TabSplit = self.splits[primary.tab_id]
+            other: bool = not (split.enabled and self.preview_second)
+            split.enabled = True
+            pane = split.pane if other else primary
+            self.preview_second = other
+        if pane.mode == 3:
+            pane.mode = 0
+        pane.enter(location)
+
+    def refresh_tag_views(self) -> None:
+        """Keep every open collection synchronized after a local catalog edit."""
+        panes: list[DesktopPane] = self.tabs[:]
+        for id in self.splits:
+            panes.append(self.splits[id].pane)
+        for closed in self.restore_tabs:
+            panes.append(closed.pane)
+        previous: str = TAG_PREFIX + self.tags.renamed_from
+        renamed: str = TAG_PREFIX + self.tags.renamed_to
+        for pane in panes:
+            if self.tags.renamed_from != "":
+                pane.back_stack = [renamed if path.lower() == previous.lower() else path for path in pane.back_stack]
+                pane.forward_stack = [renamed if path.lower() == previous.lower() else path for path in pane.forward_stack]
+                if pane.location.lower() == previous.lower():
+                    pane.location = renamed
+            if tag_location(pane.location):
+                pane.refresh()
+        self.tags.changed = False
+        self.tags.renamed_from = ""
+        self.tags.renamed_to = ""
+
+    def verify_tag_row(self, pane: DesktopPane, path: str) -> bool:
+        """Refuse actions on a catalog reference if its identity has changed."""
+        if not tag_location(pane.location):
+            return True
+        name: str = tag_name(pane.location).lower()
+        key: str = tag_key(path)
+        if name in self.tags.store.tags and key in self.tags.store.tags[name].items:
+            try:
+                if tag_identity(self.root, path) == self.tags.store.tags[name].items[key].identity:
+                    return True
+            except Exception:
+                pass
+            self.files.notice = tr("Mục đã gắn thẻ không còn truy cập được.") + " " + path
+            return False
+        for row in pane.rows:
+            if row.path == path and row.entry.source_path != "":
+                self.files.notice = tr("Mục đã gắn thẻ không còn truy cập được.") + " " + path
+                return False
+        return True
+
+    def verify_tag_selection(self, pane: DesktopPane) -> bool:
+        """Check the selected physical sources before handing them to an action."""
+        if tag_location(pane.location):
+            for path in pane.checked:
+                if not self.verify_tag_row(pane, path):
+                    return False
+        return True
 
     def draw_listing(self, ui: Ui, pane: DesktopPane, x: int, width: int, height: int, secondary: bool, has_second: bool, dy: int = 0) -> None:
         """Paint only rows in view and submit stable interactions for them."""
@@ -2695,7 +2800,7 @@ class DesktopView:
         rect(ui, x, 114 + dy, width, height - 114 - dy, 0, SURFACE)
         if secondary:
             if action(ui, "secondary-up", "↑", x + 13, 128 + dy, 34, 34, self.font, False, pane.location != ""):
-                pane.enter(parent_path(pane.location))
+                pane.enter("" if tag_location(pane.location) else parent_path(pane.location))
         heading: str = tr("Trang chủ") if pane.mode == 3 else pane.name()
         label(ui, x + (54 if secondary else 20), 131 + dy, width - (377 if width >= 560 else 215), heading, self.title_font, INK)
         if action(ui, "file-actions-button", tr("Thao tác ›"), x + width - 96, 129 + dy, 82, 34, self.small, False, (pane.mode != 3 or len(pane.checked) > 0) and (not self.files.busy() or self.files.transfer_active())):
@@ -2726,7 +2831,7 @@ class DesktopView:
             bar_y: int = 195 + dy if bar == 1 else content_height - 34
             self.draw_folder_bar(ui, pane, x, bar_y, width, secondary)
         if pane.mode != 3:
-            self.files_drag.target(pane.location, 1, x + 4, 192 + content_dy, width - 8, content_height - 228 - content_dy)
+            self.files_drag.target(chr(0) if tag_location(pane.location) else pane.location, 1, x + 4, 192 + content_dy, width - 8, content_height - 228 - content_dy)
         count: int = 0
         density: int = order.density if order.density >= 0 else self.settings.density
         grid_size: int = order.grid_size if order.grid_size >= 0 else self.settings.grid_size
@@ -2793,7 +2898,7 @@ class DesktopView:
             captions: list[str] = ["Cắt", "Sao chép", "Dán", "Đổi tên", "Vào Thùng rác"]
             selected: bool = len(pane.checked) > 0
             idle: bool = not self.files.busy()
-            enabled: list[bool] = [selected, selected, (self.clipboard_native or len(self.clipboard_paths) > 0) and (idle or self.files.transfer_active()), idle and pane.selected_item() != "", selected and idle and not self.shell.running]
+            enabled: list[bool] = [selected, selected, not tag_location(pane.location) and (self.clipboard_native or len(self.clipboard_paths) > 0) and (idle or self.files.transfer_active()), idle and pane.selected_item() != "", selected and idle and not self.shell.running]
             for index in range(len(ids) - 1, -1, -1):
                 caption: str = tr(captions[index])
                 button_width: int = dui_text_width(caption, self.small) + 14
@@ -2894,6 +2999,8 @@ class DesktopView:
 
     def open_focused_item(self, ui: Ui, row: DesktopRow, pane: DesktopPane, index: int, secondary: bool) -> bool:
         """Activate a focused item and tell the caller if the view must be rebuilt."""
+        if not self.verify_tag_row(pane, row.path):
+            return False
         if row.member == "" and row.entry.kind == "folder":
             self.preview_second = secondary
             pane.enter(row.path)
@@ -3015,7 +3122,7 @@ class DesktopView:
                 if cards:
                     target += 1 if key == DUI_KEY_RIGHT else -1
                 elif mods == 0:
-                    if key == DUI_KEY_RIGHT and row.expandable() and not row.expanded and row.branch_request == 0:
+                    if key == DUI_KEY_RIGHT and row.expandable() and not row.expanded and row.branch_request == 0 and self.verify_tag_row(pane, row.path):
                         pane.toggle(index)
                         return False
                     if key == DUI_KEY_LEFT and (row.expanded or row.branch_request != 0):
@@ -3168,22 +3275,25 @@ class DesktopView:
                     pane.jump_prefix = ""
                     self.capture_drag(ui, pane, row, key)
                 if ui.last.double_clicked and row.entry.kind == "folder" and not ui.mod_ctrl() and not ui.mod_shift():
-                    pane.enter(row.path)
+                    if self.verify_tag_row(pane, row.path):
+                        pane.enter(row.path)
                     if partial:
                         ui.pop_clip()
                     break
                 if ui.last.double_clicked and row.entry.kind == "zip" and not ui.mod_ctrl() and not ui.mod_shift():
-                    self.browse_zip(pane, row.path, secondary)
+                    if self.verify_tag_row(pane, row.path):
+                        self.browse_zip(pane, row.path, secondary)
                     if partial:
                         ui.pop_clip()
                     break
                 if ui.last.double_clicked and row.entry.kind == "file" and row.member == "" and not ui.mod_ctrl() and not ui.mod_shift():
-                    self.desktop_action(ui, row.path, "open")
+                    if self.verify_tag_row(pane, row.path):
+                        self.desktop_action(ui, row.path, "open")
                 if ui.last.secondary_clicked and row.member == "" and row.entry.kind != "special" and not self.files.running:
                     pane.pick(row, [], False, False, True)
                     self.preview_second = secondary
                     ui.open_popup_at("file-actions", ui.pointer_x, ui.pointer_y)
-                if ui.last.clicked:
+                if ui.last.clicked and (row.entry.kind == "special" or self.verify_tag_row(pane, row.path)):
                     rows: list[DesktopRow] = []
                     if ui.mod_shift():
                         for index in visible:
@@ -3226,7 +3336,7 @@ class DesktopView:
         if len(visible) == 0:
             label(ui, x + 21, body_top + 14, width - 43, tr("Không có mục để hiển thị."), self.font, MUTED)
         ui.pop_clip()
-        if toggle_row >= 0:
+        if toggle_row >= 0 and self.verify_tag_row(pane, pane.rows[toggle_row].path):
             pane.toggle(toggle_row)
             ui.out.request_repaint(0)
         return pane.detail_count
@@ -3235,7 +3345,9 @@ class DesktopView:
         """Show a bounded set of dots beside names without reading the item again."""
         width: int = w
         path: str = tag_key(row.path)
-        if row.member == "" and path in self.tags.store.markers and w >= 48:
+        if row.entry.source_path != "" and row.entry.kind == "special":
+            name += " · " + tr("Mục không còn ở vị trí đã gắn thẻ")
+        elif row.member == "" and path in self.tags.store.markers and w >= 48:
             colors: list[int] = self.tags.store.markers[path]
             count: int = min(3, len(colors))
             width = max(1, w - count * 11 - 3)
@@ -3521,14 +3633,17 @@ class DesktopView:
                 if row.modified_label != "":
                     label(ui, text_x, text_y + 38, text_w, tr("Ngày sửa") + " · " + row.modified_label, self.small, MUTED)
             if ui.last.double_clicked and row.entry.kind == "folder" and not ui.mod_ctrl() and not ui.mod_shift():
-                pane.enter(row.path)
+                if self.verify_tag_row(pane, row.path):
+                    pane.enter(row.path)
                 break
             if ui.last.double_clicked and row.entry.kind == "zip" and not ui.mod_ctrl() and not ui.mod_shift():
-                self.browse_zip(pane, row.path, secondary)
+                if self.verify_tag_row(pane, row.path):
+                    self.browse_zip(pane, row.path, secondary)
                 break
             if ui.last.double_clicked and row.entry.kind == "file" and not ui.mod_ctrl() and not ui.mod_shift():
-                self.desktop_action(ui, row.path, "open")
-            if ui.last.clicked or ui.last.secondary_clicked:
+                if self.verify_tag_row(pane, row.path):
+                    self.desktop_action(ui, row.path, "open")
+            if (ui.last.clicked or ui.last.secondary_clicked) and (row.entry.kind == "special" or self.verify_tag_row(pane, row.path)):
                 pane.pick(row, entries, ui.mod_ctrl() and not ui.last.secondary_clicked, ui.mod_shift() and not ui.last.secondary_clicked, ui.last.secondary_clicked)
                 self.preview_second = secondary
                 self.preview_scroll.jump(0)
@@ -3659,7 +3774,7 @@ class DesktopView:
             col_x: int = cv.x + lv * cv.col_w - cv.scroll_x
             clipped_x: int = max(col_x, cv.x)
             clipped_w: int = min(col_x + cv.col_w, cv.x + cv.w) - clipped_x
-            self.files_drag.target(path if kind == "folder" else chr(0), 2, clipped_x, 195 + dy, clipped_w, area_h + 36)
+            self.files_drag.target(path if kind == "folder" and not tag_location(path) else chr(0), 2, clipped_x, 195 + dy, clipped_w, area_h + 36)
             dvw_columns_count(ui, cv, len(column.rows))
             content_height: int = len(column.rows) * cv.row_h
             scrollbar_w: int = 10 if content_height > cv.h else 0
@@ -3745,10 +3860,12 @@ class DesktopView:
                 if left_press:
                     self.capture_drag(ui, pane, item, cv.vid)
                 if cv.activated and item.entry.kind == "folder" and not ui.mod_ctrl() and not ui.mod_shift():
-                    pane.enter(item.path)
+                    if self.verify_tag_row(pane, item.path):
+                        pane.enter(item.path)
                 elif cv.activated and item.entry.kind == "file" and item.member == "" and not ui.mod_ctrl() and not ui.mod_shift():
-                    self.desktop_action(ui, item.path, "open")
-                elif left_press or pane.selection != item.path + chr(0) + item.member:
+                    if self.verify_tag_row(pane, item.path):
+                        self.desktop_action(ui, item.path, "open")
+                elif (left_press or pane.selection != item.path + chr(0) + item.member) and (item.entry.kind == "special" or self.verify_tag_row(pane, item.path)):
                     pane.pick(item, levels[level].rows, ui.mod_ctrl(), ui.mod_shift(), False)
                     self.preview_second = secondary
                     self.preview_scroll.jump(0)
@@ -4673,10 +4790,10 @@ class DesktopView:
         if self.folder_shortcuts.poll(shortcuts_key, self.root, "", "shortcuts"):
             self.set_shortcuts(self.folder_shortcuts.listing)
         self.folder_sizes.finish(self.root)
-        if pane.mode != 3 and pane.location != self.seen_primary:
+        if pane.mode != 3 and not tag_location(pane.location) and pane.location != self.seen_primary:
             self.seen_primary = pane.location
             self.remember_location(pane.location)
-        next_secondary: str = second.location if dual else ""
+        next_secondary: str = second.location if dual and not tag_location(second.location) else ""
         if next_secondary != self.seen_secondary:
             self.seen_secondary = next_secondary
             self.remember_location(next_secondary)
@@ -4713,6 +4830,11 @@ class DesktopView:
         self.ext4.draw_editor(ui)
         self.draw_settings(ui)
         tagged_item: str = self.tags.draw(ui)
+        if self.tags.collection != "":
+            self.show_tag(self.tags.collection, self.tags.collection_target)
+            self.tags.collection = ""
+        if self.tags.changed:
+            self.refresh_tag_views()
         if tagged_item != "":
             target_pane: DesktopPane = second if self.tags.secondary and dual else pane
             target_pane.enter(parent_path(tagged_item))

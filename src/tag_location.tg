@@ -1,0 +1,22 @@
+"""Location tokens shared by the session, native panes and tag catalog."""
+
+from tigr_http._bytes import utf8
+
+TAG_PREFIX = "tag:"
+
+def valid_tag_name(name: str) -> bool:
+    """Keep location tokens bounded and free of control characters."""
+    if name == "" or len(utf8(name)) > 72:
+        return False
+    for char in name:
+        if ord(char) < 32 or ord(char) == 127:
+            return False
+    return True
+
+def tag_location(location: str) -> bool:
+    """Recognize the virtual namespace, which is outside physical path resolution."""
+    return location.startswith(TAG_PREFIX) and valid_tag_name(location[len(TAG_PREFIX):])
+
+def tag_name(location: str) -> str:
+    """Return a tag label from a validated location."""
+    return location[len(TAG_PREFIX):]

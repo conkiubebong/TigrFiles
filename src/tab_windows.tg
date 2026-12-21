@@ -5,7 +5,7 @@ from browser_process import ProcChild, proc_spawn
 from proc_command import ProcCommand
 from tab_window_host import read_tab_handoff
 from tigr_http._bytes import decode_all, utf8, utf8_valid
-from workspace_session import MAX_STATE, folder_available
+from workspace_session import MAX_STATE, navigable_location
 from browser_core import decode_path
 from folder_order import FILE_VIEW_FIELDS
 
@@ -30,9 +30,9 @@ def decode_tab_window_state(root: str, packet: list[int]) -> list[str]:
             fields: list[str] = line.split("|")
             if len(fields) != 7 or (fields[1] != "3" and fields[1] not in FILE_VIEW_FIELDS) or fields[3] not in ["open", "closed", "none"]:
                 return []
-            if not folder_available(root, decode_path(fields[2])):
+            if not navigable_location(root, decode_path(fields[2])):
                 return []
-            if fields[3] != "none" and (fields[5] not in FILE_VIEW_FIELDS or not folder_available(root, decode_path(fields[4]))):
+            if fields[3] != "none" and (fields[5] not in FILE_VIEW_FIELDS or not navigable_location(root, decode_path(fields[4]))):
                 return []
             tabs += 1
     return lines[1:] if tabs == 1 else []

@@ -1,11 +1,12 @@
 """Durable colored labels for physical items in a workspace."""
 
 from app_locale import tr
-from browser_core import decode_path, resolve, safe_member
+from browser_core import BrowserEntry, BrowserListing, decode_path, describe_entry, resolve, safe_member
 from browser_fs import lock_text_edit, mount_key, unlock_text_edit
 import browser_host as host
 from tigr_http._bytes import decode_all, utf8, utf8_valid
 from tigrfs.types import FileInfo, FsError, KIND_NOT_FOUND
+from tag_location import valid_tag_name
 from workspace_session import MAX_STATE, SessionStore, encode_path
 
 TAG_COLORS: list[int] = [0xFFA34CC2, 0xFFD15466, 0xFFBE721E, 0xFF328D69, 0xFF347BC2, 0xFF69778F]
@@ -16,15 +17,6 @@ TAG_PATH_LIMIT = 2048
 def tag_key(path: str) -> str:
     """Use the filesystem's path casing convention for membership lookup."""
     return path.lower() if host.IS_WINDOWS else path
-
-def valid_tag_name(name: str) -> bool:
-    """Accept short user-defined labels that fit in a sidebar."""
-    if name == "" or len(utf8(name)) > 72:
-        return False
-    for char in name:
-        if ord(char) < 32 or ord(char) == 127:
-            return False
-    return True
 
 class TagItem:
     """The last known path and filesystem identity for a tagged item."""
@@ -242,3 +234,27 @@ class WorkspaceTags:
                 self.save(updated)
         finally:
             unlock_text_edit(handle)
+
+def tag_listing(root: str, store: SessionStore, name: str) -> BrowserListing:
+    """Read tagged paths in a worker and keep missing entries visible."""
+    catalog: WorkspaceTags = WorkspaceTags()
+    catalog.root = root
+    catalog.path = store.path + ".tags" if store.path != "" else ""
+    catalog.header = store.header
+    key: str = name.lower()
+    if not catalog.refresh() or key not in catalog.tags:
+        raise ValueError(tr("Thẻ không còn tồn tại."))
+    result: BrowserListing = BrowserListing()
+    tag: FileTag = catalog.tags[key]
+    for path in tag.items:
+        item: TagItem = tag.items[path]
+        label: str = item.path.split("/")[-1]
+        entry: BrowserEntry = BrowserEntry(label, "special", 0, 0)
+        try:
+            if tag_identity(root, item.path) == item.identity:
+                entry = describe_entry(resolve(root, item.path), label)
+        except Exception:
+            pass
+        entry.source_path = item.path
+        result.entries.append(entry)
+    return result

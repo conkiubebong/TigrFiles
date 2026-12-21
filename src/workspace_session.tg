@@ -8,6 +8,7 @@ from desktop_model import parent_path
 from hexcodec import bytes_to_hex
 from tigr_http._bytes import decode_all, utf8, utf8_valid
 from tigrfs.path import is_abs
+from tag_location import tag_location
 
 MAX_STATE = 262144
 MAX_TABS = 32
@@ -23,9 +24,15 @@ def folder_available(root: str, relative: str) -> bool:
     except Exception:
         return False
 
+def navigable_location(root: str, location: str) -> bool:
+    """Accept either a safe folder or a bounded virtual tag location."""
+    return tag_location(location) or folder_available(root, location)
+
 def restore_location(root: str, encoded: str) -> str:
     """Recover a tab from its closest existing ancestor."""
     relative: str = decode_path(encoded)
+    if tag_location(relative):
+        return relative
     for i in range(64):
         if folder_available(root, relative):
             return relative
@@ -48,7 +55,7 @@ def decode_navigation(root: str, encoded: str) -> list[str]:
         for entry in entries:
             if entry.startswith("p"):
                 path: str = decode_path(entry[1:])
-                if folder_available(root, path):
+                if navigable_location(root, path):
                     paths.append(path)
     return paths
 
