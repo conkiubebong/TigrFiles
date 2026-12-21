@@ -31,6 +31,13 @@ def main() -> None:
     assert reloaded.owner(close) == "new-tab"
     reloaded.restore(["command-shortcuts", "new-tab=invalid"], [])
     assert reloaded.owner(close) == "new-tab"
+    all_items: int = command_chord_from_text("Ctrl+A")
+    reloaded.reset()
+    assert reloaded.owner(all_items) == "select-loaded"
+    reloaded.restore(["command-shortcuts", "copy=" + str(all_items), "rename=" + str(command_chord_from_text("F2"))], [])
+    assert reloaded.owner(all_items) == "copy"
+    assert reloaded.bindings["select-loaded"] == 0
+    assert reloaded.owner(command_chord_from_text("F2")) == "rename"
     print("Command chord normalization, collisions and saved overrides passed")
 
 main()

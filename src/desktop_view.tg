@@ -1417,7 +1417,7 @@ class DesktopView:
                 elif id == "history":
                     self.open_history(ui)
                     return
-                elif id != "" and not editing:
+                elif id != "" and id != "select-loaded" and not editing:
                     self.selection_shortcut(ui, id, self.selected_pane())
                     if len(ui.modals) > 0:
                         return
@@ -2920,6 +2920,18 @@ class DesktopView:
             mods: int = ui.events[event + 2]
             repeat: bool = ui.events[event + 3] != 0
             event += DUI_EV_STRIDE
+            if kind == DUI_EV_KEY_DOWN and not repeat and self.commands.owner(command_chord_from_event(mods, key)) == "select-loaded":
+                pane.checked = {}
+                pane.anchor = ""
+                for slot in range(count):
+                    visible_index: int = slot if cards else visual[slot]
+                    if visible_index >= 0 and entries[visible_index].selectable():
+                        pane.checked[entries[visible_index].path] = True
+                if entries[index].selectable():
+                    pane.anchor = entries[index].path
+                pane.detail_selection_dirty = True
+                pane.jump_prefix = ""
+                continue
             if kind != DUI_EV_KEY_DOWN or mods not in [0, DUI_MOD_SHIFT]:
                 continue
             row: DesktopRow = entries[index]

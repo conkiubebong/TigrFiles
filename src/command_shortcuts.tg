@@ -5,6 +5,7 @@ from daomaiui.core.types import DUI_KEY_DELETE, DUI_KEY_ENTER, DUI_KEY_TAB
 from workspace_settings import global_chord_from_event, global_chord_from_text, global_chord_label
 
 COMMAND_SHORTCUTS = "Phím tắt lệnh"
+SELECT_LOADED_DEFAULT = 2 * 256 + 65
 
 class Command:
     """One workspace action, with a stable session identifier and default chord."""
@@ -81,6 +82,7 @@ COMMANDS: list[Command] = [
     Command("rename", "Đổi tên…"),
     Command("copy-to", "Sao chép đến…"),
     Command("move-to", "Di chuyển đến…"),
+    Command("select-loaded", "Chọn tất cả mục đã tải", SELECT_LOADED_DEFAULT),
 ]
 
 class CommandShortcuts:
@@ -148,6 +150,15 @@ class CommandShortcuts:
                     if digit < "0" or digit > "9":
                         return
                 changed[pair[0]] = int(value)
+        if "select-loaded" not in changed:
+            # Older workspaces could already assign Ctrl+A to another command.
+            claimed: bool = False
+            for id in changed:
+                if changed[id] == SELECT_LOADED_DEFAULT:
+                    claimed = True
+                    break
+            if claimed:
+                changed["select-loaded"] = 0
         seen: dict[int, bool] = {}
         for command in COMMANDS:
             chord: int = changed[command.id] if command.id in changed else command.chord

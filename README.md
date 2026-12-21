@@ -178,7 +178,7 @@ Trong lô nhiều mục, bật **Apply to remaining name conflicts in this batch
 
 Khi sao chép hoặc di chuyển qua hai ổ, hộp thoại hiện số byte dữ liệu đã ghi và tổng dung lượng mục đang xử lý. Di chuyển trong cùng ổ dùng thao tác đổi tên của hệ thống. Windows giữ cách sao chép thuộc tính và luồng dữ liệu của hệ thống. [CopyFileExW](https://learn.microsoft.com/en-us/windows/win32/api/winbase/nf-winbase-copyfileexw)
 
-Giữ **Ctrl** khi bấm để thêm hoặc bỏ từng mục. Giữ **Shift** khi bấm để chọn một dải theo thứ tự hiển thị. Chế độ Cột chọn dải trong cùng cột. Dùng **Sao chép đến…**, **Di chuyển đến…** hoặc Ctrl+C/X/V để đưa những mục đã chọn vào cùng một tác vụ. Nếu chọn một thư mục và cả tệp bên trong, thao tác xử lý cả thư mục một lần.
+Giữ **Ctrl** khi bấm để thêm hoặc bỏ từng mục. Giữ **Shift** khi bấm để chọn một dải theo thứ tự hiển thị. Chế độ Cột chọn dải trong cùng cột. Trong Details, List, Grid, Tiles và Content, đặt tiêu điểm vào một mục rồi nhấn **Ctrl+A** để chọn tất cả mục đã tải khớp bộ lọc của khung đó. Dùng **Sao chép đến…**, **Di chuyển đến…** hoặc Ctrl+C/X/V để đưa những mục đã chọn vào cùng một tác vụ. Nếu chọn một thư mục và cả tệp bên trong, thao tác xử lý cả thư mục một lần.
 
 Hộp thoại hiển thị số thứ tự mục đang xử lý. Tên bị trùng có thể giữ cả hai, bỏ qua hoặc dừng lô. Nút **Dừng sau mục này** để mục đang chạy kết thúc trước khi dừng. Những mục được xử lý thành công vẫn nằm tại đích. Khi chọn nhiều ZIP, lệnh **Giải nén ZIP…** đưa từng tệp vào cùng hàng đợi, nên có thể tiếp tục sau một ZIP lỗi. Trong lúc nén hoặc giải nén, **Hủy tác vụ ZIP** dừng mục đang chạy, dọn kết quả tạm và dừng các mục còn lại trong lô. Mục đã đến bước xuất bản sẽ hoàn tất. Giải nén báo byte đã xử lý và tổng byte đầu ra. Lệnh đổi tên xử lý từng mục.
 
