@@ -25,6 +25,7 @@ const testPrecision = process.env.TIGR_TEST_PRECISE_SCROLL === "1";
 const testDensity = process.env.TIGR_TEST_DENSITY === "1";
 const testVolumes = process.env.TIGR_TEST_VOLUME_USAGE === "1";
 const testPaneLocations = process.env.TIGR_TEST_PANE_LOCATIONS === "1";
+const testAppearance = process.env.TIGR_TEST_APPEARANCE === "1";
 const wheelEvent = process.env.TIGR_X11_WHEEL_EVENT;
 const folders = Array.from({length:7}, (_, index) => "level-" + (index + 1));
 const rowName = index => "row-" + String(index).padStart(String(rowCount - 1).length,"0") + ".txt";
@@ -428,6 +429,40 @@ async function verifyDensity(app) {
   return {standardRows:rows(standard).length, compactRows:rows(compact).length, restoredRows:rows(frame).length, details:20, list:18, columns:20, stripePersistence:true};
 }
 
+async function verifyAppearance(app) {
+  const report = await exec(binary, ["--system-appearance"], {windowsHide:true, timeout:6000});
+  const initial = Number(report.stdout.trim());
+  assert([0,1,2,3].includes(initial));
+  const openSettings = async (window) => {
+    await hit(window, "⌄", w => w.y < 58);
+    await hit(window, "Settings");
+  };
+  const effective = (window, dark, reduced) => until(window, widgets => widgets.some(w => w.label === "Motion" &&
+    w.state?.effective_dark === dark && w.state?.effective_reduced === reduced), 300);
+  await openSettings(app);
+  await effective(app, Boolean(initial & 1), Boolean(initial & 2));
+  let followed = initial;
+  if (process.env.TIGR_TEST_PORTAL_STATE) {
+    assert.equal(initial, 3, "Dark appearance and reduced motion must come from the isolated desktop portal");
+    await writeFile(process.env.TIGR_TEST_PORTAL_STATE, "0\n");
+    await effective(app, false, false);
+    followed = 0;
+  }
+  const dark = !Boolean(followed & 1);
+  await hit(app, dark ? "Dark" : "Light");
+  await hit(app, "Motion");
+  const reduced = !Boolean(followed & 2);
+  await hit(app, reduced ? "Reduced motion" : "Full motion");
+  await effective(app, dark, reduced);
+  await hit(app, "Close settings");
+  await close(app);
+  const restarted = await open();
+  await openSettings(restarted);
+  await effective(restarted, dark, reduced);
+  await close(restarted);
+  return {initial, followed, explicitDark:dark, explicitReduced:reduced, persisted:true};
+}
+
 async function verifyVolumes(app) {
   await hit(app, "This PC", w => w.x < 150);
   const isVolume = w => w.enabled && w.x < 150 && w.state?.volume_total > 0;
@@ -600,6 +635,10 @@ try {
     await close(app);
     await writeFile(join(output,"catalog-100k-mcp.json"),JSON.stringify(result,null,2));
     console.log("PASS native Details loaded all 100000 entries and navigated to the last row.");
+  } else if (testAppearance) {
+    const result = await verifyAppearance(app);
+    await writeFile(join(output,"appearance-mcp.json"), JSON.stringify(result, null, 2));
+    console.log("PASS desktop appearance lookup, explicit overrides and restart persistence.");
   } else if (testPaneLocations) {
     const result = await verifyPaneLocations(app);
     await close(app);

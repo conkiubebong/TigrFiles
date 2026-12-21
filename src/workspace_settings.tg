@@ -69,6 +69,8 @@ class WorkspaceSettings:
     folder_sizes: bool
     folder_bar: int
     transfer_mode: int
+    theme: int
+    motion: int
 
     def __init__(self) -> None:
         self.density = 0
@@ -81,6 +83,17 @@ class WorkspaceSettings:
         self.folder_sizes = True
         self.folder_bar = 0
         self.transfer_mode = 0
+        self.theme = 2
+        self.motion = 0
+
+    def restore_appearance(self, fields: list[str]) -> None:
+        """Keep independent theme and motion choices alongside legacy layout flags."""
+        if len(fields) == 3 and fields[1] in ["0", "1", "2"] and fields[2] in ["0", "1", "2"]:
+            self.theme = int(fields[1])
+            self.motion = int(fields[2])
+
+    def appearance_record(self) -> str:
+        return "appearance|" + str(self.theme) + "|" + str(self.motion)
 
     def restore_transfer_mode(self, fields: list[str]) -> None:
         """Restore a known transfer profile from a workspace record."""

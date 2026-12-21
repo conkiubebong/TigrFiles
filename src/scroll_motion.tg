@@ -26,13 +26,16 @@ class ScrollMotion:
         self.offset = offset
         self.target = offset
 
-    def step(self, limit: int, movement: int, elapsed: int) -> int:
+    def step(self, limit: int, movement: int, elapsed: int, immediate: bool = False) -> int:
         """Advance the visible position without losing high-resolution wheel deltas."""
         self.offset = max(0, min(limit, self.offset))
         self.target = max(0, min(limit, self.target))
         if (movement > 0 and self.target < self.offset) or (movement < 0 and self.target > self.offset):
             self.target = self.offset
         self.target = max(0, min(limit, self.target + movement))
+        if immediate:
+            self.offset = self.target
+            return self.offset
         distance: int = self.target - self.offset
         if distance != 0:
             frame_ms: int = max(1, min(32, elapsed))

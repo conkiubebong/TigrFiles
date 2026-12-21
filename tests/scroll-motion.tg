@@ -27,6 +27,11 @@ def main() -> None:
     for frame in range(100):
         scroll.step(82, 192 if frame == 0 else 0, 16)
     assert scroll.target == 82 and scroll.offset == 82
+    scroll.jump(0)
+    assert scroll.step(1000, 192, 16) < scroll.target
+    assert scroll.step(1000, 0, 16, True) == 192
+    assert scroll.step(200, 96, 16, True) == 200
+    assert scroll.step(200, -48, 16, True) == 152
     print("Pixel scrolling preserves small deltas, eases, reverses and clamps")
     assert branch_reveal_hidden(108, 600, 0) == 108
     first_hidden: int = branch_reveal_hidden(108, 600, 16)

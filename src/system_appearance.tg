@@ -1,0 +1,55 @@
+"""Read desktop appearance without waiting for the system settings service in a frame."""
+
+import browser_host as host
+from appearance_host import appearance_command
+from browser_process import ProcChild, proc_spawn
+from proc_command import ProcCommand
+
+class SystemAppearance:
+    flags: int
+    child: ProcChild
+    running: bool
+    timed_out: bool
+    next_at: int
+    deadline: int
+
+    def __init__(self) -> None:
+        self.flags = 0
+        self.child = ProcChild()
+        self.running = False
+        self.timed_out = False
+        self.next_at = 0
+        self.deadline = 0
+
+    def tick(self, enabled: bool) -> None:
+        """Keep the last valid preference while a slow or missing service is retried."""
+        now: int = host.monotonic_millis()
+        if self.running:
+            if self.child.pump(0):
+                if not self.timed_out and now >= self.deadline:
+                    self.timed_out = True
+                    self.child.kill()
+                return
+            self.running = False
+            reply = self.child.result()
+            if not self.timed_out and reply.success() and not reply.stdout_truncated:
+                flags: str = reply.out_text().strip()
+                if flags in ["0", "1", "2", "3"]:
+                    self.flags = int(flags)
+        if enabled and now >= self.next_at:
+            self.next_at = now + 5000
+            command: ProcCommand = appearance_command()
+            command.max_output = 128
+            try:
+                self.child = proc_spawn(command)
+                self.running = True
+                self.timed_out = False
+                self.deadline = now + 2500
+            except Exception:
+                pass
+
+    def close(self) -> None:
+        if self.running:
+            self.child.kill()
+            self.child.wait()
+            self.running = False

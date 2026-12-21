@@ -22,7 +22,8 @@ from tab_windows import TabWindows
 from tab_links import IncomingTab, TabLinks
 from tab_drag import TabDrop, tab_drop_window
 from tab_strip import TabStrip
-from scroll_motion import ScrollMotion, branch_reveal_hidden
+from scroll_motion import BRANCH_REVEAL_MS, ScrollMotion, branch_reveal_hidden
+from system_appearance import SystemAppearance
 from scroll_wheel import SCROLL_VERTICAL, SCROLL_HORIZONTAL, SCROLL_ZOOM
 from command_shortcuts import COMMANDS, COMMAND_SHORTCUTS, CommandShortcuts, command_chord_from_event, command_chord_from_text, command_chord_label
 from workspace_history import HistoryEntry, WorkspaceHistory
@@ -317,6 +318,8 @@ class DesktopView:
     side_width: int
     preview_width: int
     night: bool
+    reduce_motion: bool
+    appearance: SystemAppearance
     settings: WorkspaceSettings
     settings_page: int
     address_edit: bool
@@ -447,6 +450,8 @@ class DesktopView:
         self.side_width = 184
         self.preview_width = 305
         self.night = False
+        self.reduce_motion = False
+        self.appearance = SystemAppearance()
         self.settings_page = 0
         self.address_edit = False
         self.address_focus = False
@@ -597,6 +602,9 @@ class DesktopView:
                     self.sidebar_open = "s" in fields[4]
                     self.show_preview = "p" in fields[4]
                     self.night = "d" in fields[4]
+                    self.settings.theme = 1 if self.night else 0
+                elif fields[0] == "appearance":
+                    self.settings.restore_appearance(fields)
                 elif fields[0] == "launcher-hotkey":
                     self.settings.restore_global_chord(fields)
                 elif fields[0] == "preferences":
@@ -729,7 +737,7 @@ class DesktopView:
         tabs: list[DesktopPane] = self.tabs if tab_index < 0 else [self.tabs[tab_index]]
         active: int = self.active if tab_index < 0 else 0
         flags: str = ("s" if self.sidebar_open else "") + ("p" if self.show_preview else "") + ("d" if self.night else "")
-        rows: list[str] = ["layout|" + str(active) + "|" + str(self.side_width) + "|" + str(self.preview_width) + "|" + flags, self.settings.record(), self.settings.global_record(), self.settings.file_view_record(), "folder-bar|" + str(self.settings.folder_bar), self.settings.transfer_record(), self.commands.record()]
+        rows: list[str] = ["layout|" + str(active) + "|" + str(self.side_width) + "|" + str(self.preview_width) + "|" + flags, self.settings.appearance_record(), self.settings.record(), self.settings.global_record(), self.settings.file_view_record(), "folder-bar|" + str(self.settings.folder_bar), self.settings.transfer_record(), self.commands.record()]
         for index in range(len(tabs)):
             tab: DesktopPane = tabs[index]
             line: str = "tab|" + str(tab.mode) + "|" + encode_path(tab.location)
@@ -1719,7 +1727,7 @@ class DesktopView:
             if ui.menu_item_enabled(tr("Mở Thùng rác"), not self.shell.running and not self.files.busy()):
                 self.desktop_action(ui, "", "open-trash")
             if ui.menu_item(tr("Dùng nền sáng") if self.night else tr("Dùng nền tối")):
-                self.night = not self.night
+                self.settings.theme = 0 if self.night else 1
             if self.text_editor.relative != "" and ui.menu_item(tr("Tiếp tục sửa văn bản")):
                 ui.open_modal(EDIT_TEXT)
             if ui.menu_item(tr(EXT4)):
@@ -1930,10 +1938,14 @@ class DesktopView:
                 persisted: bool = change_language("vi" if choice == 1 else "en")
                 self.files.notice = tr("Đã lưu ngôn ngữ giao diện.") if persisted else tr("Đã đổi ngôn ngữ cho phiên này.")
             ui.begin_row()
-            theme: int = ui.radio(tr("Nền sáng"), 1 if self.night else 0, 0)
+            theme: int = ui.radio(tr("Nền sáng"), self.settings.theme, 0)
             theme = ui.radio(tr("Nền tối"), theme, 1)
-            self.night = theme == 1
+            self.settings.theme = ui.radio(tr("Theo hệ thống"), theme, 2)
             ui.end_row()
+            self.settings.motion = ui.combo(tr("Chuyển động"), self.settings.motion, tr_options(["Theo hệ thống", "Hoạt ảnh đầy đủ", "Giảm chuyển động"]))
+            ui.inspect_label(ui.last.id, tr("Chuyển động"))
+            ui.inspect_bool(ui.last.id, "effective_dark", self.night)
+            ui.inspect_bool(ui.last.id, "effective_reduced", self.reduce_motion)
             self.sidebar_open = ui.checkbox(tr("Thanh bên đầy đủ"), self.sidebar_open)
             self.show_preview = ui.checkbox(tr("Hiện khung xem trước"), self.show_preview)
             if ui.button(tr("Đặt lại độ rộng các khung")):
@@ -3444,7 +3456,9 @@ class DesktopView:
         hidden: int = 0
         branch_end: int = pane.branch_end_slot
         if branch_end > pane.branch_first_slot:
-            if pane.branch_reveal_at < 0:
+            if self.reduce_motion:
+                pane.branch_reveal_at = ui.time_ms - BRANCH_REVEAL_MS
+            elif pane.branch_reveal_at < 0:
                 pane.branch_reveal_at = ui.time_ms
             hidden = branch_reveal_hidden((branch_end - pane.branch_first_slot) * row_h, body_height + row_h, ui.time_ms - pane.branch_reveal_at)
             if hidden > 0:
@@ -4742,7 +4756,7 @@ class DesktopView:
 
     def advance_scroll(self, ui: Ui, motion: ScrollMotion, content: int, visible: int, delta: int) -> int:
         """Advance an animated offset and request a fast poll only during scrolling."""
-        result: int = motion.step(max(0, content - visible), delta, ui.dt_ms)
+        result: int = motion.step(max(0, content - visible), delta, ui.dt_ms, self.reduce_motion)
         if result != motion.target:
             self.scroll_animating = True
         return result
@@ -4977,6 +4991,9 @@ class DesktopView:
             self.pending_properties = ""
         width: int = ui.screen_w
         height: int = ui.screen_h
+        self.appearance.tick(self.settings.theme == 2 or self.settings.motion == 0)
+        self.night = self.settings.theme == 1 or (self.settings.theme == 2 and self.appearance.flags & 1 != 0)
+        self.reduce_motion = self.settings.motion == 2 or (self.settings.motion == 0 and self.appearance.flags & 2 != 0)
         ui.style.col_window = NIGHT if self.night else SURFACE
         ui.style.col_panel = tone(ui, SURFACE)
         ui.style.col_text = tone(ui, INK)

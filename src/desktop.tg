@@ -19,6 +19,7 @@ from search_worker import build_search_index, query_search_index
 from folder_worker import run_folder_worker
 from folder_pages import run_folder_pages
 from volume_usage import read_volume_usage
+from appearance_host import read_system_appearance
 from tag_drop import run_tag_drop
 from folder_watch import watch_visible_folder
 from preview_worker import run_preview
@@ -132,6 +133,9 @@ def main() -> None:
         return
     if len(args) == 2 and args[0] == "--volume-usage":
         read_volume_usage(args[1])
+        return
+    if len(args) == 1 and args[0] == "--system-appearance":
+        read_system_appearance()
         return
     if len(args) >= 2 and args[0] == "--portable-worker":
         run_portable(args[1], args[2:])
@@ -426,6 +430,7 @@ def main() -> None:
                 next_app.network = app.network
                 next_app.portable = app.portable
                 next_app.updates = app.updates
+                next_app.appearance = app.appearance
                 next_app.previous_root = app.root
                 next_app.global_shortcut = app.global_shortcut
                 next_app.clipboard_native = app.clipboard_native
@@ -489,6 +494,7 @@ def main() -> None:
             break
     app.search.close()
     app.updates.close()
+    app.appearance.close()
     app.tab_windows.close()
     app.tab_links.close()
     if app.tab_links.id != "":

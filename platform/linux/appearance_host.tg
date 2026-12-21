@@ -1,0 +1,16 @@
+"""Keep the optional GIO settings process separate from the X11 launcher."""
+
+import browser_host as host
+from browser_process import proc_run
+from proc_command import ProcCommand
+
+def appearance_command() -> ProcCommand:
+    return ProcCommand(host.path_join(host.path_dir(host.module_path()), "tigr-files-appearance"))
+
+def read_system_appearance() -> None:
+    command: ProcCommand = appearance_command()
+    command.timeout_ms = 1500
+    command.max_output = 128
+    reply = proc_run(command)
+    flags: str = reply.out_text().strip()
+    print(flags if reply.success() and flags in ["0", "1", "2", "3"] else "0")

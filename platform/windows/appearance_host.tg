@@ -1,0 +1,16 @@
+"""Read Windows appearance in the native application worker."""
+
+import browser_host as host
+from proc_command import ProcCommand
+
+@extern("C", dll="tigr_shell.dll")
+def tigr_system_appearance() -> i32:
+    pass
+
+def appearance_command() -> ProcCommand:
+    command: ProcCommand = ProcCommand(host.module_path())
+    command.args = ["--system-appearance"]
+    return command
+
+def read_system_appearance() -> None:
+    print(int(tigr_system_appearance()))

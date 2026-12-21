@@ -10,6 +10,19 @@ static DWORD drive_mask;
 static ULONGLONG next_drive_check;
 static int volume_notice;
 
+/* Bit 0 is dark appearance. Bit 1 is reduced interface motion. */
+__declspec(dllexport) int tigr_system_appearance(void) {
+    DWORD light = 1;
+    DWORD bytes = sizeof(light);
+    BOOL animate = TRUE;
+    if (RegGetValueW(HKEY_CURRENT_USER,
+            L"Software\\Microsoft\\Windows\\CurrentVersion\\Themes\\Personalize",
+            L"AppsUseLightTheme", RRF_RT_REG_DWORD, NULL, &light, &bytes) != ERROR_SUCCESS)
+        light = 1;
+    if (!SystemParametersInfoW(SPI_GETCLIENTAREAANIMATION, 0, &animate, 0)) animate = TRUE;
+    return (light == 0 ? 1 : 0) | (!animate ? 2 : 0);
+}
+
 static LRESULT CALLBACK watch_volumes(HWND window, UINT message, WPARAM event,
                                       LPARAM detail, UINT_PTR id, DWORD_PTR data) {
     (void)data;
