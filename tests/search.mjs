@@ -77,6 +77,25 @@ await truncate(machineFile, (await stat(machineFile)).size - 1);
 await assert.rejects(run(["--search-index-query", root, index, "1", "machine-", ...machinePlaces]));
 console.log("Machine scope covers six roots and a nested root once, excludes caches, and rejects a mismatched scope.");
 
+const privateFolder = join(root, "machine-private");
+const adjacent = join(root, "machine-private-neighbor");
+const relocatedRoot = join(privateFolder, "selected-root");
+await mkdir(relocatedRoot, {recursive:true});
+await mkdir(adjacent);
+await writeFile(join(privateFolder, "scope-filter-hidden.txt"), "blocked subtree");
+await writeFile(join(relocatedRoot, "scope-filter-nested.txt"), "blocked even when separately indexed");
+await writeFile(join(adjacent, "scope-filter-kept.txt"), "neighboring folder stays visible");
+const exclusion = process.platform === "win32" ? privateFolder.toUpperCase() : privateFolder;
+const filtered = ["--machine-scope", relocatedRoot, "--exclude-from-index", exclusion];
+await build("1", filtered);
+assert.deepEqual(await query("1", "scope-filter", filtered), [["machine-private-neighbor/scope-filter-kept.txt", 0]]);
+await assert.rejects(run(["--search-index-query", root, index, "1", "scope-filter", "--machine-scope", relocatedRoot]));
+await build("0");
+assert.deepEqual((await query("0", "scope-filter")).sort(), [
+  "machine-private-neighbor/scope-filter-kept.txt", "machine-private/scope-filter-hidden.txt", "machine-private/selected-root/scope-filter-nested.txt",
+].sort());
+console.log("Machine exclusions skip descendants and nested roots, preserve neighboring folders, and leave workspace searches intact.");
+
 if (process.env.TIGR_TEST_SHARDED_SEARCH === "1") {
   const bulk = await mkdtemp(join(temporary, "bulk-drive-"));
   const small = await mkdtemp(join(temporary, "other-drive-"));

@@ -15,7 +15,7 @@ from daomaiui.text.font_registry import dui_fonts_load_file
 from daomaiui.debug.snapshot import dui_debug_snapshot, dui_debug_accessibility_tree
 from native_inspector import poll_inspector
 from file_worker import execute_file_operation
-from search_worker import build_search_index, query_search_index
+from search_worker import SearchScope, build_search_index, query_search_index
 from folder_worker import run_folder_worker
 from folder_pages import run_folder_pages
 from volume_usage import read_volume_usage
@@ -93,12 +93,12 @@ def main() -> None:
         return
     if len(args) >= 4 and args[0] in ["--search-index-build", "--search-index-watch", "--search-index-session", "--search-index-refresh"]:
         persistence: str = "reuse" if args[0] == "--search-index-session" else "save" if args[0] == "--search-index-refresh" else ""
-        machine: bool = len(args) >= 5 and args[4] == "--machine-scope"
-        build_search_index([host.real_path(args[1])] + args[5 if machine else 4:], host.real_path(args[2]), args[3], args[0] != "--search-index-build", persistence, machine)
+        scope: SearchScope = SearchScope(host.real_path(args[1]), args[4:])
+        build_search_index(scope.roots, host.real_path(args[2]), args[3], args[0] != "--search-index-build", persistence, scope.machine, scope.exclusions)
         return
     if len(args) >= 5 and args[0] == "--search-index-query":
-        machine: bool = len(args) >= 6 and args[5] == "--machine-scope"
-        query_search_index([host.real_path(args[1])] + args[6 if machine else 5:], host.real_path(args[2]), args[3], args[4], machine)
+        scope: SearchScope = SearchScope(host.real_path(args[1]), args[5:])
+        query_search_index(scope.roots, host.real_path(args[2]), args[3], args[4], scope.machine, scope.exclusions)
         return
     if len(args) in [5, 6] and args[0] == "--folder-worker" and args[3] in ["listing", "shortcuts", "archive", "size", "tree", "tags"]:
         run_folder_worker(args[1], args[2], args[3], args[4], args[5] if len(args) == 6 else "")

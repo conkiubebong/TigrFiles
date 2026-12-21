@@ -43,7 +43,7 @@ from file_drag import FileDrag
 from native_clipboard import NativeClipboard
 from native_drop import NativeDrop
 from clipboard_data import CLIP_ITEMS
-from search_worker import SEARCH_MACHINE_ROOTS, SEARCH_PLACES
+from search_worker import SEARCH_EXCLUSIONS, SEARCH_EXCLUSION_BYTES, SEARCH_MACHINE_ROOTS, SEARCH_PLACES
 from tigr_http._bytes import utf8
 from folder_order import DetailColumns, DETAIL_GAP, DETAIL_MIN_NAME, DETAIL_MAX_NAME, DETAIL_MIN_WIDTH, DETAIL_MAX_WIDTH, DEFAULT_DETAIL_COLUMNS, DETAIL_COLUMN_NAMES, DETAIL_COLUMN_OPTIONS, file_display_name, file_type_text, FILE_VIEW_MODES, FILE_VIEW_LABELS, FILE_VIEW_FIELDS, file_view_index, row_view, card_view, DENSITY_LABELS, GRID_SIZE_LABELS, DATE_GROUPS, GROUP_LABELS, SORT_LABELS, TYPE_GROUPS, FolderOrder, calendar_day, modified_text
 from browser_calendar import current_seconds
@@ -83,6 +83,7 @@ NIGHT = 0xFF202332
 ROW_STRIPE = 0xFFF6F5FC
 LOW_SPACE = 0xFFAA354B
 LOCATIONS = "Vị trí trên máy"
+SEARCH_EXCLUSIONS_PANEL = "machine-search-exclusions"
 LAUNCHER = "Tìm nhanh"
 LAUNCHER_SEARCH = -2
 DETAIL_ROW_HEIGHTS = [26, 22, 40, 20, 48]
@@ -385,6 +386,10 @@ class DesktopView:
     search_locations: list[str]
     search_all: bool
     search_machine: bool
+    search_exclusions: list[str]
+    search_exclusion_input: str
+    search_exclusion_error: str
+    search_exclusion_page: int
     location_input: str
     location_error: str
     location_pane: DesktopPane | None
@@ -518,6 +523,10 @@ class DesktopView:
         self.search_locations = []
         self.search_all = False
         self.search_machine = False
+        self.search_exclusions = []
+        self.search_exclusion_input = ""
+        self.search_exclusion_error = ""
+        self.search_exclusion_page = 0
         self.location_input = ""
         self.location_error = ""
         self.location_pane = None
@@ -658,6 +667,10 @@ class DesktopView:
                     self.search_all = fields[1] == "1"
                 elif fields[0] == "search-machine" and len(fields) == 2:
                     self.search_machine = fields[1] == "1"
+                elif fields[0] == "search-paused" and len(fields) == 2:
+                    self.search.pause_machine(fields[1] == "1")
+                elif fields[0] == "search-exclude" and len(fields) == 2:
+                    self.remember_search_exclusion(decode_path(fields[1]))
                 elif fields[0] == "order" and len(fields) == 5 and len(self.orders) < 128:
                     location = decode_path(fields[1])
                     field: int = int(fields[2])
@@ -793,6 +806,10 @@ class DesktopView:
             rows.append("search-scope|1")
         if self.search_machine:
             rows.append("search-machine|1")
+        if self.search.machine_paused:
+            rows.append("search-paused|1")
+        for path in self.search_exclusions:
+            rows.append("search-exclude|" + encode_path(path))
         for place in self.search_locations:
             rows.append("search-place|" + encode_path(place))
         for pin in self.pins:
@@ -1774,7 +1791,7 @@ class DesktopView:
             self.folder_sizes.clear()
             self.machine_places.tree.refresh(True)
             if pane.mode == 3:
-                self.search.invalidate()
+                self.search.refresh()
             pane.refresh()
         path_end: int = width - 359 if width >= 810 else width - 208 if width >= 620 else width - 12
         if self.address_edit and not self.address_inline:
@@ -1928,8 +1945,25 @@ class DesktopView:
             roots = sorted(roots)[:SEARCH_MACHINE_ROOTS - 1]
         elif self.search_all:
             roots = self.search_locations[:]
-        if self.search.set_locations(roots, self.search_machine) and self.tabs[self.active].mode == 3:
+        exclusions: list[str] = sorted(self.search_exclusions) if self.search_machine else []
+        if self.search.set_locations(roots, self.search_machine, exclusions) and self.tabs[self.active].mode == 3:
             self.tabs[self.active].clear_selection()
+
+    def remember_search_exclusion(self, path: str) -> bool:
+        """Store a canonical folder exclusion within the filename worker's argument budget."""
+        if not is_abs(path, host.IS_WINDOWS) or chr(0) in path or len(self.search_exclusions) >= SEARCH_EXCLUSIONS:
+            return False
+        size: int = len(utf8(path)) + 1
+        if size > 4097:
+            return False
+        for existing in self.search_exclusions:
+            if same_path(path, existing):
+                return False
+            size += len(utf8(existing)) + 1
+        if size > SEARCH_EXCLUSION_BYTES:
+            return False
+        self.search_exclusions.append(path)
+        return True
 
     def toggle_machine_search(self) -> None:
         self.search_machine = not self.search_machine
@@ -2295,6 +2329,8 @@ class DesktopView:
         ui.label(tr("Vị trí tìm kiếm bổ sung"))
         if ui.checkbox(tr("Tìm trên các ổ cục bộ"), self.search_machine) != self.search_machine:
             self.toggle_machine_search()
+        if self.search_machine and ui.button(tr("Thư mục loại trừ…")):
+            self.open_search_exclusions(ui)
         if len(self.search_locations) == 0:
             ui.label(tr("Chưa thêm vị trí."))
         elif ui.button(tr("Chỉ tìm trong thư mục gốc") if self.search_all else tr("Tìm cả các vị trí đã thêm")):
@@ -2318,6 +2354,75 @@ class DesktopView:
             if len(self.search_locations) == 0:
                 self.search_all = False
             self.update_search_scope()
+
+    def open_search_exclusions(self, ui: Ui) -> None:
+        self.search_exclusion_input = ""
+        self.search_exclusion_error = ""
+        self.search_exclusion_page = 0
+        ui.open_modal(SEARCH_EXCLUSIONS_PANEL)
+
+    def draw_search_exclusions(self, ui: Ui) -> None:
+        """Manage filters for the local-drive index, including folders on offline drives."""
+        if not ui.begin_modal(SEARCH_EXCLUSIONS_PANEL, 570):
+            return
+        ui.label(tr("Thư mục loại khỏi chỉ mục ổ cục bộ"))
+        opts: DinLineOpts = DinLineOpts()
+        opts.placeholder = tr("Đường dẫn tuyệt đối đến thư mục")
+        opts.width_pt = max(100, min(535, ui.screen_w * 1000 // max(1, ui.scale_permille) - 48))
+        self.search_exclusion_input = din_line_edit(ui, "##search-exclusion", self.search_exclusion_input, opts)
+        ui.inspect_label(ui.last.id, tr("Đường dẫn cần loại trừ"))
+        ui.begin_disabled(self.search_exclusion_input == "")
+        add: bool = ui.button(tr("Loại trừ thư mục"))
+        ui.end_disabled()
+        if self.search_exclusion_input != "" and (add or opts.submitted):
+            self.search_exclusion_error = ""
+            try:
+                path: str = self.search_exclusion_input
+                if not is_abs(path, host.IS_WINDOWS) or chr(0) in path:
+                    raise ValueError("Invalid folder path")
+                canonical: str = host.real_path(path)
+                if not host.is_dir(canonical):
+                    raise ValueError("Invalid folder path")
+                if self.remember_search_exclusion(canonical):
+                    self.search_exclusion_input = ""
+                    self.search_exclusion_page = (len(self.search_exclusions) - 1) // 5
+                    self.update_search_scope()
+                else:
+                    self.search_exclusion_error = tr("Thư mục đã có hoặc danh sách loại trừ đã đầy.")
+            except Exception:
+                self.search_exclusion_error = tr("Hãy chọn thư mục có thể truy cập bằng đường dẫn tuyệt đối.")
+        if self.search_exclusion_error != "":
+            ui.label_fit(self.search_exclusion_error, 0)
+        first: int = self.search_exclusion_page * 5
+        remove: int = -1
+        for index in range(first, min(first + 5, len(self.search_exclusions))):
+            folder: str = self.search_exclusions[index]
+            ui.push_id_int(index)
+            ui.begin_row()
+            if ui.button(tr("Bỏ")):
+                remove = index
+            ui.inspect_label(ui.last.id, tr("Bỏ loại trừ ") + folder)
+            ui.label_fit(folder, 0)
+            ui.end_row()
+            ui.pop_id()
+        if remove >= 0:
+            self.search_exclusions = self.search_exclusions[0:remove] + self.search_exclusions[remove + 1:]
+            self.search_exclusion_page = min(self.search_exclusion_page, max(0, len(self.search_exclusions) - 1) // 5)
+            self.update_search_scope()
+        ui.begin_row()
+        if len(self.search_exclusions) > 5:
+            ui.begin_disabled(self.search_exclusion_page <= 0)
+            if ui.button(tr("Trước")):
+                self.search_exclusion_page -= 1
+            ui.end_disabled()
+            ui.begin_disabled(first + 5 >= len(self.search_exclusions))
+            if ui.button(tr("Sau")):
+                self.search_exclusion_page += 1
+            ui.end_disabled()
+        if ui.button(tr("Đóng loại trừ")):
+            ui.close_modal()
+        ui.end_row()
+        ui.end_modal()
 
     def open_machine_place(self, pane: DesktopPane, row: MachineTreeRow, new_tab: bool) -> None:
         """Navigate within the current workspace or switch to the selected volume."""
@@ -2577,7 +2682,7 @@ class DesktopView:
         self.machine_places.tree.refresh()
         self.media.clear()
         self.folder_sizes.clear()
-        self.search.invalidate()
+        self.search.refresh()
         for pane in self.tabs:
             pane.refresh()
         for id in self.splits:
@@ -4261,9 +4366,21 @@ class DesktopView:
         ui.inspect_label(ui.last.id, scope)
         ui.end_at()
         if not secondary:
-            if action(ui, "search-refresh", tr("Cập nhật chỉ mục"), x + width - 165, 199 + dy, 143, 25, self.small):
+            if self.search_machine:
+                control: str = tr("Chỉ mục đang tạm dừng") if self.search.machine_paused else tr("Điều khiển chỉ mục")
+                if action(ui, "search-index-menu", control + " ▾", x + width - 165, 199 + dy, 143, 25, self.small, access_name=tr("Điều khiển chỉ mục")):
+                    ui.open_popup("machine-index-actions")
+                if ui.begin_popup("machine-index-actions"):
+                    if ui.menu_item(tr("Tiếp tục lập chỉ mục") if self.search.machine_paused else tr("Tạm dừng lập chỉ mục")):
+                        self.search.pause_machine(not self.search.machine_paused)
+                    if ui.menu_item_enabled(tr("Cập nhật chỉ mục"), not self.search.machine_paused):
+                        self.search.refresh()
+                    if ui.menu_item(tr("Thư mục loại trừ…")):
+                        self.open_search_exclusions(ui)
+                    ui.end_popup()
+            elif action(ui, "search-refresh", tr("Cập nhật chỉ mục"), x + width - 165, 199 + dy, 143, 25, self.small):
                 pane.clear_selection()
-                self.search.invalidate()
+                self.search.refresh()
             if not ui.modal_is_open(LAUNCHER) and (not self.search_machine or self.machine_places.ready):
                 self.search.tick(self.root, pane.tab_id, pane.home_query)
         if width >= 415 and not secondary:
@@ -5233,6 +5350,7 @@ class DesktopView:
         self.draw_tab_destination(ui)
         self.draw_command_shortcuts(ui)
         self.draw_location_manager(ui, pane)
+        self.draw_search_exclusions(ui)
         network_path: str = self.network.draw(ui)
         if network_path != "":
             if same_path(network_path, self.root):

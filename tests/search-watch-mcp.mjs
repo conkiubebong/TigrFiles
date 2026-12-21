@@ -4,6 +4,7 @@ import assert from "node:assert/strict";
 import {spawn,execFile} from "node:child_process";
 import {mkdtemp,mkdir,rename,unlink,writeFile} from "node:fs/promises";
 import {join,resolve} from "node:path";
+import {createInterface} from "node:readline";
 import {setTimeout as pause} from "node:timers/promises";
 import {promisify} from "node:util";
 
@@ -15,6 +16,7 @@ const windows=process.platform==="win32";
 const patterns = process.env.TIGR_TEST_SEARCH_PATTERNS === "1";
 const inputHistory = process.env.TIGR_TEST_INPUT_HISTORY === "1";
 const machineRoots = (process.env.TIGR_TEST_MACHINE_ROOTS ?? "").split("|").filter(Boolean);
+const indexControls = process.env.TIGR_TEST_INDEX_CONTROLS === "1";
 const qa=await mkdtemp(join(output,"mcp-search-watch-"));
 const root=join(qa,"workspace"), state=join(qa,"state");
 const cache=join(root,"private-index");
@@ -54,13 +56,17 @@ async function open(location = root) {
   throw Error("No inspector for source window");
 }
 async function rpc(app) {
-  const peer=spawn(process.execPath,[bridge,app.port,app.token],{windowsHide:true,stdio:["pipe","pipe","inherit"]});
-  let reply="";
-  peer.stdout.on("data",chunk=>reply+=chunk);
-  const done=new Promise(ok=>peer.on("close",ok));
-  peer.stdin.end(JSON.stringify({jsonrpc:"2.0",id:1,method:"initialize",params:{protocolVersion:"2025-06-18"}})+"\n"+JSON.stringify({jsonrpc:"2.0",id:2,method:"tools/call",params:{name:"ui.inspect_tree",arguments:{}}})+"\n");
-  assert.equal(await done,0);
-  const response=JSON.parse(reply.trim().split(/\r?\n/).at(-1));
+  if (!app.peer) {
+    app.peer=spawn(process.execPath,[bridge,app.port,app.token],{windowsHide:true,stdio:["pipe","pipe","inherit"]});
+    app.replies=createInterface({input:app.peer.stdout})[Symbol.asyncIterator]();
+    app.child.once("close",()=>app.peer.stdin.end());
+    app.peer.stdin.write(JSON.stringify({jsonrpc:"2.0",id:1,method:"initialize",params:{protocolVersion:"2025-06-18"}})+"\n");
+    assert.equal(JSON.parse((await app.replies.next()).value).id,1);
+  }
+  app.peer.stdin.write(JSON.stringify({jsonrpc:"2.0",id:2,method:"tools/call",params:{name:"ui.inspect_tree",arguments:{}}})+"\n");
+  const reply=await app.replies.next();
+  assert(!reply.done, `Inspector closed (native exit ${app.child.exitCode ?? app.child.signalCode ?? "pending"})`);
+  const response=JSON.parse(reply.value);
   assert(!response.result.isError,JSON.stringify(response.result));
   const snapshot = JSON.parse(response.result.content[0].text);
   return [...snapshot.widgets, ...snapshot.texts.map(run => ({...run,label:run.text,painted:true}))];
@@ -70,7 +76,7 @@ async function until(app, match, attempts = 28) {
   for(let i=0;i<attempts;i++) {
     widgets=await rpc(app);
     if(match(widgets)) return widgets;
-    await pause(125);
+    await pause(machineRoots.length ? 350 : 125);
   }
   throw Error("Expected native state: "+JSON.stringify(widgets.filter(x=>x.enabled).map(x=>[x.label,x.role,x.x,x.y,x.state])));
 }
@@ -268,6 +274,7 @@ async function verifyMachineScope() {
     await writeFile(join(root, local), "Workspace result");
     const app = await open();
     const label = "Search local drives";
+    const paused = widgets => widgets.some(w => w.painted && w.label.toLowerCase().includes("indexing paused"));
     const results = (widgets, name) => widgets.some(w => w.enabled && w.label === "Preview result " + name);
     await hit(app, "Home", w => w.x < 165);
     await typeQuery(app, "Search workspace files", prefix);
@@ -279,17 +286,54 @@ async function verifyMachineScope() {
     await typeQuery(app, "Find an app, file, or folder", prefix);
     await until(app, w => names.every(name => w.some(x => x.enabled && x.label === name && x.state?.application === false)));
     await perform(app, "escape");
+    if (indexControls) {
+      await hit(app, "Index controls");
+      await hit(app, "Refresh index");
+      await hit(app, "Index controls");
+      await hit(app, "Pause indexing");
+      await until(app, w => paused(w) && names.every(name => results(w, name)));
+    }
     await close(app);
 
     const reopened = await open();
     await hit(reopened, "Home", w => w.x < 165);
     await typeQuery(reopened, label, prefix);
     await until(reopened, w => resultIs(w, local) && names.every(name => results(w, name)), 220);
+    if (indexControls) {
+      await until(reopened, paused);
+      const later = prefix + "after-pause.txt";
+      const laterPath = join(machineRoots[1], later);
+      await writeFile(laterPath, "Added while the index is paused", {flag:"wx"});
+      created.push(laterPath);
+
+      await hit(reopened, "Index controls");
+      await hit(reopened, "Excluded folders…");
+      await typeQuery(reopened, "Folder path to exclude", machineRoots[0]);
+      await hit(reopened, "Exclude folder");
+      await until(reopened, w => w.some(x => x.enabled && x.label.startsWith("Remove exclusion ")));
+      await hit(reopened, "Close exclusions");
+      await until(reopened, w => paused(w) && names.every(name => !results(w, name)) && !results(w, later));
+
+      await hit(reopened, "Index controls");
+      await hit(reopened, "Resume indexing");
+      await until(reopened, w => !paused(w) && resultIs(w, local) && !results(w, names[0]) && results(w, names[1]) && results(w, later), 650);
+
+      await hit(reopened, "Index controls");
+      await hit(reopened, "Pause indexing");
+      await hit(reopened, "Index controls");
+      await hit(reopened, "Excluded folders…");
+      const exclusions = await until(reopened, w => w.some(x => x.enabled && x.label.startsWith("Remove exclusion ")));
+      const remove = exclusions.find(w => w.enabled && w.label.startsWith("Remove exclusion "));
+      await hit(reopened, remove.label);
+      await until(reopened, w => !w.some(x => x.enabled && x.label.startsWith("Remove exclusion ")));
+      await hit(reopened, "Close exclusions");
+      console.log("PASS pause during refresh, cached queries after restart, adding and removing exclusions, and resume.");
+    }
     await hit(reopened, "Local drives");
     await until(reopened, w => w.some(x => x.label === "Search workspace files") &&
       resultIs(w, local) && names.every(name => !results(w, name)));
     await close(reopened);
-    await writeFile(join(output,"machine-search-mcp.json"), JSON.stringify({roots:machineRoots, launcher:true, restart:true, workspaceOnly:true},null,2));
+    await writeFile(join(output,"machine-search-mcp.json"), JSON.stringify({roots:machineRoots, launcher:true, restart:true, workspaceOnly:true, indexControls},null,2));
     console.log("PASS local-drive search in Home and Quick search, restart, and return to workspace scope.");
   } finally {
     for (const marker of created) await unlink(marker);

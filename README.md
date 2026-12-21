@@ -102,6 +102,10 @@ Chỉ mục ổ cục bộ chạy trong nền, bỏ qua cây hệ thống, bộ 
 
 Khi lập chỉ mục ổ cục bộ, Tigr đọc từng tên từ bộ liệt kê của hệ điều hành. Thư mục có nhiều nhánh con được duyệt theo từng nhánh với bộ đệm giới hạn. Mỗi lần quét đóng các bộ liệt kê còn mở khi đã đọc hết, gặp lỗi hoặc chạm ngân sách.
 
+Khi **Local drives** đang bật, mở **Index controls** trong Home để tạm dừng, tiếp tục hoặc làm mới chỉ mục. Tạm dừng hủy lượt quét đang chạy và giữ bản chỉ mục hoàn chỉnh gần nhất cho Home và Quick search. Khi tiếp tục, Tigr bắt đầu một lượt quét mới. Trạng thái tạm dừng được lưu theo không gian làm việc.
+
+Chọn **Index controls → Excluded folders…** để nhập đường dẫn tuyệt đối của thư mục cần loại trừ. Quy tắc áp dụng cho cả cây con và riêng phạm vi **Local drives**. Khi sửa danh sách, kết quả cũ được bỏ khỏi giao diện và chỉ mục được làm mới khi lập chỉ mục đang bật. Có thể bỏ từng quy tắc trong cùng hộp thoại.
+
 Trong **Tìm nhanh**, chọn **Ghim** để đưa mục lên đầu và hiện mục khi chưa nhập từ khóa. Chọn **Ẩn kết quả** để loại một mục khỏi các truy vấn sau. Mở **Mục đã ẩn** để hiện lại. Có thể dùng **Ctrl+P** để ghim hoặc bỏ ghim và **Ctrl+H** để ẩn hoặc hiện lại. Trong cùng không gian làm việc, các kết quả khớp được ưu tiên theo thứ tự ghim rồi số lần mở qua Tìm nhanh.
 
 Chọn **Sao chép đường dẫn** hoặc nhấn **Ctrl+Shift+C** để đưa đường dẫn tệp hay thư mục vào clipboard dưới dạng văn bản. Trong danh sách tệp, thao tác hỗ trợ nhiều mục và đặt mỗi đường dẫn trên một dòng. Hộp **Thuộc tính** cũng có nút **Sao chép đường dẫn** và vùng cuộn để đọc đường dẫn dài. **Ctrl+C** trong danh sách vẫn dùng định dạng chuyển tệp của hệ điều hành.
@@ -313,7 +317,7 @@ Trình phát dùng libmpv cho video có tiếng, nội dung ngoài giới hạn 
 
 ```powershell
 pwsh -File ./build.ps1
-Get-Content out/dist/SHA256SUMS-0.151.0
+Get-Content out/dist/SHA256SUMS-0.152.0
 ```
 
 Nếu checkout module nằm ở vị trí khác, truyền `-ModuleRoot` và `-HttpRepo`. Script kiểm SHA-256 của nguồn libwebp trước khi biên dịch bộ giải mã CPU đi kèm. Hai gói portable chứa bộ giải mã, tài sản giao diện, font DejaVu và thông báo giấy phép. Mỗi gói ghi phiên bản compiler, commit, target và thời điểm build trong `build.json`.

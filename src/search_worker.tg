@@ -6,6 +6,7 @@ from hexcodec import bytes_to_hex
 from search_query import NameQuery
 from search_watch import SearchWatch
 from tigr_http._bytes import decode_all, utf8
+from tigrfs.path import is_abs
 from tigrfs.types import DirEntry
 from workspace_session import SessionStore, workspace_state_directory
 from zip_sys import sys_close, sys_create, sys_open_read, sys_read_at, sys_size, sys_write
@@ -25,16 +26,48 @@ MACHINE_HEADER_BYTES = 131072
 MACHINE_FOOTER_BYTES = 9
 MACHINE_CHILD_BUFFER = 64
 SEARCH_MACHINE_ARG = "--machine-scope"
+SEARCH_EXCLUDE_ARG = "--exclude-from-index"
+SEARCH_EXCLUSIONS = 16
+SEARCH_EXCLUSION_BYTES = 24000
 
 def index_location(directory: str, slot: str, machine: bool = False) -> str:
     """Select a fixed snapshot filename inside the private index directory."""
     return host.path_join(directory, ("drive-names-" if machine else "names-") + ("1" if slot == "1" else "0") + ".idx")
 
-def index_scope(roots: list[str], machine: bool = False) -> str:
+class SearchScope:
+    """Decode the shared worker argument format without shifting result root ordinals."""
+
+    roots: list[str]
+    machine: bool
+    exclusions: list[str]
+
+    def __init__(self, root: str, args: list[str]) -> None:
+        self.roots = [root]
+        self.machine = len(args) > 0 and args[0] == SEARCH_MACHINE_ARG
+        self.exclusions = []
+        excluded: bool = False
+        exclusion_bytes: int = 0
+        for path in args[1 if self.machine else 0:]:
+            if self.machine and path == SEARCH_EXCLUDE_ARG and not excluded:
+                excluded = True
+            elif excluded:
+                size: int = len(utf8(path))
+                exclusion_bytes += size + 1
+                if len(self.exclusions) >= SEARCH_EXCLUSIONS or not is_abs(path, host.IS_WINDOWS) or size > 4096 or exclusion_bytes > SEARCH_EXCLUSION_BYTES or chr(0) in path:
+                    raise ValueError("Invalid filename index exclusion")
+                self.exclusions.append(path)
+            else:
+                self.roots.append(path)
+
+def index_scope(roots: list[str], machine: bool = False, exclusions: list[str] = []) -> str:
     """Bind the snapshot to its ordered workspace roots."""
     encoded: list[str] = []
     for root in roots:
         encoded.append(bytes_to_hex(utf8(root)))
+    if machine and len(exclusions) > 0:
+        encoded.append("exclude")
+        for path in exclusions:
+            encoded.append(bytes_to_hex(utf8(path)))
     return ("machine," if machine else "") + ",".join(encoded)
 
 def saved_index_path(root: str, machine: bool = False) -> str:
@@ -289,13 +322,13 @@ def index_machine_root(root: str, index: int, budget: int, max_bytes: int, recor
         for current in stack:
             current.reader.close()
 
-def build_search_index(roots: list[str], directory: str, slot: str, watching: bool = False, persistence: str = "", machine: bool = False) -> None:
+def build_search_index(roots: list[str], directory: str, slot: str, watching: bool = False, persistence: str = "", machine: bool = False, exclusions: list[str] = []) -> None:
     """Publish the shared snapshot without letting one location consume the budget."""
-    scope: str = index_scope(roots, machine)
+    scope: str = index_scope(roots, machine, exclusions)
     if len(roots) < 1 or len(roots) > (SEARCH_MACHINE_ROOTS if machine else SEARCH_PLACES + 1) or len(scope) > (120000 if machine else 41000):
         raise ValueError("Invalid search scope")
     if machine:
-        build_machine_index(roots, directory, slot, scope, persistence)
+        build_machine_index(roots, directory, slot, scope, persistence, exclusions)
         return
     saved: str = saved_index_path(roots[0], machine) if persistence != "" else ""
     state_dir: str = host.path_dir(saved) if saved != "" else ""
@@ -393,14 +426,23 @@ def saved_machine_index(path: str, scope: str, root_count: int) -> bool:
         if handle >= 0:
             sys_close(handle)
 
-def build_machine_index(roots: list[str], directory: str, slot: str, scope: str, persistence: str) -> None:
+def below_search_exclusion(root: str, excluded: list[str]) -> bool:
+    """Suppress an explicit index root inside an excluded subtree, including the root itself."""
+    key: str = root.lower() if host.IS_WINDOWS else root
+    for path in excluded:
+        boundary: str = path.lower() if host.IS_WINDOWS else path
+        if key == boundary or key.startswith(boundary if boundary.endswith(host.SEP) else boundary + host.SEP):
+            return True
+    return False
+
+def build_machine_index(roots: list[str], directory: str, slot: str, scope: str, persistence: str, exclusions: list[str]) -> None:
     """Publish a complete generation after incrementally writing groups of filename rows."""
     saved: str = saved_index_path(roots[0], True) if persistence != "" else ""
     state_dir: str = host.path_dir(saved) if saved != "" else ""
     if persistence == "reuse" and saved_machine_index(saved, scope, len(roots)):
         print("cached")
     boundaries: dict[str, bool] = {}
-    for path in host.machine_search_boundaries() + roots + [directory, state_dir]:
+    for path in host.machine_search_boundaries() + roots + exclusions + [directory, state_dir]:
         if path != "":
             boundaries[path.lower() if host.IS_WINDOWS else path] = True
     destination: str = index_location(directory, slot, True)
@@ -418,6 +460,8 @@ def build_machine_index(roots: list[str], directory: str, slot: str, scope: str,
         visits: int = min(MACHINE_ROOT_VISITS, SEARCH_MACHINE_VISITS // len(roots))
         max_bytes: int = min(MACHINE_ROOT_BYTES, MACHINE_INDEX_BYTES // len(roots))
         for index in range(len(roots)):
+            if below_search_exclusion(roots[index], exclusions):
+                continue
             records.root_index = index
             outcome: list[int] = index_machine_root(roots[index], index, visits, max_bytes, records, boundaries)
             records.flush()
@@ -490,7 +534,7 @@ def live_index_hit(roots: list[str], available: list[bool], candidate: str, deli
     except Exception:
         return ""
 
-def query_machine_index(roots: list[str], directory: str, slot: str, request: NameQuery) -> None:
+def query_machine_index(roots: list[str], directory: str, slot: str, request: NameQuery, exclusions: list[str]) -> None:
     """Stream bounded blocks and keep only the best 250 live results in each rank."""
     from_disk: bool = slot == "saved"
     source: str = saved_index_path(roots[0], True) if from_disk else index_location(directory, slot, True)
@@ -501,7 +545,7 @@ def query_machine_index(roots: list[str], directory: str, slot: str, request: Na
         handle = sys_open_read(source)
         if handle < 0:
             raise ValueError("Could not open machine filename index")
-        manifest: MachineManifest = MachineManifest(handle, index_scope(roots, True), len(roots))
+        manifest: MachineManifest = MachineManifest(handle, index_scope(roots, True, exclusions), len(roots))
         available: list[bool] = available_search_roots(roots)
         seen: dict[str, bool] = {}
         groups: list[list[str]] = []
@@ -556,7 +600,7 @@ def query_machine_index(roots: list[str], directory: str, slot: str, request: Na
         if handle >= 0:
             sys_close(handle)
 
-def query_search_index(roots: list[str], directory: str, slot: str, query: str, machine: bool = False) -> None:
+def query_search_index(roots: list[str], directory: str, slot: str, query: str, machine: bool = False, exclusions: list[str] = []) -> None:
     """Search recorded names, preferring exact and prefix matches, and stat live hits."""
     try:
         request: NameQuery = NameQuery(query)
@@ -569,7 +613,7 @@ def query_search_index(roots: list[str], directory: str, slot: str, query: str, 
         print(0)
         return
     if machine:
-        query_machine_index(roots, directory, slot, request)
+        query_machine_index(roots, directory, slot, request, exclusions)
         return
     from_disk: bool = slot == "saved"
     source: str = saved_index_path(roots[0], machine) if from_disk else index_location(directory, slot)

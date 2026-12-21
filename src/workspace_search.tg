@@ -7,7 +7,7 @@ from browser_process import ProcChild, proc_spawn
 from desktop_model import DesktopRow
 from proc_command import ProcCommand, ProcResult
 from scroll_motion import ScrollMotion
-from search_worker import SEARCH_MACHINE_ARG
+from search_worker import SEARCH_EXCLUDE_ARG, SEARCH_MACHINE_ARG
 from search_query import literal_search_terms
 from tigr_http._bytes import decode_all
 from workspace_session import workspace_state_directory
@@ -44,6 +44,8 @@ class WorkspaceSearch:
     local_rows: list[DesktopRow]
     locations: list[str]
     machine_scope: bool
+    machine_paused: bool
+    exclusions: list[str]
     status: str
     build_error: bool
     scheduled: int
@@ -75,6 +77,8 @@ class WorkspaceSearch:
         self.local_rows = []
         self.locations = []
         self.machine_scope = False
+        self.machine_paused = False
+        self.exclusions = []
         self.status = ""
         self.build_error = False
         self.scheduled = 0
@@ -100,6 +104,33 @@ class WorkspaceSearch:
             self.builder.kill()
         self.abandon_query()
         self.starting = self.query.strip() != ""
+
+    def refresh(self) -> None:
+        """Schedule a replacement generation and retain searchable machine results."""
+        if not self.machine_scope:
+            self.invalidate()
+            return
+        if not self.machine_paused and not self.indexing:
+            self.refresh_at = 0
+        self.abandon_query()
+        self.starting = self.query.strip() != ""
+
+    def pause_machine(self, paused: bool) -> None:
+        """Stop the active machine build and keep its previously published generation."""
+        if self.machine_paused == paused:
+            return
+        self.machine_paused = paused
+        if not self.machine_scope:
+            return
+        self.refresh_at = 0
+        self.build_error = False
+        if paused:
+            if self.indexing or self.watching:
+                self.revision += 1
+                self.builder.kill()
+            if not self.ready and not self.saved_available:
+                self.saved_available = True
+                self.starting = self.query.strip() != ""
 
     def poll(self) -> None:
         """Publish finished builds and queries, even while another view is open."""
@@ -179,15 +210,18 @@ class WorkspaceSearch:
         if lines[1] != "0":
             self.status += " · " + lines[1] + tr(" thư mục không đọc được")
 
-    def set_locations(self, locations: list[str], machine: bool = False) -> bool:
+    def set_locations(self, locations: list[str], machine: bool = False, exclusions: list[str] = []) -> bool:
         """Replace the scope and abandon all results from the previous one."""
-        if locations == self.locations and machine == self.machine_scope:
+        if locations == self.locations and machine == self.machine_scope and exclusions == self.exclusions:
             return False
         reuse: bool = self.may_reuse_saved or machine != self.machine_scope
         self.locations = locations
         self.machine_scope = machine
+        self.exclusions = exclusions
         self.invalidate()
         self.may_reuse_saved = reuse
+        if machine and self.machine_paused:
+            self.saved_available = True
         return True
 
     def tick(self, root: str, tab_id: int, query: str) -> None:
@@ -205,9 +239,10 @@ class WorkspaceSearch:
             self.status = ""
             self.scheduled = now + 180
             self.starting = query.strip() != ""
-        if self.watching and now >= self.refresh_at:
+        build_allowed: bool = not self.machine_scope or not self.machine_paused
+        if build_allowed and self.watching and now >= self.refresh_at:
             self.builder.kill()
-        if not self.indexing and not self.watching and now >= self.refresh_at:
+        if build_allowed and not self.indexing and not self.watching and now >= self.refresh_at:
             self.refresh_at = now + REFRESH_MS
             self.build_error = False
             try:
@@ -228,6 +263,8 @@ class WorkspaceSearch:
                 if self.persistent:
                     mode = "--search-index-session" if self.may_reuse_saved else "--search-index-refresh"
                 scopes: list[str] = [SEARCH_MACHINE_ARG] + self.locations if self.machine_scope else self.locations
+                if self.machine_scope and len(self.exclusions) > 0:
+                    scopes = scopes + [SEARCH_EXCLUDE_ARG] + self.exclusions
                 build.args = [mode, root, self.directory, str(1 - self.slot)] + scopes
                 build.max_output = 4096
                 build.timeout_ms = 300000 if self.machine_scope else 155000
@@ -243,8 +280,11 @@ class WorkspaceSearch:
             try:
                 command: ProcCommand = ProcCommand(host.module_path())
                 slot: str = str(self.slot) if self.ready else "saved"
+                directory: str = self.directory if self.directory != "" else root
                 scopes: list[str] = [SEARCH_MACHINE_ARG] + self.locations if self.machine_scope else self.locations
-                command.args = ["--search-index-query", root, self.directory, slot, query] + scopes
+                if self.machine_scope and len(self.exclusions) > 0:
+                    scopes = scopes + [SEARCH_EXCLUDE_ARG] + self.exclusions
+                command.args = ["--search-index-query", root, directory, slot, query] + scopes
                 command.max_output = 2300000
                 command.timeout_ms = 30000 if self.machine_scope else 15000
                 self.child = proc_spawn(command)
@@ -255,6 +295,10 @@ class WorkspaceSearch:
 
     def message(self) -> str:
         """Report the state of the current filename query to either search view."""
+        if self.machine_scope and self.machine_paused:
+            if self.status != "":
+                return self.status + tr(" · Đã tạm dừng lập chỉ mục")
+            return tr("Đã tạm dừng lập chỉ mục")
         if not self.ready and self.saved_available and self.indexing:
             return tr("Đang làm mới chỉ mục đã lưu…") if self.status == "" else self.status + tr(" · Đang làm mới chỉ mục đã lưu")
         if not self.ready and self.indexing:
