@@ -2939,11 +2939,11 @@ class DesktopView:
             width_for_status -= 123
             loading: bool = pane.rows_next or pane.live_reload
             caption: str = tr("Đang tải…") if loading else tr("Tải thêm")
-            if action(ui, "more-folder-items", caption, x + width - 134, height - 31, 120, 27, self.small, False, not loading, caption):
+            if action(ui, "more-folder-items", caption, x + width - 134, height - 31, 120, 27, self.small, False, not loading):
                 pane.rows_next = True
             if not loading:
-                ui.inspect_int(ui.make_id("more-folder-items"), "loaded_items", pane.rows_count)
-                ui.inspect_bool(ui.make_id("more-folder-items"), "reused_catalog", pane.reused_catalog)
+                ui.inspect_int(ui.last.id, "loaded_items", pane.rows_count)
+                ui.inspect_bool(ui.last.id, "reused_catalog", pane.reused_catalog)
         if not secondary and (self.files.transfer_active() or len(self.transfer_queue) > 0):
             queue_width: int = min(154, width // 2)
             caption: str = tr(TRANSFER_QUEUE)
