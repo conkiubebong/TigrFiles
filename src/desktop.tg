@@ -93,10 +93,12 @@ def main() -> None:
         return
     if len(args) >= 4 and args[0] in ["--search-index-build", "--search-index-watch", "--search-index-session", "--search-index-refresh"]:
         persistence: str = "reuse" if args[0] == "--search-index-session" else "save" if args[0] == "--search-index-refresh" else ""
-        build_search_index([host.real_path(args[1])] + args[4:], host.real_path(args[2]), args[3], args[0] != "--search-index-build", persistence)
+        machine: bool = len(args) >= 5 and args[4] == "--machine-scope"
+        build_search_index([host.real_path(args[1])] + args[5 if machine else 4:], host.real_path(args[2]), args[3], args[0] != "--search-index-build", persistence, machine)
         return
     if len(args) >= 5 and args[0] == "--search-index-query":
-        query_search_index([host.real_path(args[1])] + args[5:], host.real_path(args[2]), args[3], args[4])
+        machine: bool = len(args) >= 6 and args[5] == "--machine-scope"
+        query_search_index([host.real_path(args[1])] + args[6 if machine else 5:], host.real_path(args[2]), args[3], args[4], machine)
         return
     if len(args) in [5, 6] and args[0] == "--folder-worker" and args[3] in ["listing", "shortcuts", "archive", "size", "tree", "tags"]:
         run_folder_worker(args[1], args[2], args[3], args[4], args[5] if len(args) == 6 else "")

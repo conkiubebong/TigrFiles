@@ -403,21 +403,24 @@ class MachinePlaces:
         self.full_refresh = self.full_refresh or known
         self.device_due = host.monotonic_millis() + delay
 
-    def tick(self, visible: bool) -> None:
+    def tick(self, visible: bool, search_volumes: bool = False) -> bool:
         now: int = host.monotonic_millis()
         self.volumes.begin(now)
-        if self.inventory.poll(now):
+        changed: bool = self.inventory.poll(now)
+        if changed:
             self.accept()
         if self.device_scan.poll() and self.device_scan.outcome == "rows":
             self.devices = self.device_scan.rows
             self.tree.dirty = True
-        if visible and (self.opened or self.tree.network_open) and not self.inventory.active and self.due >= 0 and now >= self.due:
+        show_places: bool = visible and (self.opened or self.tree.network_open)
+        if (show_places or search_volumes) and not self.inventory.active and self.due >= 0 and now >= self.due:
             self.inventory.start(self.full_refresh, now)
             self.due = -1
             self.full_refresh = False
         if visible and self.opened and not self.device_scan.running and now >= self.device_due:
             self.device_scan.start("devices", [])
             self.device_due = now + 15000
+        return changed
 
     def accept(self) -> None:
         """Replace the mount snapshot and retain unchanged tree expansion state."""

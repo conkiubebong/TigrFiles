@@ -7,11 +7,13 @@ from browser_process import ProcChild, proc_spawn
 from desktop_model import DesktopRow
 from proc_command import ProcCommand, ProcResult
 from scroll_motion import ScrollMotion
+from search_worker import SEARCH_MACHINE_ARG
 from search_query import literal_search_terms
 from tigr_http._bytes import decode_all
 from workspace_session import workspace_state_directory
 
 REFRESH_MS = 30000
+MACHINE_REFRESH_MS = 300000
 CHANGE_DELAY_MS = 450
 
 class WorkspaceSearch:
@@ -41,6 +43,7 @@ class WorkspaceSearch:
     results_revision: int
     local_rows: list[DesktopRow]
     locations: list[str]
+    machine_scope: bool
     status: str
     build_error: bool
     scheduled: int
@@ -71,6 +74,7 @@ class WorkspaceSearch:
         self.results_revision = 0
         self.local_rows = []
         self.locations = []
+        self.machine_scope = False
         self.status = ""
         self.build_error = False
         self.scheduled = 0
@@ -107,7 +111,7 @@ class WorkspaceSearch:
                 if self.indexing and "ready" in lines:
                     self.indexing = False
                     self.watching = alive
-                    self.refresh_at = now + REFRESH_MS
+                    self.refresh_at = now + (MACHINE_REFRESH_MS if self.machine_scope else REFRESH_MS)
                     self.slot = 1 - self.slot
                     self.ready = True
                     self.saved_available = False
@@ -175,14 +179,16 @@ class WorkspaceSearch:
         if lines[1] != "0":
             self.status += " · " + lines[1] + tr(" thư mục không đọc được")
 
-    def set_locations(self, locations: list[str]) -> None:
+    def set_locations(self, locations: list[str], machine: bool = False) -> bool:
         """Replace the scope and abandon all results from the previous one."""
-        if locations == self.locations:
-            return
-        first_scope: bool = self.may_reuse_saved
+        if locations == self.locations and machine == self.machine_scope:
+            return False
+        reuse: bool = self.may_reuse_saved or machine != self.machine_scope
         self.locations = locations
+        self.machine_scope = machine
         self.invalidate()
-        self.may_reuse_saved = first_scope
+        self.may_reuse_saved = reuse
+        return True
 
     def tick(self, root: str, tab_id: int, query: str) -> None:
         """Schedule index work independently of a debounced name query."""
@@ -221,7 +227,8 @@ class WorkspaceSearch:
                 mode: str = "--search-index-watch"
                 if self.persistent:
                     mode = "--search-index-session" if self.may_reuse_saved else "--search-index-refresh"
-                build.args = [mode, root, self.directory, str(1 - self.slot)] + self.locations
+                scopes: list[str] = [SEARCH_MACHINE_ARG] + self.locations if self.machine_scope else self.locations
+                build.args = [mode, root, self.directory, str(1 - self.slot)] + scopes
                 build.max_output = 4096
                 build.timeout_ms = 155000
                 self.builder = proc_spawn(build)
@@ -236,7 +243,8 @@ class WorkspaceSearch:
             try:
                 command: ProcCommand = ProcCommand(host.module_path())
                 slot: str = str(self.slot) if self.ready else "saved"
-                command.args = ["--search-index-query", root, self.directory, slot, query] + self.locations
+                scopes: list[str] = [SEARCH_MACHINE_ARG] + self.locations if self.machine_scope else self.locations
+                command.args = ["--search-index-query", root, self.directory, slot, query] + scopes
                 command.max_output = 2300000
                 command.timeout_ms = 15000
                 self.child = proc_spawn(command)

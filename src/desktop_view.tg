@@ -43,7 +43,7 @@ from file_drag import FileDrag
 from native_clipboard import NativeClipboard
 from native_drop import NativeDrop
 from clipboard_data import CLIP_ITEMS
-from search_worker import SEARCH_PLACES
+from search_worker import SEARCH_MACHINE_ROOTS, SEARCH_PLACES
 from tigr_http._bytes import utf8
 from folder_order import DetailColumns, DETAIL_GAP, DETAIL_MIN_NAME, DETAIL_MAX_NAME, DETAIL_MIN_WIDTH, DETAIL_MAX_WIDTH, DEFAULT_DETAIL_COLUMNS, DETAIL_COLUMN_NAMES, DETAIL_COLUMN_OPTIONS, file_display_name, file_type_text, FILE_VIEW_MODES, FILE_VIEW_LABELS, FILE_VIEW_FIELDS, file_view_index, row_view, card_view, DENSITY_LABELS, GRID_SIZE_LABELS, DATE_GROUPS, GROUP_LABELS, SORT_LABELS, TYPE_GROUPS, FolderOrder, calendar_day, modified_text
 from browser_calendar import current_seconds
@@ -384,6 +384,7 @@ class DesktopView:
     launcher_error: str
     search_locations: list[str]
     search_all: bool
+    search_machine: bool
     location_input: str
     location_error: str
     location_pane: DesktopPane | None
@@ -516,6 +517,7 @@ class DesktopView:
         self.launcher_error = ""
         self.search_locations = []
         self.search_all = False
+        self.search_machine = False
         self.location_input = ""
         self.location_error = ""
         self.location_pane = None
@@ -654,6 +656,8 @@ class DesktopView:
                         self.remember_search_place(place)
                 elif fields[0] == "search-scope" and len(fields) == 2:
                     self.search_all = fields[1] == "1"
+                elif fields[0] == "search-machine" and len(fields) == 2:
+                    self.search_machine = fields[1] == "1"
                 elif fields[0] == "order" and len(fields) == 5 and len(self.orders) < 128:
                     location = decode_path(fields[1])
                     field: int = int(fields[2])
@@ -787,6 +791,8 @@ class DesktopView:
                 rows.append("row-stripes|" + encode_path(folder))
         if self.search_all:
             rows.append("search-scope|1")
+        if self.search_machine:
+            rows.append("search-machine|1")
         for place in self.search_locations:
             rows.append("search-place|" + encode_path(place))
         for pin in self.pins:
@@ -1914,9 +1920,22 @@ class DesktopView:
 
     def update_search_scope(self) -> None:
         """Refresh the active scope and clear selection from obsolete results."""
-        self.search.set_locations(self.search_locations[:] if self.search_all else [])
-        if self.tabs[self.active].mode == 3:
+        roots: list[str] = []
+        if self.search_machine:
+            for place in self.machine_places.locations:
+                if place.kind == "drive" and not same_path(self.root, place.path):
+                    roots.append(place.path)
+            roots = sorted(roots)[:SEARCH_MACHINE_ROOTS - 1]
+        elif self.search_all:
+            roots = self.search_locations[:]
+        if self.search.set_locations(roots, self.search_machine) and self.tabs[self.active].mode == 3:
             self.tabs[self.active].clear_selection()
+
+    def toggle_machine_search(self) -> None:
+        self.search_machine = not self.search_machine
+        if self.search_machine:
+            self.machine_places.request(False)
+        self.update_search_scope()
 
     def open_locations(self, ui: Ui, pane: DesktopPane | None = None) -> None:
         """Open the location manager with fresh shortcuts from the host."""
@@ -2215,6 +2234,7 @@ class DesktopView:
                 if self.remember_search_place(path):
                     self.location_error = ""
                     self.search_all = True
+                    self.search_machine = False
                     self.update_search_scope()
                 else:
                     self.location_error = tr("Vị trí đã có hoặc đã đạt giới hạn bốn vị trí.")
@@ -2273,10 +2293,13 @@ class DesktopView:
         """Show the search scope controls only in the workspace location manager."""
         ui.separator()
         ui.label(tr("Vị trí tìm kiếm bổ sung"))
+        if ui.checkbox(tr("Tìm trên các ổ cục bộ"), self.search_machine) != self.search_machine:
+            self.toggle_machine_search()
         if len(self.search_locations) == 0:
             ui.label(tr("Chưa thêm vị trí."))
         elif ui.button(tr("Chỉ tìm trong thư mục gốc") if self.search_all else tr("Tìm cả các vị trí đã thêm")):
             self.search_all = not self.search_all
+            self.search_machine = False
             self.update_search_scope()
         remove: int = -1
         for index in range(len(self.search_locations)):
@@ -4216,7 +4239,7 @@ class DesktopView:
     def draw_home(self, ui: Ui, pane: DesktopPane, x: int, width: int, height: int, secondary: bool, dy: int) -> int:
         """Present workspace search, the root and saved positions."""
         outlined(ui, x + 14, 194 + dy, max(1, width - 28), 74, 11, FIELD, LINE)
-        scope: str = tr("Tìm trong các vị trí đã thêm") if self.search_all else tr("Tìm tệp trong thư mục gốc")
+        scope: str = tr("Tìm trên các ổ cục bộ") if self.search_machine else (tr("Tìm trong các vị trí đã thêm") if self.search_all else tr("Tìm tệp trong thư mục gốc"))
         label(ui, x + 26, 204 + dy, width - 192, scope, self.small, MUTED)
         opts: DinLineOpts = DinLineOpts()
         opts.width_pt = max(35, (width - 55) * 1000 // max(1, ui.scale_permille))
@@ -4241,12 +4264,15 @@ class DesktopView:
             if action(ui, "search-refresh", tr("Cập nhật chỉ mục"), x + width - 165, 199 + dy, 143, 25, self.small):
                 pane.clear_selection()
                 self.search.invalidate()
-            if not ui.modal_is_open(LAUNCHER):
+            if not ui.modal_is_open(LAUNCHER) and (not self.search_machine or self.machine_places.ready):
                 self.search.tick(self.root, pane.tab_id, pane.home_query)
         if width >= 415 and not secondary:
-            if action(ui, "scope-locations", tr("Gồm vị trí đã thêm"), x + 14, 274 + dy, 157, 27, self.small, self.search_all, len(self.search_locations) > 0):
-                self.search_all = not self.search_all
+            if action(ui, "scope-locations", tr("Gồm vị trí đã thêm"), x + 14, 274 + dy, 157, 27, self.small, self.search_all and not self.search_machine, len(self.search_locations) > 0):
+                self.search_all = self.search_machine or not self.search_all
+                self.search_machine = False
                 self.update_search_scope()
+            if width >= 465 and action(ui, "scope-machine", tr("Ổ đĩa cục bộ"), x + 177, 274 + dy, 137, 27, self.small, self.search_machine):
+                self.toggle_machine_search()
             if action(ui, "home-location-manager", tr(LOCATIONS), x + width - 148, 274 + dy, 134, 27, self.small):
                 self.open_locations(ui)
         elif not secondary:
@@ -4397,7 +4423,8 @@ class DesktopView:
             self.launcher_selected = ""
             self.launcher_error = ""
         if not self.launcher_hidden:
-            self.search.tick(self.root, LAUNCHER_SEARCH, self.launcher_query)
+            if not self.search_machine or self.machine_places.ready:
+                self.search.tick(self.root, LAUNCHER_SEARCH, self.launcher_query)
             self.launcher_apps.match(self.launcher_query)
         self.update_launcher_rows()
         count: int = len(self.launcher_rows)
@@ -4565,7 +4592,10 @@ class DesktopView:
                     break
             if not found:
                 pane.clear_selection()
-        label(ui, x + 24, 311, width - 44, self.search.message(), self.small, MUTED)
+        search_status: str = self.search.message()
+        if self.search_machine and not self.machine_places.ready:
+            search_status = tr("Không đọc được danh sách ổ đĩa.") if self.machine_places.inventory.failed else tr("Đang đọc ổ đĩa…")
+        label(ui, x + 24, 311, width - 44, search_status, self.small, MUTED)
         top: int = 332
         row_h: int = 44
         end: int = height - 36
@@ -5095,7 +5125,8 @@ class DesktopView:
         if pane.mode != 3 and not ui.modal_is_open(LAUNCHER):
             self.search.leave()
         sidebar: int = min(self.side_width, width * 27 // 100) if self.sidebar_open and width >= 620 else 45 if width >= 450 else 0
-        self.machine_places.tick(sidebar >= 100)
+        if self.machine_places.tick(sidebar >= 100, self.search_machine) and self.search_machine:
+            self.update_search_scope()
         preview: int = min(self.preview_width, width * 35 // 100) if self.show_preview and width >= 720 else 0
         if sidebar > 0:
             self.draw_places(ui, pane, height, sidebar)

@@ -235,6 +235,8 @@
   "Đang đọc thư mục…": "Reading folder…",
   "Tìm trong các vị trí đã thêm": "Search additional locations",
   "Tìm tệp trong thư mục gốc": "Search workspace files",
+  "Tìm trên các ổ cục bộ": "Search local drives",
+  "Ổ đĩa cục bộ": "Local drives",
   "Nhập tên tệp hoặc thư mục": "Enter a file or folder name",
   "Cập nhật chỉ mục": "Refresh index",
   "Gồm vị trí đã thêm": "Include additional locations",

@@ -13,22 +13,25 @@ SEARCH_VISITS = 120000
 SEARCH_DEPTH = 32
 SEARCH_BYTES = 16777216
 SEARCH_PLACES = 4
+SEARCH_MACHINE_ROOTS = 64
+SEARCH_MACHINE_VISITS = 600000
+SEARCH_MACHINE_ARG = "--machine-scope"
 
 def index_location(directory: str, slot: str) -> str:
     """Select a fixed snapshot filename inside the private index directory."""
     return host.path_join(directory, "names-" + ("1" if slot == "1" else "0") + ".idx")
 
-def index_scope(roots: list[str]) -> str:
+def index_scope(roots: list[str], machine: bool = False) -> str:
     """Bind the snapshot to its ordered workspace roots."""
     encoded: list[str] = []
     for root in roots:
         encoded.append(bytes_to_hex(utf8(root)))
-    return ",".join(encoded)
+    return ("machine," if machine else "") + ",".join(encoded)
 
-def saved_index_path(root: str) -> str:
+def saved_index_path(root: str, machine: bool = False) -> str:
     """Keep one restart cache per workspace in the user's application state."""
     session: SessionStore = SessionStore(root, workspace_state_directory())
-    return session.path + ".names" if session.path != "" else ""
+    return session.path + (".machine.names" if machine else ".names") if session.path != "" else ""
 
 def index_header(text: str, scope: str) -> list[str]:
     """Validate the format and complete ordered scope before using a snapshot."""
@@ -52,7 +55,7 @@ def has_saved_index(path: str, scope: str) -> bool:
     except Exception:
         return False
 
-def index_folder(root: str, directory: str, state: str, index: int, budget: int, bytes: int, records: list[str], watch: SearchWatch) -> list[int]:
+def index_folder(root: str, directory: str, state: str, index: int, budget: int, bytes: int, records: list[str], watch: SearchWatch, boundaries: dict[str, bool], machine: bool) -> list[int]:
     """Walk one workspace with its own share of the scan budget."""
     stack: list[str] = [""]
     depths: list[int] = [0]
@@ -86,6 +89,11 @@ def index_folder(root: str, directory: str, state: str, index: int, budget: int,
                 full: str = host.path_join(absolute, item.name)
                 if full == directory or full == state:
                     continue
+                if machine:
+                    key: str = full.lower() if host.IS_WINDOWS else full
+                    name: str = item.name.lower()
+                    if key in boundaries or (item.kind == host.FILE_DIR and name in [".cache", "$recycle.bin", "system volume information", "appdata", "node_modules"]):
+                        continue
                 raw: list[int] = utf8(child)
                 if len(raw) > 4096:
                     limited = True
@@ -108,12 +116,12 @@ def index_folder(root: str, directory: str, state: str, index: int, budget: int,
             unavailable += 1
     return [int(capped or limited), unavailable]
 
-def build_search_index(roots: list[str], directory: str, slot: str, watching: bool = False, persistence: str = "") -> None:
+def build_search_index(roots: list[str], directory: str, slot: str, watching: bool = False, persistence: str = "", machine: bool = False) -> None:
     """Publish the shared snapshot without letting one location consume the budget."""
-    scope: str = index_scope(roots)
-    if len(roots) < 1 or len(roots) > SEARCH_PLACES + 1 or len(scope) > 41000:
+    scope: str = index_scope(roots, machine)
+    if len(roots) < 1 or len(roots) > (SEARCH_MACHINE_ROOTS if machine else SEARCH_PLACES + 1) or len(scope) > (120000 if machine else 41000):
         raise ValueError("Invalid search scope")
-    saved: str = saved_index_path(roots[0]) if persistence != "" else ""
+    saved: str = saved_index_path(roots[0], machine) if persistence != "" else ""
     state_dir: str = host.path_dir(saved) if saved != "" else ""
     ignored: str = directory
     if state_dir != "" and host.is_dir(state_dir):
@@ -125,10 +133,16 @@ def build_search_index(roots: list[str], directory: str, slot: str, watching: bo
     records: list[str] = []
     limited: bool = False
     unavailable: int = 0
-    watch: SearchWatch = SearchWatch(roots, ignored, watching)
+    boundaries: dict[str, bool] = {}
+    if machine:
+        for path in host.machine_search_boundaries() + roots:
+            if path != "":
+                boundaries[path.lower() if host.IS_WINDOWS else path] = True
+    visits: int = SEARCH_MACHINE_VISITS if machine else SEARCH_VISITS
+    watch: SearchWatch = SearchWatch(roots, ignored, watching and not machine)
     try:
         for index in range(len(roots)):
-            state: list[int] = index_folder(roots[index], directory, state_dir, index, SEARCH_VISITS // len(roots), (SEARCH_BYTES - len(scope) - 128) // len(roots), records, watch)
+            state: list[int] = index_folder(roots[index], directory, state_dir, index, visits // len(roots), (SEARCH_BYTES - len(scope) - 128) // len(roots), records, watch, boundaries, machine)
             limited = limited or state[0] != 0
             unavailable += state[1]
         header: str = "TIGR-NAMES-2|" + ("limited" if limited else "complete") + "|" + str(unavailable) + "|" + scope + "\n"
@@ -149,7 +163,7 @@ def build_search_index(roots: list[str], directory: str, slot: str, watching: bo
     finally:
         watch.close()
 
-def query_search_index(roots: list[str], directory: str, slot: str, query: str) -> None:
+def query_search_index(roots: list[str], directory: str, slot: str, query: str, machine: bool = False) -> None:
     """Search recorded names, preferring exact and prefix matches, and stat live hits."""
     try:
         request: NameQuery = NameQuery(query)
@@ -162,7 +176,7 @@ def query_search_index(roots: list[str], directory: str, slot: str, query: str) 
         print(0)
         return
     from_disk: bool = slot == "saved"
-    source: str = saved_index_path(roots[0]) if from_disk else index_location(directory, slot)
+    source: str = saved_index_path(roots[0], machine) if from_disk else index_location(directory, slot)
     snapshot: str = ""
     header: list[str] = []
     try:
@@ -172,7 +186,7 @@ def query_search_index(roots: list[str], directory: str, slot: str, query: str) 
         if len(data) > SEARCH_BYTES:
             raise ValueError("Index exceeds its bound")
         snapshot = decode_all(data)
-        header = index_header(snapshot, index_scope(roots))
+        header = index_header(snapshot, index_scope(roots, machine))
         if len(header) == 0:
             raise ValueError("Invalid filename index")
     except Exception:

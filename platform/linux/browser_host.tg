@@ -93,14 +93,18 @@ def mounted_locations(kind: int = 0) -> list[str]:
                         removable: bool = path.startswith("/media/") or path.startswith("/mnt/") or path.startswith("/run/media/")
                         network: bool = filesystem[0] in ["cifs", "smb3", "nfs", "nfs4", "fuse.sshfs", "fuse.davfs", "9p", "ceph", "fuse.glusterfs"]
                         storage: bool = filesystem[1].startswith("/dev/") or removable
-                        included: bool = storage if kind == 0 else storage and not network if kind == 1 else network
-                        if path.startswith("/") and path not in seen and filesystem[0] != "autofs" and included:
+                        included: bool = kind == 3 or (storage if kind == 0 else storage and not network if kind == 1 else network)
+                        if path.startswith("/") and path not in seen and (kind == 3 or filesystem[0] != "autofs") and included:
                             seen[path] = True
                             result.append(path)
             start = i + 1
     except Exception:
         pass
     return result
+
+def machine_search_boundaries() -> list[str]:
+    """Prevent a machine scan from descending into a different mount or a system tree."""
+    return mounted_locations(3) + ["/bin", "/boot", "/dev", "/etc", "/lib", "/lib64", "/proc", "/run", "/sbin", "/sys", "/usr", "/var/cache", "/var/lib", "/var/log"]
 
 @extern("C", dll="libtigr_shell.so")
 def tigr_user_place(folder: i32, output: int, capacity: i32) -> i32:

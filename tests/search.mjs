@@ -54,6 +54,24 @@ assert.deepEqual(await query("1", "mới.txt"), []);
 await build("0");
 assert.deepEqual(await query("0", "MỚI.TXT"), ["Báo cáo mới.txt"]);
 assert.deepEqual(await query("1", "MỚI.TXT"), []);
+
+const machinePlaces = ["--machine-scope"];
+for (let i = 0; i < 6; i++) {
+  const place = join(temporary, "Volume " + i);
+  await mkdir(join(place, ".cache"), {recursive:true});
+  await writeFile(join(place, "machine-" + i + ".txt"), "local drive fixture");
+  await writeFile(join(place, ".cache", "machine-private-" + i + ".txt"), "excluded from machine scans");
+  machinePlaces.push(place);
+}
+machinePlaces.push(nestedRoot);
+await writeFile(join(nestedRoot, "machine-nested.txt"), "nested scope fixture");
+await build("1", machinePlaces);
+assert.deepEqual(await query("1", "machine-", machinePlaces), [
+  ...Array.from({length:6}, (_, i) => ["machine-" + i + ".txt", i + 1]),
+  ["machine-nested.txt", 7],
+]);
+await assert.rejects(run(["--search-index-query", root, index, "1", "machine-", ...machinePlaces.slice(1)]));
+console.log("Machine scope covers six roots and a nested root once, excludes caches, and rejects a mismatched scope.");
 await writeFile(join(localRoot, "Ảnh.txt"), "chính");
 await writeFile(join(external, "Ảnh.txt"), "phụ");
 await writeFile(join(nested, "Ảnh.txt"), "tệp có hai đường tìm");

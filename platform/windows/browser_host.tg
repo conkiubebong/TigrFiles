@@ -154,3 +154,7 @@ def machine_drive_labels() -> list[list[str]]:
         if block != 0:
             mem.free(block)
     return rows
+
+def machine_search_boundaries() -> list[str]:
+    """Return operating system directories that need no machine filename index."""
+    return [get_env("SystemRoot"), get_env("ProgramFiles"), get_env("ProgramFiles(x86)"), get_env("ProgramData")]

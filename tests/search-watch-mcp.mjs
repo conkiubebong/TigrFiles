@@ -14,6 +14,7 @@ const [binary,helper,bridge,output]=args.map(x=>resolve(x));
 const windows=process.platform==="win32";
 const patterns = process.env.TIGR_TEST_SEARCH_PATTERNS === "1";
 const inputHistory = process.env.TIGR_TEST_INPUT_HISTORY === "1";
+const machineRoots = (process.env.TIGR_TEST_MACHINE_ROOTS ?? "").split("|").filter(Boolean);
 const qa=await mkdtemp(join(output,"mcp-search-watch-"));
 const root=join(qa,"workspace"), state=join(qa,"state");
 const cache=join(root,"private-index");
@@ -64,9 +65,9 @@ async function rpc(app) {
   const snapshot = JSON.parse(response.result.content[0].text);
   return [...snapshot.widgets, ...snapshot.texts.map(run => ({...run,label:run.text,painted:true}))];
 }
-async function until(app, match) {
+async function until(app, match, attempts = 28) {
   let widgets;
-  for(let i=0;i<28;i++) {
+  for(let i=0;i<attempts;i++) {
     widgets=await rpc(app);
     if(match(widgets)) return widgets;
     await pause(125);
@@ -252,8 +253,53 @@ async function verifyWatch() {
   console.log("PASS external directory notifications and automatic native Home search refresh.");
 }
 
+async function verifyMachineScope() {
+  assert(machineRoots.length >= 2, "Pass at least two disposable test volume roots");
+  const prefix = "zqscope-" + process.pid + "-";
+  const names = machineRoots.map((_, index) => prefix + index + ".txt");
+  const markers = names.map((name, index) => join(machineRoots[index], name));
+  const created = [];
+  try {
+    for (const marker of markers) {
+      await writeFile(marker, "Tigr Files disposable search fixture", {flag:"wx"});
+      created.push(marker);
+    }
+    const local = prefix + "workspace.txt";
+    await writeFile(join(root, local), "Workspace result");
+    const app = await open();
+    const label = "Search local drives";
+    const results = (widgets, name) => widgets.some(w => w.enabled && w.label === "Preview result " + name);
+    await hit(app, "Home", w => w.x < 165);
+    await typeQuery(app, "Search workspace files", prefix);
+    await until(app, w => resultIs(w, local) && names.every(name => !results(w, name)));
+
+    await hit(app, "Local drives");
+    await until(app, w => w.some(x => x.label === label) && resultIs(w, local) && names.every(name => results(w, name)), 420);
+    await hit(app, "Quick search", w => w.y < 60);
+    await typeQuery(app, "Find an app, file, or folder", prefix);
+    await until(app, w => names.every(name => w.some(x => x.enabled && x.label === name && x.state?.application === false)));
+    await perform(app, "escape");
+    await close(app);
+
+    const reopened = await open();
+    await hit(reopened, "Home", w => w.x < 165);
+    await typeQuery(reopened, label, prefix);
+    await until(reopened, w => resultIs(w, local) && names.every(name => results(w, name)), 220);
+    await hit(reopened, "Local drives");
+    await until(reopened, w => w.some(x => x.label === "Search workspace files") &&
+      resultIs(w, local) && names.every(name => !results(w, name)));
+    await close(reopened);
+    await writeFile(join(output,"machine-search-mcp.json"), JSON.stringify({roots:machineRoots, launcher:true, restart:true, workspaceOnly:true},null,2));
+    console.log("PASS local-drive search in Home and Quick search, restart, and return to workspace scope.");
+  } finally {
+    for (const marker of created) await unlink(marker);
+  }
+}
+
 try {
-  if (inputHistory) {
+  if (machineRoots.length) {
+    await verifyMachineScope();
+  } else if (inputHistory) {
     await verifyInputHistory();
     await writeFile(join(output,"input-history-mcp.json"),JSON.stringify(proof,null,2));
     console.log("PASS native address history and shared search suggestions across restart.");
