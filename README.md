@@ -132,6 +132,8 @@ Trong menu **Sắp xếp**, chọn một trong năm cỡ hàng cho Details, List
 
 Trong **View**, bật hoặc tắt **File name extensions** cho thư mục đang mở. Thay đổi này áp dụng cho tên hiển thị trong khung đang duyệt, còn đường dẫn, tìm kiếm, bản xem trước và thao tác sửa tên dùng tên đầy đủ. Trong **Details**, dùng cùng menu để chọn các cột **Size**, **Date modified** và **Type**. Kéo tiêu đề cột thông tin để đổi thứ tự, hoặc kéo vạch phân cách để đổi chiều rộng. Cũng có thể đưa tiêu điểm tới tiêu đề hoặc vạch phân cách rồi dùng phím mũi tên trái và phải. Cột **Name** luôn ở đầu để giữ cây thư mục. Các cột thông tin tự thu bớt khi khung hẹp và hiện lại khi đủ chỗ. Chọn **Fit columns to visible items** để lấy kích thước theo các hàng đang thấy. **Reset columns and file names** đưa thư mục hiện tại về cách hiển thị ban đầu.
 
+Chọn **Settings → Row density** cho mặc định chung, hoặc chọn **Extra compact** trong menu **Sort** của thư mục hiện tại. **Ctrl** + lăn chuột đổi mật độ và giữ vùng tệp đang xem. **Extra compact** dùng hàng 20 px ở Details và Columns, 18 px ở List. Bật **View → Alternating row backgrounds** để tô nền xen kẽ cho Details và List của thư mục đó.
+
 Menu **Sort** cũng có **Hiện mục ẩn** và **Tính kích thước thư mục**. Details, Grid, Tiles và Content tính kích thước logic của thư mục hiển thị trong tiến trình nền, dùng lại kết quả trong 30 giây. Nút làm mới và các thao tác thay đổi tệp trong Tigr xóa cache. Phép tính bỏ qua liên kết và điểm gắn ổ bên trong thư mục, giới hạn 25.000 mục mỗi phép đo.
 
 Trong hộp thoại **Sao chép** hoặc **Di chuyển**, chọn **Tiêu chuẩn** để tính tổng dung lượng trước, hoặc **Ưu tiên tốc độ** để bắt đầu sao chép cây ngay và dùng đường sao chép của hệ điều hành khi phù hợp. Di chuyển qua ổ vẫn kiểm tra nguồn trước khi xóa. Vào **Settings → Transfers** để lưu chế độ mặc định theo từng không gian làm việc. Dán và kéo thả dùng mặc định này, còn lựa chọn trong hộp thoại chỉ áp dụng cho tác vụ đang mở. Khi có đủ mẫu tiến độ, hộp thoại hiển thị tốc độ truyền. Nếu biết tổng dung lượng, hộp thoại cũng ước tính thời gian còn lại của mục hiện tại.
@@ -295,7 +297,7 @@ Trình phát dùng libmpv cho video có tiếng, nội dung ngoài giới hạn 
 
 ```powershell
 pwsh -File ./build.ps1
-Get-Content out/dist/SHA256SUMS-0.142.0
+Get-Content out/dist/SHA256SUMS-0.143.0
 ```
 
 Nếu checkout module nằm ở vị trí khác, truyền `-ModuleRoot` và `-HttpRepo`. Script kiểm SHA-256 của nguồn libwebp trước khi biên dịch bộ giải mã CPU đi kèm. Hai gói portable chứa bộ giải mã, tài sản giao diện, font DejaVu và thông báo giấy phép. Mỗi gói ghi phiên bản compiler, commit, target và thời điểm build trong `build.json`.

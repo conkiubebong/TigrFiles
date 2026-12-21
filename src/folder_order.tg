@@ -52,6 +52,7 @@ class FolderOrder:
     detail_columns: int
     show_extensions: bool
     item_checkboxes: bool
+    striped_rows: bool
     detail_order: list[int]
     detail_widths: list[int]
     detail_name_width: int
@@ -65,6 +66,7 @@ class FolderOrder:
         self.detail_columns = DEFAULT_DETAIL_COLUMNS
         self.show_extensions = True
         self.item_checkboxes = False
+        self.striped_rows = False
         self.reset_detail_layout()
 
     def reset_detail_layout(self) -> None:

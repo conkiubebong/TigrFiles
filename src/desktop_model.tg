@@ -151,6 +151,7 @@ class DesktopPane:
     grid_valid: bool
     grid_query: str
     list_scroll: ScrollMotion
+    list_row_height: int
     detail_reveal: int
     focused_item: int
     focus_first_item: bool
@@ -198,6 +199,7 @@ class DesktopPane:
         self.mode = 0
         self.grid_scroll = ScrollMotion()
         self.list_scroll = ScrollMotion()
+        self.list_row_height = 0
         self.grid_reveal = ""
         self.reset_columns()
         self.column_cache = {}

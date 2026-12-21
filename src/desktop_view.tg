@@ -79,15 +79,16 @@ ACTIVE = 0xFFEEEBFE
 FOLDER_BG = 0xFFF9EDCE
 FOLDER_INK = 0xFF79521C
 NIGHT = 0xFF202332
+ROW_STRIPE = 0xFFF6F5FC
 LOCATIONS = "Vị trí trên máy"
 LAUNCHER = "Tìm nhanh"
 LAUNCHER_SEARCH = -2
-DETAIL_ROW_HEIGHTS = [30, 28, 40, 24, 48]
-DETAIL_TEXT_SIZES = [14, 13, 16, 12, 18]
-DETAIL_ICON_SIZES = [19, 18, 22, 16, 26]
+DETAIL_ROW_HEIGHTS = [26, 22, 40, 20, 48]
+DETAIL_TEXT_SIZES = [13, 12, 16, 11, 18]
+DETAIL_ICON_SIZES = [17, 15, 22, 14, 26]
 DETAIL_ZOOM_ORDER = [3, 1, 0, 2, 4]
 GRID_ZOOM_ORDER = [1, 0, 2, 3]
-COMPACT_ROW_HEIGHTS = [24, 22, 32, 20, 40]
+COMPACT_ROW_HEIGHTS = [22, 20, 32, 18, 40]
 ITEM_CHECKBOX_SPACE = 23
 FOLDER_BAR_HEIGHT = 36
 
@@ -113,6 +114,8 @@ def tone(ui: Ui, color: int) -> int:
         return 0xFFA99AF1
     if color == ACTIVE:
         return 0xFF38335A
+    if color == ROW_STRIPE:
+        return 0xFF292D3F
     return color
 
 def rect(ui: Ui, x: int, y: int, w: int, h: int, radius: int, ink: int) -> None:
@@ -642,6 +645,10 @@ class DesktopView:
                     location = decode_path(fields[1])
                     if location in self.orders:
                         self.orders[location].item_checkboxes = True
+                elif fields[0] == "row-stripes" and len(fields) == 2:
+                    location = decode_path(fields[1])
+                    if location in self.orders:
+                        self.orders[location].striped_rows = True
                 elif fields[0] == "column-layout" and len(fields) == 7:
                     location = decode_path(fields[1])
                     if location in self.orders:
@@ -744,6 +751,8 @@ class DesktopView:
                 rows.append(order.detail_layout_record(encode_path(folder)))
             if order.item_checkboxes:
                 rows.append("item-checkboxes|" + encode_path(folder))
+            if order.striped_rows:
+                rows.append("row-stripes|" + encode_path(folder))
         if self.search_all:
             rows.append("search-scope|1")
         for place in self.search_locations:
@@ -3258,10 +3267,14 @@ class DesktopView:
             self.draw_detail_header(ui, pane, order, layout, x, width, dy)
         metadata_edge: int = x + width - 17 if compact else layout.name_end
         row_h: int = COMPACT_ROW_HEIGHTS[density] if compact else DETAIL_ROW_HEIGHTS[density]
+        if pane.list_row_height > 0 and pane.list_row_height != row_h:
+            pane.list_scroll.jump(pane.list_scroll.offset * row_h // pane.list_row_height)
+        pane.list_row_height = row_h
         row_font: int = self.detail_fonts[density]
         meta_font: int = self.detail_meta_fonts[density]
         meta_top: int = (row_h - dui_text_height(meta_font)) // 2
-        offset: int = (row_h - 37) // 2
+        radius: int = min(8, row_h // 4)
+        marker_inset: int = min(7, row_h // 5)
         day: int = self.today() if pane.group == 1 else -1
         visible: list[int] = pane.details(day)
         check_space: int = ITEM_CHECKBOX_SPACE if order.item_checkboxes else 0
@@ -3328,12 +3341,15 @@ class DesktopView:
             self.file_row_target(row, x + 12, hit_y, width - 24, min(y + row_h - 2, hit_end) - hit_y)
             left: int = x + 12 + check_space + min(7, row.depth) * 17
             selected: bool = pane.highlighted(row)
+            striped: bool = order.striped_rows and i % 2 == 1
+            if striped and not selected:
+                rect(ui, x + 12, y, width - 24, row_h - 1, radius, ROW_STRIPE)
             if selected:
-                outlined(ui, x + 12, y, width - 24, row_h - 2, 8, ACTIVE, 0xFFE1DBF9)
+                outlined(ui, x + 12, y, width - 24, row_h - 2, radius, ACTIVE, 0xFFE1DBF9)
             for level in range(min(7, row.depth)):
                 rect(ui, x + 21 + check_space + level * 17, y, 1, row_h, 0, LINE)
             if row.depth > 0:
-                rect(ui, left - 8, y + 18 + offset, 9, 1, 0, LINE)
+                rect(ui, left - 8, y + row_h // 2, 9, 1, 0, LINE)
             side: int = DETAIL_ICON_SIZES[density] - (3 if compact else 0)
             text_x: int = left + 48
             more_x: int = x + width - 111
@@ -3342,12 +3358,14 @@ class DesktopView:
             ui.interact(key, x + 12, y, width - 24, row_h, DUI_SENSE_CLICK_DRAG | DUI_SENSE_HOVER | DUI_SENSE_FOCUS, "button")
             ui.inspect_label(key, row.entry.name)
             ui.inspect_bool(key, "selected", selected)
+            if order.striped_rows:
+                ui.inspect_bool(key, "striped", striped)
             if ui.last.focused:
                 pane.focused_item = i
             if ui.last.focused or (ui.last.hovered and not selected):
-                outlined(ui, x + 12, y + 1, width - 24, row_h - 3, 8, ACTIVE if selected or ui.last.focused else BG, 0xFFE1DBF9 if ui.last.focused else SOFT_LINE)
+                outlined(ui, x + 12, y + 1, width - 24, row_h - 3, radius, ACTIVE if selected or ui.last.focused else ROW_STRIPE if striped else BG, 0xFFE1DBF9 if ui.last.focused else SOFT_LINE)
             if selected:
-                rect(ui, x + 13, y + 7, 2, row_h - 14, 1, ACCENT)
+                rect(ui, x + 13, y + marker_inset, 2, row_h - marker_inset * 2, 1, ACCENT)
             if ui.last.press_began or ui.last.double_clicked or ui.last.secondary_clicked or ui.last.clicked:
                 if ui.last.press_began:
                     pane.jump_prefix = ""
@@ -3601,6 +3619,9 @@ class DesktopView:
                 if row_view(pane.mode):
                     if ui.menu_item(tr("Ô chọn mục") + (" ✓" if order.item_checkboxes else "")):
                         order.item_checkboxes = not order.item_checkboxes
+                        self.save_folder_order(pane.location, order)
+                    if ui.menu_item(tr("Nền hàng xen kẽ") + (" ✓" if order.striped_rows else "")):
+                        order.striped_rows = not order.striped_rows
                         self.save_folder_order(pane.location, order)
                 if pane.mode == 0:
                     for column in range(len(DETAIL_COLUMN_OPTIONS)):
@@ -4589,17 +4610,20 @@ class DesktopView:
     def scroll_columns(self, ui: Ui, pane: DesktopPane, row_height: int) -> None:
         """Animate the visible offsets before the Miller widget processes clicks."""
         cv: DvwColumns = pane.columns
+        scaled_height: int = ui.px(row_height)
         for level in range(min(cv.n_levels, min(len(cv.counts), len(cv.scrolls)))):
             if level == len(pane.column_scroll):
                 pane.column_scroll.append(ScrollMotion())
             motion: ScrollMotion = pane.column_scroll[level]
-            if motion.offset != cv.scrolls[level]:
+            if cv.row_h > 0 and cv.row_h != scaled_height:
+                motion.jump(cv.scrolls[level] * scaled_height // cv.row_h)
+            elif motion.offset != cv.scrolls[level]:
                 motion.jump(cv.scrolls[level])
             column_x: int = cv.x + level * cv.col_w - cv.scroll_x
             left: int = max(cv.x, column_x)
             right: int = min(cv.x + cv.w, column_x + cv.col_w)
             delta: int = self.scroll_input(ui, left, cv.y, right - left, cv.h)
-            cv.scrolls[level] = self.advance_scroll(ui, motion, cv.counts[level] * ui.px(row_height), cv.h, delta)
+            cv.scrolls[level] = self.advance_scroll(ui, motion, cv.counts[level] * scaled_height, cv.h, delta)
 
     def draw_page_image(self, ui: Ui, pane: DesktopPane, image: int, x: int, y: int, width: int, height: int, format: str) -> None:
         """Clip the enlarged page and allow pointer, wheel and arrow-key panning."""

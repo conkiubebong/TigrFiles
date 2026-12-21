@@ -21,6 +21,7 @@ const testBranchReveal = process.env.TIGR_TEST_BRANCH_REVEAL === "1";
 const testSelectLoaded = process.env.TIGR_TEST_SELECT_LOADED === "1";
 const testTypeahead = process.env.TIGR_TEST_TYPEAHEAD === "1";
 const testPrecision = process.env.TIGR_TEST_PRECISE_SCROLL === "1";
+const testDensity = process.env.TIGR_TEST_DENSITY === "1";
 const wheelEvent = process.env.TIGR_X11_WHEEL_EVENT;
 const folders = Array.from({length:7}, (_, index) => "level-" + (index + 1));
 const rowName = index => "row-" + String(index).padStart(String(rowCount - 1).length,"0") + ".txt";
@@ -385,6 +386,38 @@ async function verifyLargeCatalog(app) {
   return {loaded:[...pages,100000],last:"unique-054321.txt"};
 }
 
+async function verifyDensity(app) {
+  const rows = widgets => widgets.filter(w => w.enabled && /^row-\d+\.txt$/.test(w.label));
+  const standard = await until(app, w => rows(w).length >= 18 && rows(w)[0]?.h === 26);
+  await wheel(app, 320, 395, -480);
+  const beforeZoom = await waitOffset(app, fileList, state => state.offset_pixels >= 40 && state.offset_pixels === state.target_pixels);
+  await hit(app, "Sort ▾");
+  await hit(app, "Extra compact");
+  const compact = await until(app, w => rows(w).filter(row => row.h === 20).length > rows(standard).filter(row => row.h === 26).length);
+  assert.equal(thumb(compact, fileList).state.offset_pixels, Math.floor(beforeZoom * 20 / 26));
+
+  await hit(app, "View");
+  await hit(app, "Alternating row backgrounds");
+  const striped = await until(app, w => {
+    const near = rows(w).slice(1, 4);
+    return near.length === 3 && near.every((row, index) =>
+      typeof row.state?.striped === "boolean" && (index === 0 || row.state.striped !== near[index - 1].state.striped));
+  });
+  assert(rows(striped).some(row => row.state?.striped));
+  await hit(app, "View");
+  await hit(app, "List");
+  await until(app, w => rows(w).some(row => row.h === 18 && row.state?.striped));
+  await hit(app, "Columns");
+  await until(app, w => w.some(widget => widget.state?.row_height === 20));
+  await hit(app, "Details");
+  await close(app);
+
+  const restored = await open();
+  const frame = await until(restored, w => rows(w).some(row => row.h === 20 && row.state?.striped));
+  await close(restored);
+  return {standardRows:rows(standard).length, compactRows:rows(compact).length, restoredRows:rows(frame).length, details:20, list:18, columns:20, stripePersistence:true};
+}
+
 const proof = {rowCount};
 async function verifyScroll(app) {
   await waitOffset(app,fileList,s => s.offset_pixels === 0);
@@ -480,6 +513,10 @@ try {
     await close(app);
     await writeFile(join(output,"catalog-100k-mcp.json"),JSON.stringify(result,null,2));
     console.log("PASS native Details loaded all 100000 entries and navigated to the last row.");
+  } else if (testDensity) {
+    const result = await verifyDensity(app);
+    await writeFile(join(output,"density-mcp.json"), JSON.stringify(result, null, 2));
+    console.log("PASS native row density, zoom position, alternating backgrounds and restart persistence.");
   } else if (testBranchReveal) {
     const result = await verifyBranchReveal(app);
     await close(app);
