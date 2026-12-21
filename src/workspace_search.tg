@@ -230,7 +230,7 @@ class WorkspaceSearch:
                 scopes: list[str] = [SEARCH_MACHINE_ARG] + self.locations if self.machine_scope else self.locations
                 build.args = [mode, root, self.directory, str(1 - self.slot)] + scopes
                 build.max_output = 4096
-                build.timeout_ms = 155000
+                build.timeout_ms = 300000 if self.machine_scope else 155000
                 self.builder = proc_spawn(build)
                 self.may_reuse_saved = False
                 self.indexing = True
@@ -246,7 +246,7 @@ class WorkspaceSearch:
                 scopes: list[str] = [SEARCH_MACHINE_ARG] + self.locations if self.machine_scope else self.locations
                 command.args = ["--search-index-query", root, self.directory, slot, query] + scopes
                 command.max_output = 2300000
-                command.timeout_ms = 15000
+                command.timeout_ms = 30000 if self.machine_scope else 15000
                 self.child = proc_spawn(command)
                 self.running = True
                 self.status = tr("Đang tìm trong chỉ mục…")

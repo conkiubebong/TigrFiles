@@ -98,7 +98,7 @@ Trong cửa sổ Tigr Files, nhấn **Ctrl+Space** hoặc bấm **Tìm** trên d
 
 Trong **Home**, bật **Local drives** để tìm trong không gian làm việc, các ổ cục bộ Windows và các điểm gắn lưu trữ Debian. Trong khung hẹp, dùng **Drives and folders… → Search local drives**. Tùy chọn mặc định tắt và được lưu theo không gian làm việc. Tìm nhanh dùng cùng phạm vi. Ổ mạng ánh xạ dùng phạm vi **Include additional locations** khi được thêm thủ công.
 
-Chỉ mục ổ cục bộ chạy trong nền, bỏ qua cây hệ thống, bộ nhớ đệm và các điểm gắn đã được lập chỉ mục riêng. Một lần lập chỉ mục giới hạn 600.000 mục và 16 MiB dữ liệu chỉ mục, chia cho các gốc đang dùng. Kết quả báo khi chạm giới hạn. Tigr dùng lại chỉ mục khi mở lại, làm mới theo chu kỳ năm phút khi tìm kiếm đang hoạt động và hỗ trợ **Refresh index** để quét ngay.
+Chỉ mục ổ cục bộ chạy trong nền, bỏ qua cây hệ thống, bộ nhớ đệm và các điểm gắn đã được lập chỉ mục riêng. Tigr ghi từng ổ thành các khối tối đa 1 MiB và đọc từng khối khi tìm. Mỗi gốc có ngân sách tối đa 600.000 mục và 32 MiB. Tổng ngân sách một lượt là 1,2 triệu mục và 256 MiB, chia cho các gốc đang dùng. Kết quả báo khi chạm giới hạn. Tigr dùng lại chỉ mục khi mở lại, làm mới theo chu kỳ năm phút khi tìm kiếm đang hoạt động và hỗ trợ **Refresh index** để quét ngay.
 
 Trong **Tìm nhanh**, chọn **Ghim** để đưa mục lên đầu và hiện mục khi chưa nhập từ khóa. Chọn **Ẩn kết quả** để loại một mục khỏi các truy vấn sau. Mở **Mục đã ẩn** để hiện lại. Có thể dùng **Ctrl+P** để ghim hoặc bỏ ghim và **Ctrl+H** để ẩn hoặc hiện lại. Trong cùng không gian làm việc, các kết quả khớp được ưu tiên theo thứ tự ghim rồi số lần mở qua Tìm nhanh.
 
@@ -178,7 +178,7 @@ Kết quả từ vị trí bổ sung hiển thị đường dẫn đầy đủ v
 
 Chỉ mục cập nhật sau thao tác trong ứng dụng và khi hệ điều hành báo tệp hoặc thư mục được tạo, đổi tên hay xóa trong phạm vi tìm kiếm. Tigr gom thay đổi gần nhau và giữ kết quả hiện tại trong lúc lập chỉ mục mới. Có lượt quét dự phòng khoảng 30 giây khi Trang chủ hoặc hộp Tìm nhanh đang mở. Dùng **Cập nhật chỉ mục** để quét lại ngay.
 
-Chỉ mục dùng thư mục tạm theo phiên và được dọn khi đóng bình thường. Giới hạn mỗi lượt lập chỉ mục là 120.000 mục và 16 MiB, chia đều cho các thư mục gốc đang bật. Mỗi gốc được duyệt tối đa 32 cấp. Debian đăng ký tối đa 4.096 lượt theo dõi thư mục cho mỗi lượt lập chỉ mục. Mỗi truy vấn hiển thị tối đa 250 tệp hoặc thư mục, với mỗi đường dẫn vật lý xuất hiện một lần.
+Chỉ mục dùng thư mục tạm theo phiên và được dọn khi đóng bình thường. Phạm vi không gian làm việc và các vị trí thêm thủ công dùng tối đa 120.000 mục và 16 MiB, chia đều cho các thư mục gốc đang bật. Mỗi gốc được duyệt tối đa 32 cấp. Debian đăng ký tối đa 4.096 lượt theo dõi thư mục cho mỗi lượt lập chỉ mục phạm vi này. Mỗi truy vấn hiển thị tối đa 250 tệp hoặc thư mục, với mỗi đường dẫn vật lý xuất hiện một lần.
 
 Chọn một mục rồi dùng Ctrl+C để sao chép hoặc Ctrl+X để cắt. Chuyển đến thư mục đích và nhấn Ctrl+V. Clipboard này dùng trong Tigr Files. Khi tên bị trùng, hộp thoại cho phép giữ cả hai hoặc bỏ qua.
 
@@ -311,7 +311,7 @@ Trình phát dùng libmpv cho video có tiếng, nội dung ngoài giới hạn 
 
 ```powershell
 pwsh -File ./build.ps1
-Get-Content out/dist/SHA256SUMS-0.149.0
+Get-Content out/dist/SHA256SUMS-0.150.0
 ```
 
 Nếu checkout module nằm ở vị trí khác, truyền `-ModuleRoot` và `-HttpRepo`. Script kiểm SHA-256 của nguồn libwebp trước khi biên dịch bộ giải mã CPU đi kèm. Hai gói portable chứa bộ giải mã, tài sản giao diện, font DejaVu và thông báo giấy phép. Mỗi gói ghi phiên bản compiler, commit, target và thời điểm build trong `build.json`.

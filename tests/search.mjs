@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import {execFile, spawn} from "node:child_process";
-import {mkdir, mkdtemp, readFile, readdir, rename, writeFile} from "node:fs/promises";
-import {join, resolve} from "node:path";
+import {mkdir, mkdtemp, readFile, readdir, realpath, rename, rm, stat, truncate, writeFile} from "node:fs/promises";
+import {join, resolve, sep} from "node:path";
 import {setTimeout as pause} from "node:timers/promises";
 import {promisify} from "node:util";
 
@@ -70,8 +70,48 @@ assert.deepEqual(await query("1", "machine-", machinePlaces), [
   ...Array.from({length:6}, (_, i) => ["machine-" + i + ".txt", i + 1]),
   ["machine-nested.txt", 7],
 ]);
-await assert.rejects(run(["--search-index-query", root, index, "1", "machine-", ...machinePlaces.slice(1)]));
+assert.deepEqual(await query("1", "regex:^machine-[02][.]txt$", machinePlaces), [["machine-0.txt", 1], ["machine-2.txt", 3]]);
+await assert.rejects(run(["--search-index-query", root, index, "1", "machine-", machinePlaces[0], ...machinePlaces.slice(1).reverse()]));
+const machineFile = join(index, "drive-names-1.idx");
+await truncate(machineFile, (await stat(machineFile)).size - 1);
+await assert.rejects(run(["--search-index-query", root, index, "1", "machine-", ...machinePlaces]));
 console.log("Machine scope covers six roots and a nested root once, excludes caches, and rejects a mismatched scope.");
+
+if (process.env.TIGR_TEST_SHARDED_SEARCH === "1") {
+  const bulk = await mkdtemp(join(temporary, "bulk-drive-"));
+  const small = await mkdtemp(join(temporary, "other-drive-"));
+  const sandbox = await realpath(temporary);
+  try {
+    const padding = "b".repeat(105);
+    const marker = "bulk-final-result.txt";
+    for (let partition = 0; partition < 8; partition++) {
+      const folder = join(bulk, "area-" + partition + "-" + "a".repeat(130), "level-" + "b".repeat(115));
+      await mkdir(folder, {recursive:true});
+      for (let start = 0; start < 2400; start += 120) {
+        await Promise.all(Array.from({length:120}, (_, offset) => writeFile(join(folder,
+          `ranked-${String(start + offset).padStart(5, "0")}-${padding}.txt`), "")));
+      }
+      if (partition === 7) await writeFile(join(folder, marker), "late drive entry");
+    }
+    await writeFile(join(small, "ranked"), "exact match on another drive");
+    const scope = ["--machine-scope", bulk, small];
+    await build("1", scope);
+    assert((await stat(machineFile)).size > 16 * 1024 * 1024);
+    const [, , tail] = await run(["--search-index-query", root, index, "1", marker, ...scope]);
+    assert(Buffer.from(tail.split("|")[3], "hex").toString().endsWith("/" + marker));
+    const [status, skipped, ...ranked] = await run(["--search-index-query", root, index, "1", "ranked", ...scope]);
+    assert.equal(status, "limited");
+    assert.equal(skipped, "0");
+    assert.equal(ranked.length, 250);
+    assert.deepEqual(ranked[0].split("|").slice(3), [Buffer.from("ranked").toString("hex"), "2"]);
+    console.log("A machine index beyond 16 MiB finds late entries and ranks an exact hit across volumes first.");
+  } finally {
+    for (const path of [bulk, small]) {
+      assert((await realpath(path)).startsWith(sandbox + sep));
+      await rm(path, {recursive:true});
+    }
+  }
+}
 await writeFile(join(localRoot, "Ảnh.txt"), "chính");
 await writeFile(join(external, "Ảnh.txt"), "phụ");
 await writeFile(join(nested, "Ảnh.txt"), "tệp có hai đường tìm");
@@ -166,4 +206,18 @@ if (process.env.TIGR_TEST_SAVED_SEARCH === "1") {
     await waitFor(() => lines().includes("changed"), "notification after rebuilding a saved index");
   });
   console.log("Saved indexes survive process restart, reject foreign scopes and revalidate names before the fresh scan.");
+
+  const driveRoot = await mkdtemp(join(temporary, "saved-drive-"));
+  const addedName = "machine-restart-hit.txt";
+  const added = join(driveRoot, addedName);
+  await writeFile(added, "persistent drive index");
+  const driveArgs = ["--machine-scope", driveRoot];
+  assert.deepEqual(await withCache(["--search-index-refresh", restartRoot, first, "1", ...driveArgs]), ["ready"]);
+  const [, , driveHit] = await withCache(["--search-index-query", restartRoot, second, "saved", addedName, ...driveArgs]);
+  assert.equal(Buffer.from(driveHit.split("|")[3], "hex").toString(), addedName);
+  assert.deepEqual(await withCache(["--search-index-query", restartRoot, second, "saved", addedName, "--machine-scope"]), ["cache-miss"]);
+  assert.deepEqual(await withCache(["--search-index-session", restartRoot, second, "1", ...driveArgs]), ["cached", "ready"]);
+  await rename(added, join(driveRoot, "machine-restart-renamed.txt"));
+  assert.deepEqual(await withCache(["--search-index-query", restartRoot, second, "saved", addedName, ...driveArgs]), ["complete", "0"]);
+  console.log("Saved drive blocks are reused only for the same scope and stale paths are revalidated.");
 }
