@@ -1,0 +1,94 @@
+name: Release
+
+on:
+  push:
+    branches: [main]
+    paths-ignore:
+      - "**.md"
+  workflow_dispatch: {}
+
+# Only one release build at a time: build.ps1 writes into ./out on the runner's
+# own checkout, and a second concurrent run would race on that directory.
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  build:
+    # Requires a self-hosted Debian 13 x64 runner with the toolchain from
+    # README.md already installed: DaoMai 0.2.29, PowerShell 7, Git, CMake,
+    # Make, gcc, libc6-dev, gcc-mingw-w64-x86-64, libx11-dev, pkgconf,
+    # libgio-2.0-dev, and a rustup-managed 1.95.0 toolchain (build.ps1 calls
+    # `cargo +1.95.0`). Replace this label with whatever label identifies
+    # that runner in this repository's Settings -> Actions -> Runners.
+    runs-on: [self-hosted, linux, x64, daomai]
+    steps:
+      - name: Check required tools
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          foreach ($tool in @("git", "daomai", "cargo", "cc", "x86_64-w64-mingw32-gcc", "pkg-config")) {
+            if (-not (Get-Command $tool -CommandType Application -ErrorAction SilentlyContinue)) {
+              throw "Runner is missing '$tool'. Install the toolchain from README.md before this workflow can build."
+            }
+          }
+
+      - name: Checkout tigr-file-browser
+        uses: actions/checkout@v4
+        with:
+          path: tigr-file-browser
+
+      # dependencies.json pins every tigr_* module this module links against.
+      # build.ps1 expects each one checked out beside this repo (the default
+      # $ModuleRoot is the parent directory) except the two modules that ship
+      # as a downloadable zip asset (moduleAssets), which build.ps1 fetches
+      # itself. TODO: confirm the org below is correct for every module listed
+      # in dependencies.json -- this assumes they all live under the same
+      # GitHub org as this repo's own remote.
+      - name: Checkout pinned module dependencies
+        shell: pwsh
+        env:
+          MODULES_TOKEN: ${{ secrets.MODULES_TOKEN }}
+        run: |
+          $ErrorActionPreference = "Stop"
+          $deps = (Get-Content tigr-file-browser/dependencies.json -Raw | ConvertFrom-Json)
+          $org = "conkiubebong"
+          $skip = @($deps.moduleAssets.PSObject.Properties.Name)
+          foreach ($name in $deps.dependencies.PSObject.Properties.Name) {
+            if ($skip -contains $name) { continue }
+            $sha = $deps.dependencies.$name
+            $dest = Join-Path (Get-Location) $name
+            $url = if ($env:MODULES_TOKEN) {
+              "https://x-access-token:$($env:MODULES_TOKEN)@github.com/$org/$name.git"
+            } else {
+              "https://github.com/$org/$name.git"
+            }
+            if (-not (Test-Path (Join-Path $dest ".git"))) {
+              git clone --filter=blob:none $url $dest
+            }
+            git -C $dest fetch origin $sha
+            git -C $dest checkout --detach $sha
+          }
+
+      - name: Build release packages
+        shell: pwsh
+        working-directory: tigr-file-browser
+        run: ./build.ps1 -ReleaseRepository "${{ github.repository }}"
+
+      - name: Read release metadata
+        id: meta
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          $update = Get-Content tigr-file-browser/out/dist/update.json -Raw | ConvertFrom-Json
+          "tag=$($update.tag_name)" >> $env:GITHUB_OUTPUT
+
+      - name: Publish GitHub release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ steps.meta.outputs.tag }}
+          name: ${{ steps.meta.outputs.tag }}
+          files: |
+            tigr-file-browser/out/dist/*.zip
+            tigr-file-browser/out/dist/*.tar.gz
+            tigr-file-browser/out/dist/SHA256SUMS-*
