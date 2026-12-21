@@ -7,6 +7,10 @@ def hidden_entry(path: str, name: str) -> bool:
     """Recognize dot-prefixed entries on Debian."""
     return name.startswith(".")
 
+def listing_file(path: str) -> list[int]:
+    """Use the usual lstat path for file metadata on Debian."""
+    return []
+
 def module_path() -> str:
     """Resolve the running executable on Linux."""
     return real_path("/proc/self/exe")

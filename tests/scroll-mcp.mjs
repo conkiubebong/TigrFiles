@@ -16,6 +16,7 @@ const root=join(qa,"workspace"), state=join(qa,"state");
 const rowCount = process.env.TIGR_SCROLL_LARGE_FIXTURE === "1" ? 5201 : 220;
 const testPan = process.env.TIGR_TEST_COLUMN_PAN === "1";
 const testKeyboard = process.env.TIGR_TEST_KEYBOARD === "1";
+const testBranchReveal = process.env.TIGR_TEST_BRANCH_REVEAL === "1";
 const testSelectLoaded = process.env.TIGR_TEST_SELECT_LOADED === "1";
 const testTypeahead = process.env.TIGR_TEST_TYPEAHEAD === "1";
 const testPrecision = process.env.TIGR_TEST_PRECISE_SCROLL === "1";
@@ -32,7 +33,7 @@ if (testPan) {
   await mkdir(deep,{recursive:true});
   await writeFile(join(deep,"deep-leaf.txt"),"horizontal scrolling fixture");
 }
-if (testKeyboard || testSelectLoaded) {
+if (testKeyboard || testSelectLoaded || testBranchReveal) {
   await mkdir(join(root,"A branch"));
   await writeFile(join(root,"A branch","inside.txt"),"keyboard fixture");
   await writeFile(join(root,"A branch","next.txt"),"keyboard fixture");
@@ -337,6 +338,30 @@ async function verifyTypeahead(app) {
   return {multiCharacterPrefix:true, groupedDetails:true, splitFocus:true, cardAndListViews:true, filterFocus:true, miller:true};
 }
 
+async function verifyBranchReveal(app) {
+  const enabled = label => w => w.enabled && w.label === label;
+  const firstFile = enabled(rowName(0));
+  const disclosure = w => w.enabled && w.label.endsWith("A branch") && w.state?.expanded === false;
+  const collapse = w => w.enabled && w.label.endsWith("A branch") && w.state?.expanded === true;
+  const initial = await until(app, w => w.some(firstFile) && w.some(disclosure));
+  const before = initial.find(firstFile);
+  const finishedY = before.y + before.h * 2;
+  const positions = [before.y];
+  await Promise.all([
+    until(app, w => {
+      const row = w.find(firstFile);
+      if (row && positions.at(-1) !== row.y) positions.push(row.y);
+      return row?.y === finishedY && w.some(enabled("inside.txt")) && w.some(enabled("next.txt"));
+    }, 16),
+    perform(app, "click", ...center(initial.find(disclosure))),
+  ]);
+  assert(positions.some(y => before.y < y && y < finishedY), "The next file must slide through an intermediate position");
+  assert(positions.every((y, i) => i === 0 || positions[i - 1] < y), "Following rows should not jump backwards during expansion");
+  await perform(app, "click", ...center((await rpc(app)).find(collapse)));
+  await until(app, w => w.find(firstFile)?.y === before.y && !w.some(enabled("inside.txt")));
+  return {positions};
+}
+
 const proof = {rowCount};
 async function verifyScroll(app) {
   await waitOffset(app,fileList,s => s.offset_pixels === 0);
@@ -422,8 +447,17 @@ async function verifyScroll(app) {
 
 try {
   const app = await open();
-  await hit(app,"Workspace root");
-  if (testSelectLoaded) {
+  if (testBranchReveal) {
+    const rootLink = w => w.enabled && ["Workspace root", "Thư mục gốc"].includes(w.label);
+    const widgets = await until(app,w => w.some(rootLink));
+    await perform(app,"click",...center(widgets.find(rootLink)));
+  } else await hit(app,"Workspace root");
+  if (testBranchReveal) {
+    const result = await verifyBranchReveal(app);
+    await close(app);
+    await writeFile(join(output,"branch-reveal-mcp.json"),JSON.stringify(result,null,2));
+    console.log("PASS native inline branch reveal", result.positions);
+  } else if (testSelectLoaded) {
     const result = await verifySelectLoaded(app);
     await close(app);
     await writeFile(join(output,"select-loaded-mcp.json"),JSON.stringify(result,null,2));

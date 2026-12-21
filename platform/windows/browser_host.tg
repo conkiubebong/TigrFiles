@@ -2,7 +2,7 @@ from tigrfs_windows import *
 from rand.rand_os_windows import os_random_bytes
 from win32.path import module_path
 from win32.process import get_env
-from tigrfs_windows import _attributes, _w
+from tigrfs_windows import GetFileAttributesExW, _attributes, _w, _u64, _EPOCH_DIFF, _DIRECTORY, _REPARSE
 from clipboard_data import read_packet
 import mem
 
@@ -10,6 +10,21 @@ def hidden_entry(path: str, name: str) -> bool:
     """Recognize the Windows Hidden attribute and dot-prefixed names."""
     flags: int = _attributes(path)
     return name.startswith(".") or (flags >= 0 and (flags & 2) != 0)
+
+def listing_file(path: str) -> list[int]:
+    """Return size, write time and hidden flag for a plain file without opening it."""
+    data: int = mem.alloc(36)
+    try:
+        if GetFileAttributesExW(_w(path), i32(0), data) == i32(0):
+            return []
+        flags: int = mem.read_u32(data)
+        if (flags & (_DIRECTORY | _REPARSE)) != 0:
+            return []
+        size: int = mem.read_u32(data + 28) * 4294967296 + mem.read_u32(data + 32)
+        modified: int = _u64(data + 20)
+        return [size, modified // 10000000 - _EPOCH_DIFF if modified != 0 else 0, flags & 2]
+    finally:
+        mem.free(data)
 
 def environment_value(key: str) -> str:
     """Read an environment value through the Unicode Win32 adapter."""

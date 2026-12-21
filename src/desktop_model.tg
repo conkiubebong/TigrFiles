@@ -179,6 +179,11 @@ class DesktopPane:
     detail_selection_dirty: bool
     detail_count: int
     detail_valid: bool
+    branch_insert_at: int
+    branch_insert_count: int
+    branch_first_slot: int
+    branch_end_slot: int
+    branch_reveal_at: int
     detail_query: str
     detail_day: int
     show_hidden: bool
@@ -288,6 +293,11 @@ class DesktopPane:
         self.pending_zip = False
         self.revealed_path = ""
         self.branch_queue = []
+        self.branch_insert_at = -1
+        self.branch_insert_count = 0
+        self.branch_first_slot = 0
+        self.branch_end_slot = 0
+        self.branch_reveal_at = -1
         self.grid_rows = []
         self.grid_valid = False
         self.grid_query = ""
@@ -556,6 +566,22 @@ class DesktopPane:
             if self.group != 0:
                 slots.append(-group_index - 1)
             slots += bucket
+        self.branch_first_slot = 0
+        self.branch_end_slot = 0
+        self.branch_reveal_at = -1
+        if self.branch_insert_at >= 0:
+            finish: int = self.branch_insert_at + self.branch_insert_count
+            first_slot: int = -1
+            for slot in range(len(slots)):
+                if self.branch_insert_at <= slots[slot] < finish:
+                    if first_slot < 0:
+                        first_slot = slot
+                    self.branch_end_slot = slot + 1
+                elif first_slot >= 0:
+                    break
+            if first_slot >= 0:
+                self.branch_first_slot = first_slot
+            self.branch_insert_at = -1
         self.detail_slots = slots
         self.detail_members = groups
         self.detail_selection_dirty = True
@@ -642,6 +668,7 @@ class DesktopPane:
         """Queue an expansion or collapse an open or pending branch."""
         target: DesktopRow = self.rows[index]
         self.error = ""
+        self.branch_insert_at = -1
         if target.expanded or target.branch_request != 0:
             target.expanded = False
             target.branch_request = 0
@@ -684,6 +711,10 @@ class DesktopPane:
                     end += 1
             target.expanded = True
             target.branch_cursor = listing.cursor
+            self.branch_insert_at = -1
+            if not merging and len(children) > 0:
+                self.branch_insert_at = end
+                self.branch_insert_count = len(children)
             self.rows = self.rows[0:end] + children + self.rows[end:]
             if merging:
                 ordered: list[DesktopRow] = []

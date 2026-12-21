@@ -109,16 +109,20 @@ def directory_stamp(info: FileInfo) -> str:
     """Identify a directory revision using metadata already read for its listing."""
     return str(info.inode) + ":" + str(info.size) + ":" + str(info.mtime_sec) + ":" + str(info.mtime_nsec)
 
-def describe_entry(path: str, name: str) -> BrowserEntry:
+def describe_entry(path: str, name: str, regular_hint: bool = False) -> BrowserEntry:
     """Read display metadata for one existing regular file or folder."""
+    if regular_hint and host.IS_WINDOWS:
+        fields: list[int] = host.listing_file(path)
+        if len(fields) != 0:
+            kind: str = "zip" if name.lower().endswith(".zip") else "file"
+            return BrowserEntry(name, kind, fields[0], fields[1], fields[2] != 0)
     info = host.lstat(path)
     if info.is_dir():
         folder: BrowserEntry = BrowserEntry(name, "folder", 0, info.mtime_sec, host.hidden_entry(path, name))
         folder.directory_stamp = directory_stamp(info)
         return folder
     if info.is_file():
-        kind: str = "zip" if name.lower().endswith(".zip") else "file"
-        return BrowserEntry(name, kind, info.size, info.mtime_sec, host.hidden_entry(path, name))
+        return BrowserEntry(name, "zip" if name.lower().endswith(".zip") else "file", info.size, info.mtime_sec, host.hidden_entry(path, name))
     raise ValueError("Links and special files cannot be opened")
 
 def list_entries(path: str, limit: int = ROW_LIMIT, start: int = 0, folders_only: bool = False) -> BrowserListing:
@@ -137,7 +141,7 @@ def list_entries(path: str, limit: int = ROW_LIMIT, start: int = 0, folders_only
         entry_path: str = host.path_join(path, item.name)
         if item.kind in [host.FILE_DIR, host.FILE_REGULAR]:
             try:
-                entry: BrowserEntry = describe_entry(entry_path, item.name)
+                entry: BrowserEntry = describe_entry(entry_path, item.name, item.kind == host.FILE_REGULAR)
             except Exception:
                 continue
         else:

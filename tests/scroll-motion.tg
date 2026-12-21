@@ -1,6 +1,6 @@
 """Verify pixel granularity, reversal, bounds and animation on large steps."""
 
-from scroll_motion import ScrollMotion
+from scroll_motion import BRANCH_REVEAL_MS, ScrollMotion, branch_reveal_hidden
 
 def main() -> None:
     scroll: ScrollMotion = ScrollMotion()
@@ -28,5 +28,13 @@ def main() -> None:
         scroll.step(82, 192 if frame == 0 else 0, 16)
     assert scroll.target == 82 and scroll.offset == 82
     print("Pixel scrolling preserves small deltas, eases, reverses and clamps")
+    assert branch_reveal_hidden(108, 600, 0) == 108
+    first_hidden: int = branch_reveal_hidden(108, 600, 16)
+    second_hidden: int = branch_reveal_hidden(108, 600, 32)
+    assert 0 < second_hidden < first_hidden < 108
+    assert branch_reveal_hidden(108, 600, BRANCH_REVEAL_MS) == 0
+    assert branch_reveal_hidden(100000, 600, 16) > 99400
+    assert branch_reveal_hidden(100000, 600, BRANCH_REVEAL_MS) == 0
+    print("Branch reveal moves the following rows over multiple frames")
 
 main()

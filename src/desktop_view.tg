@@ -22,7 +22,7 @@ from tab_windows import TabWindows
 from tab_links import IncomingTab, TabLinks
 from tab_drag import TabDrop, tab_drop_window
 from tab_strip import TabStrip
-from scroll_motion import ScrollMotion
+from scroll_motion import ScrollMotion, branch_reveal_hidden
 from scroll_wheel import SCROLL_VERTICAL, SCROLL_HORIZONTAL, SCROLL_ZOOM
 from command_shortcuts import COMMANDS, COMMAND_SHORTCUTS, CommandShortcuts, command_chord_from_event, command_chord_from_text, command_chord_label
 from workspace_history import HistoryEntry, WorkspaceHistory
@@ -3030,14 +3030,31 @@ class DesktopView:
         if not pane.detail_valid:
             visible = pane.details(day)
         group_checks: list[int] = pane.checked_groups() if order.item_checkboxes and pane.group != 0 else []
-        content: int = len(visible) * row_h
+        hidden: int = 0
+        branch_end: int = pane.branch_end_slot
+        if branch_end > pane.branch_first_slot:
+            if pane.branch_reveal_at < 0:
+                pane.branch_reveal_at = ui.time_ms
+            hidden = branch_reveal_hidden((branch_end - pane.branch_first_slot) * row_h, body_height + row_h, ui.time_ms - pane.branch_reveal_at)
+            if hidden > 0:
+                self.scroll_animating = True
+        branch_boundary: int = branch_end * row_h - hidden
+        content: int = len(visible) * row_h - hidden
         scroll: int = self.advance_scroll(ui, pane.list_scroll, content, body_height, self.scroll_input(ui, x, body_top, width, body_height))
         ui.push_clip(x, body_top, width, body_height)
         if content > body_height and width >= 80:
             scroll = self.scroll_bar(ui, pane.list_scroll, "details-scroll", tr("Cuộn danh sách tệp"), x + width - 11, body_top, 9, content, body_height)
-        y: int = body_top - scroll % row_h
-        i: int = scroll // row_h
+        source_scroll: int = scroll + hidden if scroll >= branch_boundary else scroll
+        i: int = source_scroll // row_h
+        y: int = body_top - source_scroll % row_h
+        clip_end: int = body_top + branch_boundary - scroll
+        toggle_row: int = -1
         while i < len(visible) and y < body_end:
+            if hidden > 0 and i < branch_end and y >= clip_end:
+                i = branch_end
+                y = clip_end
+                if i >= len(visible):
+                    break
             number: int = visible[i]
             if number < 0:
                 captions: list[str] = DATE_GROUPS if pane.group == 1 else TYPE_GROUPS
@@ -3056,8 +3073,12 @@ class DesktopView:
                 i += 1
                 continue
             row: DesktopRow = pane.rows[number]
+            partial: bool = hidden > 0 and i < branch_end and y + row_h > clip_end
+            if partial:
+                ui.push_clip(x, y, width, clip_end - y)
             hit_y: int = max(body_top, y)
-            self.file_row_target(row, x + 12, hit_y, width - 24, min(y + row_h - 2, body_end) - hit_y)
+            hit_end: int = min(body_end, clip_end) if partial else body_end
+            self.file_row_target(row, x + 12, hit_y, width - 24, min(y + row_h - 2, hit_end) - hit_y)
             left: int = x + 12 + check_space + min(7, row.depth) * 17
             selected: bool = pane.highlighted(row)
             if selected:
@@ -3086,9 +3107,13 @@ class DesktopView:
                     self.capture_drag(ui, pane, row, key)
                 if ui.last.double_clicked and row.entry.kind == "folder" and not ui.mod_ctrl() and not ui.mod_shift():
                     pane.enter(row.path)
+                    if partial:
+                        ui.pop_clip()
                     break
                 if ui.last.double_clicked and row.entry.kind == "zip" and not ui.mod_ctrl() and not ui.mod_shift():
                     self.browse_zip(pane, row.path, secondary)
+                    if partial:
+                        ui.pop_clip()
                     break
                 if ui.last.double_clicked and row.entry.kind == "file" and row.member == "" and not ui.mod_ctrl() and not ui.mod_shift():
                     self.desktop_action(ui, row.path, "open")
@@ -3112,8 +3137,7 @@ class DesktopView:
                     self.preview_scroll.jump(0)
             hit_height: int = min(row_h, 24)
             if row.expandable() and branch_button(ui, row, "###branch-" + row.path + chr(0) + row.member, left, y + (row_h - hit_height) // 2, hit_height):
-                pane.toggle(number)
-                break
+                toggle_row = number
             file_icon(ui, left + 26, y + (row_h - side) // 2, row.entry.kind, side)
             display_name: str = file_display_name(row.entry.name, row.entry.kind, order.show_extensions)
             label(ui, text_x + 8, y + (row_h - dui_text_height(row_font)) // 2, name_end - text_x - 13, display_name, row_font, INK)
@@ -3129,11 +3153,19 @@ class DesktopView:
                     pane.queue_branch(row)
             if not selected and not compact:
                 rect(ui, x + 16, y + row_h - 1, width - 32, 1, 0, SOFT_LINE)
-            y += row_h
-            i += 1
+            if partial:
+                ui.pop_clip()
+                i = branch_end
+                y = clip_end
+            else:
+                y += row_h
+                i += 1
         if len(visible) == 0:
             label(ui, x + 21, body_top + 14, width - 43, tr("Không có mục để hiển thị."), self.font, MUTED)
         ui.pop_clip()
+        if toggle_row >= 0:
+            pane.toggle(toggle_row)
+            ui.out.request_repaint(0)
         return pane.detail_count
 
     def detail_cell_text(self, row: DesktopRow, column: int) -> str:

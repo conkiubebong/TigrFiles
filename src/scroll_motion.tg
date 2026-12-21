@@ -1,5 +1,16 @@
 """Pixel scrolling with a short ease-out and bounded content offsets."""
 
+BRANCH_REVEAL_MS: int = 180
+
+def branch_reveal_hidden(height: int, viewport: int, elapsed: int) -> int:
+    """Hide the part of a branch that has not slid into the list yet."""
+    if elapsed >= BRANCH_REVEAL_MS or height <= 0:
+        return 0
+    progress: int = max(0, elapsed)
+    distance: int = min(height, viewport)
+    remaining: int = BRANCH_REVEAL_MS - progress
+    return height - distance + distance * remaining * remaining // (BRANCH_REVEAL_MS * BRANCH_REVEAL_MS)
+
 class ScrollMotion:
     """Accumulate input travel independently of the displayed offset."""
 

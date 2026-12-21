@@ -37,6 +37,11 @@ class FolderTotal:
             child: str = host.path_join(directory, entry.name)
             if mount_key(child) != self.mount:
                 continue
+            if host.IS_WINDOWS and entry.kind == host.FILE_REGULAR:
+                attributes: list[int] = host.listing_file(child)
+                if len(attributes) != 0:
+                    total += attributes[0]
+                    continue
             info = host.lstat(child)
             if info.is_dir():
                 total += self.walk(child, depth + 1)
