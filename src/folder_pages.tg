@@ -1,0 +1,181 @@
+"""Keep a watched, ordered directory catalog between requests from one visible pane."""
+
+import browser_host as host
+from browser_core import BrowserListing, DirectoryEntries, resolve
+from browser_process import ProcChild, proc_spawn
+from folder_worker import DESKTOP_ROW_LIMIT, FOLDER_REPLY_LIMIT, FolderJob, emit_folder_reply, folder_stamp, parse_folder_reply
+from proc_command import ProcBuffer, ProcCommand
+from search_watch import SearchWatch
+from tigr_http._bytes import decode_all
+
+CATALOG_IDLE_MS = 20000
+CATALOG_MAX_ENTRIES = 160000
+FRAME_LIMIT = FOLDER_REPLY_LIMIT + 12
+CONTROL_PREFIX = ".tigr-files-pages-"
+
+def run_folder_pages(root: str, path: str, control: str) -> None:
+    """List once and accept more pages only while the filesystem watch is valid."""
+    try:
+        if not host.path_base(control).startswith(CONTROL_PREFIX) or host.lstat(control).kind != host.FILE_DIR:
+            raise ValueError("Invalid folder worker control directory")
+        absolute: str = resolve(root, path)
+        request: str = host.path_join(control, "next")
+        watch: SearchWatch = SearchWatch([absolute], "", True, True)
+        try:
+            watch.add_directory(absolute)
+            stamp: str = folder_stamp(absolute)
+            catalog: DirectoryEntries = DirectoryEntries(absolute)
+            start: int = 0
+            while True:
+                page: BrowserListing = catalog.page(DESKTOP_ROW_LIMIT, start)
+                if folder_stamp(absolute) != stamp or (start > 0 and not watch.unchanged()):
+                    print("changed")
+                    print("@0")
+                    return
+                next_index: int = emit_folder_reply(page, "listing", stamp)
+                retain: bool = next_index > start and catalog.count <= CATALOG_MAX_ENTRIES and watch.unchanged()
+                print("@1" if retain else "@0")
+                if not retain:
+                    return
+                deadline: int = host.monotonic_millis() + CATALOG_IDLE_MS
+                while not host.is_file(request):
+                    if host.monotonic_millis() >= deadline:
+                        return
+                    host.wait_millis(35)
+                host.remove_file(request)
+                if folder_stamp(absolute) != stamp or not watch.unchanged():
+                    print("changed")
+                    print("@0")
+                    return
+                start = next_index
+        finally:
+            watch.close()
+    except Exception:
+        print("error")
+        print("@0")
+
+class FolderPages:
+    """Own one catalog worker, with ordinary page reads after timeout or failure."""
+
+    fallback: FolderJob
+    child: ProcChild
+    control: str
+    scope: str
+    expected: str
+    pending: str
+    running: bool
+    reused: bool
+    failed: bool
+    listing: BrowserListing
+
+    def __init__(self) -> None:
+        self.fallback = FolderJob()
+        self.child = ProcChild()
+        self.control = ""
+        self.scope = ""
+        self.expected = ""
+        self.pending = ""
+        self.running = False
+        self.reused = False
+        self.failed = False
+        self.listing = BrowserListing()
+
+    def clear_control(self) -> None:
+        if self.control != "":
+            try:
+                host.remove_all(self.control)
+            except Exception:
+                pass
+            self.control = ""
+
+    def cancel_catalog(self) -> None:
+        """Invalidate in-flight replies before letting the next frame reap the process."""
+        if self.running and self.scope != "":
+            self.scope = ""
+            self.expected = ""
+            self.pending = ""
+            self.child.kill()
+
+    def close(self) -> None:
+        self.fallback.close()
+        if self.running:
+            self.cancel_catalog()
+            self.child.wait()
+            self.running = False
+        self.clear_control()
+
+    def take_frame(self) -> str:
+        """Extract one complete stdout packet without rescanning partial output."""
+        data: list[int] = self.child.out_buf.data
+        end: int = len(data) - 1
+        if end < 4 or data[end] != 10 or self.child.out_buf.truncated():
+            return ""
+        if data[end - 1] == 13:
+            end -= 1
+        if data[end - 3] != 10 or data[end - 2] != 64 or data[end - 1] not in [48, 49]:
+            return ""
+        text: str = decode_all(data)
+        self.child.out_buf = ProcBuffer(FRAME_LIMIT)
+        return text
+
+    def poll(self, key: str, root: str, path: str, mode: str, cursor: str = "", scope: str = "") -> bool:
+        """Return one page for the current pane, discarding superseded work."""
+        retry: bool = False
+        if self.running:
+            if self.scope != scope or (self.pending != "" and self.pending != key) or (self.pending == "" and key != "" and cursor != self.expected):
+                self.cancel_catalog()
+            alive: bool = self.child.pump(0)
+            if self.pending != "" and self.pending == key:
+                frame: str = self.take_frame()
+                if frame != "":
+                    self.pending = ""
+                    try:
+                        fence: int = frame.rfind("@")
+                        self.listing = parse_folder_reply(frame[:fence])
+                        self.listing.reused_catalog = self.reused
+                        self.expected = self.listing.cursor if frame[fence + 1] == "1" else ""
+                        self.failed = False
+                        if self.expected == "":
+                            self.scope = ""
+                        if not alive:
+                            self.running = False
+                            self.clear_control()
+                        return True
+                    except Exception:
+                        self.cancel_catalog()
+                        retry = True
+                elif not alive:
+                    retry = True
+            if alive:
+                if self.scope == "" or self.pending != "" or key == "":
+                    return False
+                try:
+                    host.write_text(host.path_join(self.control, "next"), "")
+                    self.pending = key
+                    self.reused = True
+                except Exception:
+                    self.cancel_catalog()
+                return False
+            self.running = False
+            self.clear_control()
+        if not retry and not self.fallback.running and scope != "" and key != "" and cursor == "":
+            try:
+                self.control = host.real_path(host.make_temp_dir("", CONTROL_PREFIX))
+                command: ProcCommand = ProcCommand(host.module_path())
+                command.args = ["--folder-pages", root, path, self.control]
+                command.max_output = FRAME_LIMIT
+                command.timeout_ms = 120000
+                self.child = proc_spawn(command)
+                self.scope = scope
+                self.pending = key
+                self.expected = ""
+                self.reused = False
+                self.running = True
+                return False
+            except Exception:
+                self.clear_control()
+        if self.fallback.poll(key, root, path, mode, "", cursor):
+            self.listing = self.fallback.listing
+            self.failed = self.fallback.failed
+            return True
+        return False

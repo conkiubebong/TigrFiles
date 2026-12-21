@@ -15,6 +15,10 @@ def tigr_search_watch_wait(handles: int, count: i32) -> i32:
 def tigr_search_watch_close(handle: int) -> None:
     pass
 
+@extern("C", dll="tigr_shell.dll")
+def tigr_search_watch_unchanged(handle: int) -> i32:
+    pass
+
 class SearchWatch:
     """Watch each accessible workspace root and close its asynchronous request."""
 
@@ -45,6 +49,10 @@ class SearchWatch:
             return tigr_search_watch_wait(packet, i32(len(self.handles))) == i32(1)
         finally:
             mem.free(packet)
+
+    def unchanged(self) -> bool:
+        """Treat pending events and unavailable notifications as invalidation."""
+        return len(self.handles) == 1 and tigr_search_watch_unchanged(self.handles[0]) == i32(1)
 
     def close(self) -> None:
         """Cancel and release the active Windows handles."""

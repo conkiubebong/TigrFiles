@@ -5,6 +5,7 @@ from win32.process import get_env
 from win32.errors import last_error
 from win32.file import FindClose, FindFirstFileW, FindNextFileW
 from win32.text import from_block, wide_block
+from win32.clock import sleep_ms as wait_millis
 from directory_catalog import CatalogItem, catalog_name
 from tigrfs_windows import GetFileAttributesExW, _attributes, _w, _u64, _EPOCH_DIFF, _DIRECTORY, _REPARSE, _ext, _err, _kind_of_find
 from clipboard_data import read_packet

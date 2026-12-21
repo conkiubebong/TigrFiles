@@ -2,7 +2,12 @@ from tigrfs_linux import *
 from tigrfs_linux import _cstr, _from_c
 from rand.rand_os_linux import os_random_bytes
 from tigr_http._bytes import decode_all, utf8_valid
+from tigr_net.linux.sys import _l_poll
 from directory_catalog import CatalogItem
+
+def wait_millis(ms: int) -> None:
+    """Sleep in an idle worker without importing a second POSIX clock binding."""
+    _l_poll(0, 0, i32(ms))
 
 def hidden_entry(path: str, name: str) -> bool:
     """Recognize dot-prefixed entries on Debian."""

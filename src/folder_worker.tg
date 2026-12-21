@@ -117,6 +117,10 @@ def run_folder_worker(root: str, path: str, mode: str, member: str, cursor: str)
     except Exception:
         print("error")
         return
+    emit_folder_reply(listing, mode, stamp)
+
+def emit_folder_reply(listing: BrowserListing, mode: str, stamp: str) -> int:
+    """Write one listing in the shared wire format and return its continuation index."""
     rows: list[str] = []
     # Records are ASCII. Reserve the header and count two bytes per line for CRLF.
     used: int = 160
@@ -146,12 +150,17 @@ def run_folder_worker(root: str, path: str, mode: str, member: str, cursor: str)
         print("limited" if limited else "complete")
     for row in rows:
         print(row)
+    return next_index if limited else 0
 
 def folder_reply(result: ProcResult) -> BrowserListing:
     """Read an entire worker reply before making any part of it visible."""
     if not result.success() or result.stdout_truncated:
         raise ValueError("Incomplete folder reply")
-    lines: list[str] = result.out_text().replace("\r\n", "\n").split("\n")
+    return parse_folder_reply(result.out_text())
+
+def parse_folder_reply(text: str) -> BrowserListing:
+    """Read one independently delimited listing from a folder worker."""
+    lines: list[str] = text.replace("\r\n", "\n").split("\n")
     if len(lines) < 2 or len(lines) > DESKTOP_ROW_LIMIT + 2 or lines[-1] != "":
         raise ValueError("Invalid folder reply")
     listing: BrowserListing = BrowserListing()

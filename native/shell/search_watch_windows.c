@@ -107,3 +107,7 @@ __declspec(dllexport) int tigr_search_watch_wait(SearchWatch **watches, int coun
         if (changed(watch, bytes) || !arm(watch)) return 1;
     }
 }
+
+__declspec(dllexport) int tigr_search_watch_unchanged(SearchWatch *watch) {
+    return watch && WaitForSingleObject(watch->request.hEvent, 0) == WAIT_TIMEOUT;
+}

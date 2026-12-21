@@ -49,16 +49,23 @@ class SearchWatch:
 
     def wait(self) -> bool:
         """One queued name event, including overflow, asks the browser to rescan."""
+        return self.poll_event(30000) > 0
+
+    def unchanged(self) -> bool:
+        """Retain the catalog only when a working watch has no queued events."""
+        return self.poll_event(0) == 0
+
+    def poll_event(self, timeout: int) -> int:
         if self.fd < i32(0) or self.count == 0:
-            return False
+            return -1
         event: int = mem.alloc(8)
         if event == 0:
-            return False
+            return -1
         try:
             mem.write_u32(event, int(self.fd))
             mem.write_u16(event + 4, 1)
             mem.write_u16(event + 6, 0)
-            return _l_poll(event, 1, i32(30000)) > i32(0)
+            return int(_l_poll(event, 1, i32(timeout)))
         finally:
             mem.free(event)
 

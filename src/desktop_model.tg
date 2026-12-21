@@ -138,6 +138,7 @@ class DesktopPane:
     rows_cursor: str
     rows_next: bool
     rows_count: int
+    reused_catalog: bool
     listing_stamp: str
     live_reload: bool
     live_listing: BrowserListing
@@ -288,6 +289,7 @@ class DesktopPane:
         self.rows_cursor = ""
         self.rows_next = False
         self.rows_count = 0
+        self.reused_catalog = False
         self.listing_stamp = ""
         self.live_reload = False
         self.live_listing = BrowserListing()
@@ -352,6 +354,7 @@ class DesktopPane:
             if key in self.column_cache:
                 del self.column_cache[key]
         self.rows_cursor = listing.cursor
+        self.reused_catalog = listing.reused_catalog
         self.listing_stamp = listing.stamp
         self.rows_truncated = listing.truncated
         self.error = ""

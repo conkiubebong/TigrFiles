@@ -91,6 +91,7 @@ class BrowserListing:
     changed: bool
     stamp: str
     unchanged: bool
+    reused_catalog: bool
 
     def __init__(self) -> None:
         self.entries = []
@@ -99,6 +100,7 @@ class BrowserListing:
         self.changed = False
         self.stamp = ""
         self.unchanged = False
+        self.reused_catalog = False
 
     def json(self) -> str:
         """Serialize this listing to the local Web API."""
@@ -130,37 +132,50 @@ def describe_entry(path: str, name: str, regular_hint: bool = False) -> BrowserE
 
 def list_entries(path: str, limit: int = ROW_LIMIT, start: int = 0, folders_only: bool = False) -> BrowserListing:
     """List one folder level without following directory links."""
-    if not host.is_dir(path):
-        raise ValueError("Select a folder")
-    result: BrowserListing = BrowserListing()
-    catalog: list[CatalogItem] = host.directory_catalog(path) if host.IS_WINDOWS else []
-    entries: list[DirEntry] = [] if host.IS_WINDOWS else host.read_dir(path)
-    total: int = len(catalog) if host.IS_WINDOWS else len(entries)
-    for index in range(start, total):
-        name: str = catalog[index].name if host.IS_WINDOWS else entries[index].name
-        kind: int = catalog[index].kind if host.IS_WINDOWS else entries[index].kind
-        if folders_only and (kind != host.FILE_DIR or "\\" in name or ":" in name):
-            continue
-        if len(result.entries) >= limit:
-            result.truncated = True
-            break
-        if host.IS_WINDOWS and kind == host.FILE_REGULAR and catalog[index].attributes >= 0:
-            item: CatalogItem = catalog[index]
-            entry: BrowserEntry = BrowserEntry(name, "zip" if name.lower().endswith(".zip") else "file", item.size, item.modified, (item.attributes & 2) != 0)
-        else:
-            entry_path: str = host.path_join(path, name)
-            if kind in [host.FILE_DIR, host.FILE_REGULAR]:
-                try:
-                    entry = describe_entry(entry_path, name)
-                except Exception:
-                    continue
+    return DirectoryEntries(path).page(limit, start, folders_only)
+
+class DirectoryEntries:
+    """Keep the ordered host enumeration separate from per-page display rows."""
+
+    path: str
+    catalog: list[CatalogItem]
+    entries: list[DirEntry]
+    count: int
+
+    def __init__(self, path: str) -> None:
+        if not host.is_dir(path):
+            raise ValueError("Select a folder")
+        self.path = path
+        self.catalog = host.directory_catalog(path) if host.IS_WINDOWS else []
+        self.entries = [] if host.IS_WINDOWS else host.read_dir(path)
+        self.count = len(self.catalog) if host.IS_WINDOWS else len(self.entries)
+
+    def page(self, limit: int, start: int, folders_only: bool = False) -> BrowserListing:
+        """Build a bounded page with current stat information for non-prefetched entries."""
+        result: BrowserListing = BrowserListing()
+        for index in range(start, self.count):
+            name: str = self.catalog[index].name if host.IS_WINDOWS else self.entries[index].name
+            kind: int = self.catalog[index].kind if host.IS_WINDOWS else self.entries[index].kind
+            if folders_only and (kind != host.FILE_DIR or "\\" in name or ":" in name):
+                continue
+            if len(result.entries) >= limit:
+                result.truncated = True
+                break
+            if host.IS_WINDOWS and kind == host.FILE_REGULAR and self.catalog[index].attributes >= 0:
+                item: CatalogItem = self.catalog[index]
+                entry: BrowserEntry = BrowserEntry(name, "zip" if name.lower().endswith(".zip") else "file", item.size, item.modified, (item.attributes & 2) != 0)
             else:
-                entry = BrowserEntry(name, "special", 0, 0, host.hidden_entry(entry_path, name))
-        entry.next_index = index + 1
-        result.entries.append(entry)
-    return result
-
-
+                entry_path: str = host.path_join(self.path, name)
+                if kind in [host.FILE_DIR, host.FILE_REGULAR]:
+                    try:
+                        entry = describe_entry(entry_path, name)
+                    except Exception:
+                        continue
+                else:
+                    entry = BrowserEntry(name, "special", 0, 0, host.hidden_entry(entry_path, name))
+            entry.next_index = index + 1
+            result.entries.append(entry)
+        return result
 
 def safe_member(name: str) -> bool:
     """Accept regular ZIP member paths without absolute or parent segments."""

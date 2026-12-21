@@ -57,6 +57,7 @@ from update_settings import UpdateSettings
 import browser_host as host
 from browser_core import BrowserEntry, BrowserListing, decode_path, resolve
 from folder_worker import FolderJob, SHORTCUT_LIMIT
+from folder_pages import FolderPages
 from folder_watch import FolderWatch
 from folder_sizes import FolderSizes, SIZE_PENDING
 from file_operations import nested_path, same_path
@@ -398,10 +399,10 @@ class DesktopView:
     preview_layout_width: int
     detail_fonts: list[int]
     detail_meta_fonts: list[int]
-    folder_primary: FolderJob
+    folder_primary: FolderPages
     watch_primary: FolderWatch
     watch_secondary: FolderWatch
-    folder_secondary: FolderJob
+    folder_secondary: FolderPages
     folder_shortcuts: FolderJob
     branch_primary: FolderJob
     branch_secondary: FolderJob
@@ -513,10 +514,10 @@ class DesktopView:
         self.tag_drop = TagDropJob()
         self.tag_sidebar_page = 0
         self.tag_sidebar_open = True
-        self.folder_primary = FolderJob()
+        self.folder_primary = FolderPages()
         self.watch_primary = FolderWatch()
         self.watch_secondary = FolderWatch()
-        self.folder_secondary = FolderJob()
+        self.folder_secondary = FolderPages()
         self.folder_shortcuts = FolderJob()
         self.branch_primary = FolderJob()
         self.branch_secondary = FolderJob()
@@ -834,7 +835,7 @@ class DesktopView:
         split.pane = primary
 
         # Keep running reads and directory watches with their paths.
-        folder: FolderJob = self.folder_primary
+        folder: FolderPages = self.folder_primary
         self.folder_primary = self.folder_secondary
         self.folder_secondary = folder
         branch: FolderJob = self.branch_primary
@@ -2512,7 +2513,7 @@ class DesktopView:
             if visible == SHORTCUT_LIMIT:
                 break
 
-    def poll_folder(self, pane: DesktopPane, job: FolderJob, watch: FolderWatch) -> None:
+    def poll_folder(self, pane: DesktopPane, job: FolderPages, watch: FolderWatch) -> None:
         """Resolve only the current visible request and any pending reveal."""
         tagged: bool = tag_location(pane.location)
         stamp: str = pane.listing_stamp if pane.mode != 3 and not pane.live_reload and not tagged else ""
@@ -2524,7 +2525,8 @@ class DesktopView:
         if pane.mode != 3 and (not pane.rows_loaded or pane.rows_next or live):
             key = str(pane.tab_id) + "/" + str(pane.load_version) + "/" + ("live/" if live else "") + cursor
         folder_arg: str = tag_name(pane.location) if tagged else pane.location
-        if job.poll(key, self.root, folder_arg, "tags" if tagged else "listing", "", cursor):
+        scope: str = str(pane.tab_id) + "/" + str(pane.load_version) if pane.mode != 3 and not tagged else ""
+        if job.poll(key, self.root, folder_arg, "tags" if tagged else "listing", cursor, scope):
             if tagged:
                 self.tags.store.refresh()
             first: bool = not pane.rows_loaded
@@ -2540,6 +2542,8 @@ class DesktopView:
                     self.set_shortcuts(listing)
             else:
                 pane.load_rows(job.listing, job.failed)
+                if not first and job.listing.changed:
+                    pane.live_reload = True
             if job.failed or job.listing.changed:
                 pane.restoring_columns = False
             if first and pane.location == "" and not self.shortcuts_ready:
@@ -2935,10 +2939,11 @@ class DesktopView:
             width_for_status -= 123
             loading: bool = pane.rows_next or pane.live_reload
             caption: str = tr("Đang tải…") if loading else tr("Tải thêm")
-            if action(ui, "more-folder-items", caption, x + width - 134, height - 31, 120, 27, self.small, False, not loading):
+            if action(ui, "more-folder-items", caption, x + width - 134, height - 31, 120, 27, self.small, False, not loading, caption):
                 pane.rows_next = True
             if not loading:
                 ui.inspect_int(ui.make_id("more-folder-items"), "loaded_items", pane.rows_count)
+                ui.inspect_bool(ui.make_id("more-folder-items"), "reused_catalog", pane.reused_catalog)
         if not secondary and (self.files.transfer_active() or len(self.transfer_queue) > 0):
             queue_width: int = min(154, width // 2)
             caption: str = tr(TRANSFER_QUEUE)

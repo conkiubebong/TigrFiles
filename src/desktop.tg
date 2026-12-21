@@ -17,6 +17,7 @@ from native_inspector import poll_inspector
 from file_worker import execute_file_operation
 from search_worker import build_search_index, query_search_index
 from folder_worker import run_folder_worker
+from folder_pages import run_folder_pages
 from tag_drop import run_tag_drop
 from folder_watch import watch_visible_folder
 from preview_worker import run_preview
@@ -97,6 +98,9 @@ def main() -> None:
         return
     if len(args) in [5, 6] and args[0] == "--folder-worker" and args[3] in ["listing", "shortcuts", "archive", "size", "tree", "tags"]:
         run_folder_worker(args[1], args[2], args[3], args[4], args[5] if len(args) == 6 else "")
+        return
+    if len(args) == 4 and args[0] == "--folder-pages":
+        run_folder_pages(args[1], args[2], args[3])
         return
     if len(args) == 4 and args[0] == "--tag-drop-worker":
         run_tag_drop(args[1], args[2], args[3])

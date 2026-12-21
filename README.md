@@ -285,7 +285,7 @@ Trình phát dùng libmpv cho video có tiếng, nội dung ngoài giới hạn 
 
 - Đọc văn bản UTF-8 và duyệt ZIP stored hoặc DEFLATE, kể cả tên tệp UTF-8. Nội dung ZIP được đọc tại chỗ.
 - Native giới hạn nguồn ảnh ở 8 MiB. Giới hạn điểm ảnh là 16.777.216 cho JPEG và WebP tĩnh, 4.194.304 cho WebP động, và 2.000.000 cho PNG tĩnh, GIF và TIFF. Với APNG, tổng điểm ảnh nguồn của cả chu kỳ tối đa 2.000.000. Bản Web hiển thị PNG, APNG, JPEG, GIF và WebP qua trình duyệt.
-- Khi duyệt tệp, tab và khung được khôi phục chỉ đọc nội dung khi hiển thị. Thư mục đang mở, lối tắt gốc, nhánh bung tại chỗ và cột con được đọc trong tiến trình nền. Danh sách, Lưới và cột đầu dùng chung dữ liệu thư mục. Khi còn mục chưa đọc, nút **Tải thêm** nằm ở chân khung, trên hàng cha hoặc ở đầu cột con. Mỗi lượt đọc native truyền tối đa 32.000 mục hoặc 8,2 MB. Các mục tải thêm được gộp theo cách sắp xếp đang dùng. Nếu thư mục hoặc ZIP thay đổi giữa hai lượt đọc, hãy làm mới để tiếp tục. Bản web có giới hạn 5.000 mục mỗi cấp.
+- Khi duyệt tệp, tab và khung được khôi phục chỉ đọc nội dung khi hiển thị. Thư mục đang mở, lối tắt gốc, nhánh bung tại chỗ và cột con được đọc trong tiến trình nền. Danh sách, Lưới và cột đầu dùng chung dữ liệu thư mục. Khi còn mục chưa đọc, nút **Tải thêm** nằm ở chân khung, trên hàng cha hoặc ở đầu cột con. Mỗi lượt đọc native truyền tối đa 32.000 mục hoặc 8,2 MB. Khung duyệt thư mục giữ kết quả liệt kê giữa các trang nếu thông báo hệ thống xác nhận thư mục vẫn ổn định. Khi nhận thấy thay đổi, khung đọc lại số hàng đang hiển thị và giữ các mục chọn còn tồn tại. Với ZIP, làm mới nếu kho thay đổi giữa hai lượt đọc. Bản web có giới hạn 5.000 mục mỗi cấp.
 - Danh sách và nguồn thao tác nằm trong thư mục gốc. Đích ngoài thư mục gốc chỉ được dùng khi bạn nhập đường dẫn tuyệt đối. Không sao chép hoặc di chuyển cây thư mục chứa liên kết hay tệp đặc biệt qua hai ổ đĩa. Tệp ZIP bị giới hạn 10.000 mục và 512 MiB sau giải nén.
 - Native trên Debian 13 x64 cần X11 hoặc XWayland. Thao tác ghi chỉ có ở bản native. 7z và RAR chưa được hỗ trợ. Ổ Linux phải hỗ trợ đổi tên không ghi đè.
 
@@ -295,7 +295,7 @@ Trình phát dùng libmpv cho video có tiếng, nội dung ngoài giới hạn 
 
 ```powershell
 pwsh -File ./build.ps1
-Get-Content out/dist/SHA256SUMS-0.141.0
+Get-Content out/dist/SHA256SUMS-0.142.0
 ```
 
 Nếu checkout module nằm ở vị trí khác, truyền `-ModuleRoot` và `-HttpRepo`. Script kiểm SHA-256 của nguồn libwebp trước khi biên dịch bộ giải mã CPU đi kèm. Hai gói portable chứa bộ giải mã, tài sản giao diện, font DejaVu và thông báo giấy phép. Mỗi gói ghi phiên bản compiler, commit, target và thời điểm build trong `build.json`.

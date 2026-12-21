@@ -368,8 +368,11 @@ async function verifyBranchReveal(app) {
 async function verifyLargeCatalog(app) {
   const pages = [];
   for (const count of [32000,64000,96000]) {
-    const loadMore = item => item.enabled && item.label === "more-folder-items" && item.state?.loaded_items === count;
+    const loadMore = item => item.enabled && item.label === "Load more" && item.state?.loaded_items === count;
     const ready = (await until(app, w => w.some(loadMore), 300)).find(loadMore);
+    if (process.env.TIGR_TEST_FOLDER_CATALOG === "1") {
+      assert.equal(ready.state.reused_catalog, count !== 32000, "Only continuation pages reuse the catalog");
+    }
     pages.push(count);
     await perform(app,"click",...center(ready));
   }
