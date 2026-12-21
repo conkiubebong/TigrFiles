@@ -5,6 +5,7 @@ from daomaiui.core.context import Ui
 from daomaiui.core.types import DUI_EV_FOCUS, DUI_EV_POINTER_UP, DUI_EV_STRIDE, DUI_KEY_ESCAPE
 from desktop_model import DesktopPane, DesktopRow, parent_path
 from file_operations import same_path
+from tag_location import tag_location, tag_name
 import browser_host as host
 
 class FileDrag:
@@ -13,6 +14,8 @@ class FileDrag:
     owner: int
     tab_id: int
     sources: list[str]
+    tag_sources: list[str]
+    origin_tag: str
     title: str
     x: int
     y: int
@@ -40,6 +43,8 @@ class FileDrag:
         self.owner = 0
         self.tab_id = -1
         self.sources = []
+        self.tag_sources = []
+        self.origin_tag = ""
         self.title = ""
         self.copy_hint = False
 
@@ -79,7 +84,10 @@ class FileDrag:
             return
         self.owner = owner
         self.tab_id = tab_id
-        self.sources = pane.chosen() if row.path in pane.checked else [row.path]
+        selected: bool = row.path in pane.checked
+        self.sources = pane.chosen() if selected else [row.path]
+        self.tag_sources = [path for path in pane.checked] if selected else self.sources
+        self.origin_tag = tag_name(pane.location) if tag_location(pane.location) else ""
         self.title = self.sources[0].split("/")[-1] if len(self.sources) == 1 else str(len(self.sources)) + tr(" mục")
 
     def target(self, path: str, rank: int, x: int, y: int, w: int, h: int) -> None:
@@ -96,6 +104,8 @@ class FileDrag:
         """Reject self-drops, descendant drops and moves back into the same folder."""
         if self.rank == 0 or self.destination == chr(0):
             return tr("Không có thư mục đích")
+        if tag_location(self.destination):
+            return ""
         folded: str = self.destination.lower() if host.IS_WINDOWS else self.destination
         relocates: bool = copy
         for source in self.sources:

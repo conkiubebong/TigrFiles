@@ -3,7 +3,8 @@
 import browser_host as host
 from hexcodec import bytes_to_hex, hex_to_bytes
 from tigr_http._bytes import decode_all, utf8_valid
-from tigrfs.types import FileInfo
+from tigrfs.types import DirEntry, FileInfo
+from directory_catalog import CatalogItem
 from zip_file import ZipFile, ZipFileEntry
 
 PREVIEW_LIMIT: int = 8388608
@@ -132,25 +133,33 @@ def list_entries(path: str, limit: int = ROW_LIMIT, start: int = 0, folders_only
     if not host.is_dir(path):
         raise ValueError("Select a folder")
     result: BrowserListing = BrowserListing()
-    entries = host.read_dir(path)
-    for index in range(start, len(entries)):
-        item = entries[index]
-        if folders_only and (item.kind != host.FILE_DIR or "\\" in item.name or ":" in item.name):
+    catalog: list[CatalogItem] = host.directory_catalog(path) if host.IS_WINDOWS else []
+    entries: list[DirEntry] = [] if host.IS_WINDOWS else host.read_dir(path)
+    total: int = len(catalog) if host.IS_WINDOWS else len(entries)
+    for index in range(start, total):
+        name: str = catalog[index].name if host.IS_WINDOWS else entries[index].name
+        kind: int = catalog[index].kind if host.IS_WINDOWS else entries[index].kind
+        if folders_only and (kind != host.FILE_DIR or "\\" in name or ":" in name):
             continue
         if len(result.entries) >= limit:
             result.truncated = True
             break
-        entry_path: str = host.path_join(path, item.name)
-        if item.kind in [host.FILE_DIR, host.FILE_REGULAR]:
-            try:
-                entry: BrowserEntry = describe_entry(entry_path, item.name, item.kind == host.FILE_REGULAR)
-            except Exception:
-                continue
+        if host.IS_WINDOWS and kind == host.FILE_REGULAR and catalog[index].attributes >= 0:
+            item: CatalogItem = catalog[index]
+            entry: BrowserEntry = BrowserEntry(name, "zip" if name.lower().endswith(".zip") else "file", item.size, item.modified, (item.attributes & 2) != 0)
         else:
-            entry = BrowserEntry(item.name, "special", 0, 0, host.hidden_entry(entry_path, item.name))
+            entry_path: str = host.path_join(path, name)
+            if kind in [host.FILE_DIR, host.FILE_REGULAR]:
+                try:
+                    entry = describe_entry(entry_path, name)
+                except Exception:
+                    continue
+            else:
+                entry = BrowserEntry(name, "special", 0, 0, host.hidden_entry(entry_path, name))
         entry.next_index = index + 1
         result.entries.append(entry)
     return result
+
 
 
 def safe_member(name: str) -> bool:

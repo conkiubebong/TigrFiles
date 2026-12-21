@@ -1,0 +1,86 @@
+"""Background assignment of dropped workspace items to an existing tag."""
+
+from app_locale import tr
+from archive_pipe import read_selection
+from browser_core import decode_path, safe_member
+import browser_host as host
+from browser_process import ProcChild, proc_spawn
+from proc_command import ProcCommand
+from tigr_http._bytes import decode_all, utf8, utf8_valid
+from workspace_session import MAX_STATE, SessionStore, encode_path, workspace_state_directory
+from workspace_tags import TAG_PATH_LIMIT, WorkspaceTags
+
+def run_tag_drop(root: str, target: str, source: str) -> None:
+    """Read one bounded batch and publish it only after every item validates."""
+    try:
+        data: list[int] = read_selection(MAX_STATE)
+        if not utf8_valid(data, 0, len(data)):
+            raise ValueError(tr("Không đọc được tệp được thả."))
+        records: list[str] = decode_all(data).split("\n")
+        if len(records) < 1 or len(records) > TAG_PATH_LIMIT:
+            raise ValueError(tr("Đã đạt giới hạn số mục của thẻ."))
+        paths: list[str] = []
+        for record in records:
+            path: str = decode_path(record)
+            if not safe_member(path):
+                raise ValueError(tr("Chỉ gắn thẻ cho các mục trong không gian làm việc."))
+            paths.append(path)
+        catalog: WorkspaceTags = WorkspaceTags()
+        catalog.load(SessionStore(root, workspace_state_directory()), root)
+        catalog.assign_drop(target, source, paths)
+        print("tagged")
+    except Exception as error:
+        print("error|" + encode_path(str(error)[:500]))
+
+class TagDropJob:
+    """Complete a drop without waiting on filesystem metadata on the UI thread."""
+
+    child: ProcChild
+    running: bool
+    title: str
+    error: str
+
+    def __init__(self) -> None:
+        self.child = ProcChild()
+        self.running = False
+        self.title = ""
+        self.error = ""
+
+    def start(self, root: str, tag: str, source: str, paths: list[str]) -> None:
+        """Send a path list through the child pipe rather than the command line."""
+        if self.running:
+            raise ValueError(tr("Đang gắn thẻ cho một lượt thả khác."))
+        if len(paths) == 0 or len(paths) > TAG_PATH_LIMIT:
+            raise ValueError(tr("Đã đạt giới hạn số mục của thẻ."))
+        packet: list[int] = utf8("\n".join([encode_path(path) for path in paths]))
+        if len(packet) > MAX_STATE:
+            raise ValueError(tr("Đã đạt giới hạn dữ liệu thẻ của không gian làm việc."))
+        command: ProcCommand = ProcCommand(host.module_path()).input(packet).timeout(30000).limit_output(4096)
+        command.args = ["--tag-drop-worker", root, tag, source]
+        self.child = proc_spawn(command)
+        self.running = True
+        self.title = tag
+        self.error = ""
+
+    def poll(self) -> bool:
+        """Return once when the catalog can be refreshed or an error displayed."""
+        if not self.running or self.child.pump(0):
+            return False
+        self.running = False
+        self.error = tr("Không thể lưu thẻ.")
+        try:
+            reply: str = self.child.result().out_text().strip()
+            if reply == "tagged":
+                self.error = ""
+            elif reply.startswith("error|"):
+                self.error = decode_path(reply[6:])
+        except Exception:
+            pass
+        return True
+
+    def close(self) -> None:
+        """Reap the worker when leaving the workspace."""
+        if self.running:
+            self.child.kill()
+            self.child.wait()
+            self.running = False

@@ -27,7 +27,8 @@ from scroll_wheel import SCROLL_VERTICAL, SCROLL_HORIZONTAL, SCROLL_ZOOM
 from command_shortcuts import COMMANDS, COMMAND_SHORTCUTS, CommandShortcuts, command_chord_from_event, command_chord_from_text, command_chord_label
 from workspace_history import HistoryEntry, WorkspaceHistory
 from tag_panel import TAGS, TagPanel
-from workspace_tags import TAG_COLORS, tag_identity, tag_key
+from tag_drop import TagDropJob
+from workspace_tags import FileTag, TAG_COLORS, tag_identity, tag_key
 from tag_location import TAG_PREFIX, tag_location, tag_name
 from workspace_search import WorkspaceSearch
 from search_query import NameQuery
@@ -383,6 +384,9 @@ class DesktopView:
     shortcuts: list[BrowserEntry]
     folder_sizes: FolderSizes
     tags: TagPanel
+    tag_drop: TagDropJob
+    tag_sidebar_page: int
+    tag_sidebar_open: bool
     font: int
     title_font: int
     small: int
@@ -506,6 +510,9 @@ class DesktopView:
         self.shortcuts = []
         self.folder_sizes = FolderSizes()
         self.tags = TagPanel()
+        self.tag_drop = TagDropJob()
+        self.tag_sidebar_page = 0
+        self.tag_sidebar_open = True
         self.folder_primary = FolderJob()
         self.watch_primary = FolderWatch()
         self.watch_secondary = FolderWatch()
@@ -583,6 +590,8 @@ class DesktopView:
                     self.settings.restore_file_view(fields)
                 elif fields[0] == "folder-bar":
                     self.settings.restore_folder_bar(fields)
+                elif fields[0] == "tag-sidebar" and len(fields) == 2 and fields[1] in ["0", "1"]:
+                    self.tag_sidebar_open = fields[1] == "1"
                 elif fields[0] == "folder-size":
                     self.folder_sizes.restore(fields)
                 elif fields[0] == "shell-pin" and len(fields) == 2:
@@ -744,6 +753,7 @@ class DesktopView:
             rows.append("recent|" + encode_path(place))
         for query in self.recent_queries:
             rows.append("search-recent|" + encode_path(query))
+        rows.append("tag-sidebar|" + ("1" if self.tag_sidebar_open else "0"))
         rows += self.launcher_prefs.records()
         base: str = "\n".join(rows) + "\n"
         identity: str = self.root.lower() if host.IS_WINDOWS else self.root
@@ -1494,23 +1504,27 @@ class DesktopView:
         # If Ctrl went up in the release batch, preserve the copy effect last shown.
         copy: bool = ui.mod_ctrl() or (drag.released and drag.copy_hint)
         drag.copy_hint = copy
-        error: str = drag.reject(copy)
+        tagging: bool = drag.rank > 0 and tag_location(drag.destination)
+        error: str = tr("Đang gắn thẻ cho một lượt thả khác.") if tagging and self.tag_drop.running else drag.reject(copy)
         verb: str = "copy" if copy else "move"
         if drag.released:
             if error == "":
-                self.submit_transfer(ui, TransferBatch(verb, drag.sources, drag.destination, self.settings.transfer_mode))
+                if tagging:
+                    self.assign_dropped_tag(drag.destination, drag.origin_tag, drag.tag_sources)
+                else:
+                    self.submit_transfer(ui, TransferBatch(verb, drag.sources, drag.destination, self.settings.transfer_mode))
             elif drag.rank > 0:
                 self.files.notice = error
             drag.clear()
             return
-        ui.set_cursor(DUI_CURSOR_NOT_ALLOWED if error != "" else DUI_CURSOR_COPY if copy else DUI_CURSOR_MOVE)
+        ui.set_cursor(DUI_CURSOR_NOT_ALLOWED if error != "" else DUI_CURSOR_COPY if copy or tagging else DUI_CURSOR_MOVE)
         ui.begin_overlay()
         if error == "" and len(drag.bounds) == 4:
             box: list[int] = drag.bounds
             ui.draw.rect_stroke(box[0], box[1], box[2], box[3], ACCENT, 7, 2)
-        title: str = tr("Sao chép") if copy else tr("Di chuyển")
-        target: str = drag.destination.split("/")[-1] if drag.destination != "" else tr("Thư mục gốc")
-        detail: str = error if error != "" else target + (tr(" · Ctrl để sao chép") if not copy else "")
+        title: str = tr("Gắn thẻ") if tagging else tr("Sao chép") if copy else tr("Di chuyển")
+        target: str = tag_name(drag.destination) if tagging else drag.destination.split("/")[-1] if drag.destination != "" else tr("Thư mục gốc")
+        detail: str = error if error != "" else target + (tr(" · Ctrl để sao chép") if not copy and not tagging else "")
         badge_w: int = min(278, max(158, ui.screen_w - 18))
         badge_x: int = max(6, min(ui.screen_w - badge_w - 6, drag.x + 16))
         badge_y: int = max(6, min(ui.screen_h - 63, drag.y + 14))
@@ -1519,10 +1533,32 @@ class DesktopView:
         label(ui, badge_x + 11, badge_y + 28, badge_w - 22, detail, self.small, MUTED)
         ui.end_overlay()
 
+    def assign_dropped_tag(self, destination: str, source: str, paths: list[str]) -> None:
+        """Dispatch a tag drop separately from filesystem writes."""
+        try:
+            self.tag_drop.start(self.root, tag_name(destination), source, paths)
+            self.files.notice = tr("Đang gắn thẻ…")
+        except Exception as error:
+            self.files.notice = str(error)
+
     def copy_dropped_files(self, ui: Ui, drop: NativeDrop) -> None:
         """Send an incoming copy through the same stage and conflict flow as paste."""
         if (self.files.busy() and not self.files.transfer_active()) or len(ui.modals) > 0 or ui.popup_id != 0:
             self.files.notice = tr("Không thể thả tệp khi đang thực hiện tác vụ.")
+            return
+        destination: str = self.files_drag.destination
+        if self.files_drag.rank > 0 and tag_location(destination):
+            if len(drop.paths) == 0:
+                self.files.notice = tr("Không đọc được tệp được thả.")
+                return
+            relative: list[str] = []
+            prefix: str = self.root if self.root.endswith(host.SEP) else self.root + host.SEP
+            for path in drop.paths:
+                if not is_abs(path, host.IS_WINDOWS) or same_path(self.root, path) or not nested_path(self.root, path):
+                    self.files.notice = tr("Chỉ gắn thẻ cho các mục trong không gian làm việc.")
+                    return
+                relative.append(path[len(prefix):].replace(host.SEP, "/"))
+            self.assign_dropped_tag(destination, "", relative)
             return
         paths: list[str] = self.transfer_sources(drop.paths)
         if len(paths) == 0:
@@ -1607,8 +1643,7 @@ class DesktopView:
                 self.tab_menu_id = pane.tab_id
                 ui.open_popup_at("tab-actions", ui.pointer_x, ui.pointer_y)
             if pane.mode != 3:
-                tab_destination: str = chr(0) if tag_location(pane.location) else pane.location
-                self.files_drag.target(tab_destination, 3, x + 3, 18, body_w, 35)
+                self.files_drag.target(pane.location, 3, x + 3, 18, body_w, 35)
             if ui.last.drag_released:
                 drop_x: int = ui.press_x + ui.last.drag_total_x
                 drop_y: int = ui.press_y + ui.last.drag_total_y
@@ -2296,9 +2331,8 @@ class DesktopView:
             pane.enter("")
         if action(ui, "show-locations", tr(LOCATIONS), 12, 230, width - 24, 30, self.small):
             self.open_locations(ui)
-        if action(ui, "sidebar-tags", tr(TAGS), 12, 261, width - 24, 27, self.small):
-            self.tags.open(ui, [], False)
-        top: int = self.draw_machine_places(ui, pane, width, height, 291)
+        start: int = self.draw_sidebar_tags(ui, height, width)
+        top: int = self.draw_machine_places(ui, pane, width, height, start)
         rect(ui, 16, top, width - 32, 1, 0, LINE)
         label(ui, 20, top + 14, width - 35, tr("ĐÃ GHIM"), self.small, MUTED)
         if action(ui, "pin", tr("Ghim / bỏ ghim"), 12, top + 34, width - 24, 31, self.small, pane.location in self.pins, pane.location != "" and not tag_location(pane.location)):
@@ -2336,6 +2370,42 @@ class DesktopView:
                 pane.enter(item.name)
             count += 1
             y += 31
+
+    def draw_sidebar_tags(self, ui: Ui, height: int, width: int) -> int:
+        """Expose bounded, colored tag targets without displacing the whole sidebar."""
+        keys: list[str] = self.tags.store.order
+        has_tags: bool = len(keys) > 0
+        if action(ui, "sidebar-tags", tr(TAGS), 12, 261, width - (55 if has_tags else 24), 27, self.small):
+            self.tags.open(ui, [], False)
+        toggle: str = "⌄" if self.tag_sidebar_open else "›"
+        if has_tags and action(ui, "sidebar-tags-toggle", toggle, width - 39, 261, 26, 27, self.small, access_name=tr("Hiện hoặc ẩn danh sách thẻ")):
+            self.tag_sidebar_open = not self.tag_sidebar_open
+        y: int = 291
+        if not has_tags or not self.tag_sidebar_open:
+            return y
+        slots: int = min(4, max(0, (height - 480) // 26))
+        if slots == 0:
+            return y
+        last: int = (len(keys) - 1) // slots
+        self.tag_sidebar_page = min(last, self.tag_sidebar_page)
+        start: int = self.tag_sidebar_page * slots
+        for index in range(start, min(start + slots, len(keys))):
+            tag: FileTag = self.tags.store.tags[keys[index]]
+            location: str = TAG_PREFIX + tag.name
+            selected: bool = self.selected_pane().location.lower() == location.lower()
+            self.files_drag.target(location, 4, 12, y, width - 24, 25)
+            if action(ui, "sidebar-tag-" + keys[index], tag.name, 33, y, width - 46, 25, self.small, selected):
+                self.show_tag(tag.name, 0)
+            rect(ui, 21, y + 9, 8, 8, 4, TAG_COLORS[tag.color])
+            y += 26
+        if last > 0:
+            if action(ui, "sidebar-tag-prev", "‹", 14, y, 28, 24, self.small, False, self.tag_sidebar_page > 0, tr("Trang thẻ trước")):
+                self.tag_sidebar_page -= 1
+            if action(ui, "sidebar-tag-next", "›", width - 43, y, 28, 24, self.small, False, self.tag_sidebar_page < last, tr("Trang thẻ sau")):
+                self.tag_sidebar_page += 1
+            label(ui, 49, y + 5, width - 98, str(self.tag_sidebar_page + 1) + " / " + str(last + 1), self.small, MUTED)
+            y += 26
+        return y
 
     def poll_files(self, wait_ms: int = 0) -> None:
         """Refresh all open panes after a successful filesystem change."""
@@ -2500,6 +2570,7 @@ class DesktopView:
         """Cancel and reap outstanding directory reads."""
         self.folder_primary.close()
         self.folder_secondary.close()
+        self.tag_drop.close()
         self.watch_primary.close()
         self.watch_secondary.close()
         self.folder_shortcuts.close()
@@ -2831,7 +2902,7 @@ class DesktopView:
             bar_y: int = 195 + dy if bar == 1 else content_height - 34
             self.draw_folder_bar(ui, pane, x, bar_y, width, secondary)
         if pane.mode != 3:
-            self.files_drag.target(chr(0) if tag_location(pane.location) else pane.location, 1, x + 4, 192 + content_dy, width - 8, content_height - 228 - content_dy)
+            self.files_drag.target(pane.location, 1, x + 4, 192 + content_dy, width - 8, content_height - 228 - content_dy)
         count: int = 0
         density: int = order.density if order.density >= 0 else self.settings.density
         grid_size: int = order.grid_size if order.grid_size >= 0 else self.settings.grid_size
@@ -2866,6 +2937,8 @@ class DesktopView:
             caption: str = tr("Đang tải…") if loading else tr("Tải thêm")
             if action(ui, "more-folder-items", caption, x + width - 134, height - 31, 120, 27, self.small, False, not loading):
                 pane.rows_next = True
+            if not loading:
+                ui.inspect_int(ui.make_id("more-folder-items"), "loaded_items", pane.rows_count)
         if not secondary and (self.files.transfer_active() or len(self.transfer_queue) > 0):
             queue_width: int = min(154, width // 2)
             caption: str = tr(TRANSFER_QUEUE)
@@ -4829,6 +4902,13 @@ class DesktopView:
         self.draw_ext4_preview(ui)
         self.ext4.draw_editor(ui)
         self.draw_settings(ui)
+        if self.tag_drop.poll():
+            if self.tag_drop.error == "":
+                self.tags.store.refresh()
+                self.tags.changed = True
+                self.files.notice = tr("Đã gắn thẻ ") + self.tag_drop.title
+            else:
+                self.files.notice = self.tag_drop.error
         tagged_item: str = self.tags.draw(ui)
         if self.tags.collection != "":
             self.show_tag(self.tags.collection, self.tags.collection_target)

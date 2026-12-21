@@ -12,7 +12,8 @@ assert.equal(args.length,4,"Pass the packaged binary, native input helper, MCP a
 const [binary,helper,bridge,output]=args.map(x=>resolve(x));
 const windows=process.platform==="win32";
 const qa=await mkdtemp(join(output,"mcp-scroll-"));
-const root=join(qa,"workspace"), state=join(qa,"state");
+const catalogRoot = process.env.TIGR_LARGE_CATALOG_ROOT;
+const root=catalogRoot ? resolve(catalogRoot) : join(qa,"workspace"), state=join(qa,"state");
 const rowCount = process.env.TIGR_SCROLL_LARGE_FIXTURE === "1" ? 5201 : 220;
 const testPan = process.env.TIGR_TEST_COLUMN_PAN === "1";
 const testKeyboard = process.env.TIGR_TEST_KEYBOARD === "1";
@@ -23,10 +24,12 @@ const testPrecision = process.env.TIGR_TEST_PRECISE_SCROLL === "1";
 const wheelEvent = process.env.TIGR_X11_WHEEL_EVENT;
 const folders = Array.from({length:7}, (_, index) => "level-" + (index + 1));
 const rowName = index => "row-" + String(index).padStart(String(rowCount - 1).length,"0") + ".txt";
-await mkdir(root);
-for (let start = 0; start < rowCount; start += 100) {
-  await Promise.all(Array.from({length:Math.min(100,rowCount-start)}, (_, index) =>
-    writeFile(join(root,rowName(start+index)),"scroll fixture")));
+if (!catalogRoot) {
+  await mkdir(root);
+  for (let start = 0; start < rowCount; start += 100) {
+    await Promise.all(Array.from({length:Math.min(100,rowCount-start)}, (_, index) =>
+      writeFile(join(root,rowName(start+index)),"scroll fixture")));
+  }
 }
 if (testPan) {
   const deep = join(root,...folders);
@@ -362,6 +365,23 @@ async function verifyBranchReveal(app) {
   return {positions};
 }
 
+async function verifyLargeCatalog(app) {
+  const pages = [];
+  for (const count of [32000,64000,96000]) {
+    const loadMore = item => item.enabled && item.label === "more-folder-items" && item.state?.loaded_items === count;
+    const ready = (await until(app, w => w.some(loadMore), 300)).find(loadMore);
+    pages.push(count);
+    await perform(app,"click",...center(ready));
+  }
+  await until(app,w => w.some(item => item.painted && item.label==="100000 items"),300);
+  const first = (await until(app,w => w.some(item => item.enabled && item.label==="row-000000.txt")))
+    .find(item => item.enabled && item.label==="row-000000.txt");
+  await perform(app,"click",...center(first));
+  await perform(app,"key",windows ? 35 : 0xff57);
+  await until(app,w => w.some(item => item.enabled && item.label==="unique-054321.txt" && item.state?.selected),300);
+  return {loaded:[...pages,100000],last:"unique-054321.txt"};
+}
+
 const proof = {rowCount};
 async function verifyScroll(app) {
   await waitOffset(app,fileList,s => s.offset_pixels === 0);
@@ -452,7 +472,12 @@ try {
     const widgets = await until(app,w => w.some(rootLink));
     await perform(app,"click",...center(widgets.find(rootLink)));
   } else await hit(app,"Workspace root");
-  if (testBranchReveal) {
+  if (catalogRoot) {
+    const result = await verifyLargeCatalog(app);
+    await close(app);
+    await writeFile(join(output,"catalog-100k-mcp.json"),JSON.stringify(result,null,2));
+    console.log("PASS native Details loaded all 100000 entries and navigated to the last row.");
+  } else if (testBranchReveal) {
     const result = await verifyBranchReveal(app);
     await close(app);
     await writeFile(join(output,"branch-reveal-mcp.json"),JSON.stringify(result,null,2));

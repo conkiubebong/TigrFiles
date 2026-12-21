@@ -1,0 +1,21 @@
+"""Lightweight display metadata supplied by a directory enumeration."""
+
+class CatalogItem:
+    """A name and enough metadata to display a regular file without opening it."""
+
+    name: str
+    kind: int
+    attributes: int
+    size: int
+    modified: int
+
+    def __init__(self, name: str, kind: int, attributes: int, size: int, modified: int) -> None:
+        self.name = name
+        self.kind = kind
+        self.attributes = attributes
+        self.size = size
+        self.modified = modified
+
+def catalog_name(item: CatalogItem) -> str:
+    """Keep cursor order consistent with the filesystem module's name sort."""
+    return item.name

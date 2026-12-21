@@ -81,11 +81,22 @@ Nguồn đối chiếu là [thông báo của tác giả Filesmash 0.31](https:/
 | Luồng | Tigr Files hiện có | Mốc còn lại |
 | --- | --- | --- |
 | Thanh thông tin thư mục | Hiện số mục đã tải, dung lượng từ cache và trạng thái bộ lọc. Có lệnh cắt, sao chép, dán, đổi tên và đưa vào Thùng rác theo từng khung. Đặt ở trên, ở dưới hoặc tắt trong Settings. | Dung lượng đã dùng của ổ, chia sẻ và thao tác thẻ |
-| Thẻ màu và trang thanh bên | Có vị trí ghim, danh sách gần đây và thẻ màu theo không gian làm việc. Có thể gắn nhiều thẻ, đổi tên và màu, gỡ liên kết và mở bộ sưu tập từ thanh bên hoặc `tag:` trong khung hiện tại, khung kia hay tab mới. Bộ sưu tập dùng các chế độ xem tệp và được giữ cùng phiên. Mục được kiểm định danh khi tải và khi mở, với chỉ báo khi mục không còn ở vị trí cũ. Thẻ giữ đường dẫn khi Tigr đổi tên hoặc chuyển mục trong cùng ổ. | Cột thông tin Tags, phục hồi vị trí khi mục được chuyển ngoài Tigr, chuyển qua ổ và kéo thả lên thẻ, cùng các trang thanh bên |
+| Thẻ màu và trang thanh bên | Có vị trí ghim, danh sách gần đây và thẻ màu theo không gian làm việc. Có thể gắn nhiều thẻ, đổi tên và màu, gỡ liên kết và mở bộ sưu tập từ thanh bên hoặc `tag:` trong khung hiện tại, khung kia hay tab mới. Bộ sưu tập dùng các chế độ xem tệp và được giữ cùng phiên. Mục được kiểm định danh khi tải và khi mở, với chỉ báo khi mục không còn ở vị trí cũ. Thẻ giữ đường dẫn khi Tigr đổi tên hoặc chuyển mục trong cùng ổ. | Cột thông tin Tags, phục hồi vị trí khi mục được chuyển ngoài Tigr, chuyển qua ổ và các trang thanh bên tổng quát |
 | Tìm toàn máy | Chỉ mục tên chạy nền cho gốc và tối đa bốn vị trí bổ sung. | Thu thập và tìm trên các ổ trên toàn máy, giới hạn tài nguyên và kiểm với thư mục mạng |
 | Giao diện theo hệ thống | Chọn sáng hoặc tối và lưu mức hiển thị. | Chế độ theo hệ thống, giảm chuyển động, thông tin metadata nâng cao trong cột Miller |
 | Truy cập thư mục cần quyền quản trị | Cơ chế xác thực SMB và thao tác theo quyền hiện tại. Linux dùng cây ổ và công cụ ext4 riêng theo yêu cầu. | Phiên chỉ đọc có xác nhận nâng quyền trên Windows và từng thao tác ghi được xác nhận riêng |
 | Cô lập khi xem trước | Worker tách việc xem trước ra khỏi vòng vẽ. | Cô lập quyền khi phân tích PDF, ZIP và Markdown, kiểm tải giới hạn và hành vi khi worker hỏng |
+
+## Tham khảo Glint
+
+[Glint](https://github.com/shadijhade/glint) là trình duyệt tệp native cho Windows, viết bằng Rust và GPUI. Những mục dưới đây bổ sung hướng nghiên cứu hiệu năng và thao tác tệp cho Tigr Files. Các phép đo so sánh cần cùng thư mục, trạng thái cache và điểm bắt đầu/kết thúc. Số liệu Glint công bố cho 100.000 mục dùng cache hệ điều hành đã nóng và đo tới lúc danh sách hiện. [Benchmark Glint](https://github.com/shadijhade/glint#benchmarks)
+
+| Luồng | Điều áp dụng trong Tigr Files | Công việc còn lại |
+| --- | --- | --- |
+| Mở thư mục lớn | Windows lấy tên, cỡ, thời gian sửa và thuộc tính tệp thường trong một lượt Win32. Tiến trình nền và mô hình trang dùng chung với Debian. | Đo từ thao tác mở đến khung hình đầu tiên, tái sử dụng ảnh chụp danh sách giữa các trang và đọc trước có giới hạn. [Thiết kế liệt kê của Glint](https://github.com/shadijhade/glint#how-it-works) |
+| Tìm tên và tổng dung lượng | Tigr tăng phạm vi chỉ mục tên trong phiên lên 120.000 mục, giới hạn 16 MiB, và xếp hạng kết quả trong một lượt phân loại. | Chỉ mục cư trú và theo dõi thay đổi theo ổ. Đánh giá NTFS MFT/USN tùy chọn trên Windows và bộ lập chỉ mục Debian dùng API hệ thống. Kiểm mức nhớ, thời gian làm mới và truy vấn trước khi bật theo mặc định. [Thiết kế chỉ mục Glint](https://github.com/shadijhade/glint#search) |
+| Thẻ và bộ sưu tập | Thẻ có đích kéo thả ở thanh bên và tab thẻ. Tigr giữ catalog ngoài thư mục tệp, xác minh định danh trong worker, và cung cấp cùng luồng thao tác trên hai nền tảng. | Khảo sát cách giữ thẻ khi thao tác ngoài Tigr hoặc qua ổ, và cách hiển thị cột thẻ. Glint lưu dấu vào stream trên NTFS/ReFS và dùng tệp phụ trên các ổ khác. [Định dạng metadata Glint](https://github.com/shadijhade/glint/blob/master/docs/marks.md) |
+| Xem nhanh và bản đồ dung lượng | Tigr có khung xem trước native và cache dung lượng thư mục. | Đối chiếu cửa sổ xem nhanh bằng Space, hủy thumbnail ngoài vùng nhìn thấy và bản đồ dung lượng dạng treemap. [Luồng xem trước và duyệt của Glint](https://github.com/shadijhade/glint/blob/master/docs/features.md) |
 
 ## Luồng công khai cần nghiệm thu thêm
 

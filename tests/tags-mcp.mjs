@@ -11,6 +11,7 @@ const [binary, helper, adapter, output] = process.argv.slice(2).map(path => reso
 assert(output, "Pass the binary, native input helper, MCP adapter and evidence directory");
 const windows = process.platform === "win32";
 const collections = process.env.TIGR_TEST_TAG_VIEWS === "1";
+const dragTags = process.env.TIGR_TEST_TAG_DROP === "1";
 const qa = await mkdtemp(join(output,"tags-mcp-"));
 const root = join(qa,"workspace"), state = join(qa,"state");
 const original = "Tài liệu thử.txt";
@@ -60,8 +61,8 @@ async function until(app, predicate) {
   throw new Error(JSON.stringify(snapshot.widgets.map(w => [w.label,w.x,w.y,w.state])));
 }
 
-async function input(app, action, x=0, y=0) {
-  const args = [String(app.id),action,String(x),String(y)];
+async function input(app, action, x=0, y=0, ...end) {
+  const args = [String(app.id),action,String(x),String(y),...end.map(String)];
   if (windows) await exec("powershell.exe",["-NoProfile","-ExecutionPolicy","Bypass","-File",helper,...args],{windowsHide:true,timeout:20000});
   else await exec(helper,args,{timeout:8000});
 }
@@ -159,11 +160,25 @@ try {
   await click(app,"zqtest",w => w.x>=330 && w.y>=150);
   await click(app,changed,w => w.x>=330);
   await until(app,s => tagged(s,changed)?.state?.selected);
-  await click(app,"Other folder",fileRow,"right");
-  await click(app,"Assign or remove tags…");
-  await click(app,"zqtest",w => w.x>=330 && w.y>=150);
-  await click(app,"Assign to selection");
-  await click(app,"Close file tags");
+  if (dragTags) {
+    const widgets = await until(app,s => {
+      const item = s.widgets.find(w => w.enabled && w.label==="Other folder" && fileRow(w));
+      const tag = s.widgets.find(w => w.enabled && w.label==="zqtest" && w.x<184 && w.y>=291);
+      return item && tag ? [item,tag] : null;
+    });
+    const center = w => [w.x+Math.floor(w.w/2),w.y+Math.floor(w.h/2)];
+    await input(app,"drag-to",...center(widgets[0]),...center(widgets[1]));
+    await until(app,s => s.texts.some(run => run.text.includes("Assigned tag zqtest")));
+    await click(app,"zqtest",w => w.x<184 && w.y>=291);
+    await until(app,s => tagged(s,"Other folder") && tagged(s,changed));
+    await click(app,"Workspace root");
+  } else {
+    await click(app,"Other folder",fileRow,"right");
+    await click(app,"Assign or remove tags…");
+    await click(app,"zqtest",w => w.x>=330 && w.y>=150);
+    await click(app,"Assign to selection");
+    await click(app,"Close file tags");
+  }
   await until(app,s => tagged(s,"Other folder"));
 
   await rename(join(root,changed),join(root,"moved-outside-tigr"));
@@ -188,8 +203,8 @@ try {
   await until(app,s => s.widgets.some(w => w.label===changed && fileRow(w) && w.state?.tag_colors===undefined));
   assert.equal(await readFile(join(root,changed),"utf8"),"replacement");
   await close(app);
-  await writeFile(join(output,"tags-mcp.json"),JSON.stringify({unicodeItem:true,folder:true,color:"Blue",rename:true,persisted:true,reveal:true,staleRejected:true,removed:true,collections},null,2));
-  console.log("PASS native tag creation, color, rename, persistence, reveal and stale identity checks." + (collections ? " Verified collection tabs, Grid, Columns, split panes, history and reload." : ""));
+  await writeFile(join(output,"tags-mcp.json"),JSON.stringify({unicodeItem:true,folder:true,color:"Blue",rename:true,persisted:true,reveal:true,staleRejected:true,removed:true,collections,dragTags},null,2));
+  console.log("PASS native tag creation, color, rename, persistence, reveal and stale identity checks." + (collections ? " Verified collection tabs, Grid, Columns, split panes, history and reload." : "") + (dragTags ? " Verified drag-to-tag assignment without moving files." : ""));
 } finally {
   for (const app of apps) {
     if (app.bridge) app.bridge.stdin.end();

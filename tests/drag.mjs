@@ -23,7 +23,7 @@ for (const [name, data] of [
 ]) {
   await writeFile(join(fixture, name), data);
 }
-const options = {windowsHide: true, timeout: 60000};
+const options = {windowsHide: true, timeout: 60000, env: {...process.env, TIGR_FILES_LANGUAGE: "vi"}};
 const args = [fixture, "--smoke-drag", join(local, "files")];
 const {stdout, stderr} = linux
   ? await exec("xvfb-run", ["-a", binary, ...args], options)

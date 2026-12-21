@@ -2,6 +2,7 @@ from tigrfs_linux import *
 from tigrfs_linux import _cstr, _from_c
 from rand.rand_os_linux import os_random_bytes
 from tigr_http._bytes import decode_all, utf8_valid
+from directory_catalog import CatalogItem
 
 def hidden_entry(path: str, name: str) -> bool:
     """Recognize dot-prefixed entries on Debian."""
@@ -14,6 +15,10 @@ def listing_file(path: str) -> list[int]:
 def module_path() -> str:
     """Resolve the running executable on Linux."""
     return real_path("/proc/self/exe")
+
+def directory_catalog(path: str) -> list[CatalogItem]:
+    """Leave Linux listing metadata to its existing per-entry stat path."""
+    return []
 
 def environment_value(key: str) -> str:
     """Read a bounded environment value from the current process."""

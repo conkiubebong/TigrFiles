@@ -8,9 +8,9 @@ from search_watch import SearchWatch
 from tigr_http._bytes import decode_all, utf8
 
 SEARCH_RESULTS = 250
-SEARCH_VISITS = 30000
+SEARCH_VISITS = 120000
 SEARCH_DEPTH = 32
-SEARCH_BYTES = 8388608
+SEARCH_BYTES = 16777216
 SEARCH_PLACES = 4
 
 def index_location(directory: str, slot: str) -> str:
@@ -131,7 +131,11 @@ def query_search_index(roots: list[str], directory: str, slot: str, query: str) 
             available.append(False)
     limited: bool = header[1] == "limited"
     single_literal: str = request.literals[0] if len(request.literals) == 1 and request.pattern is None else ""
-    for rank in range(0 if len(request.literals) > 0 else 2, 3):
+    ranked: list[list[int]] = []
+    for group in range(3):
+        positions: list[int] = []
+        ranked.append(positions)
+    if len(request.literals) > 0:
         for i in range(1, len(lines)):
             row: str = lines[i]
             if single_literal != "" and single_literal not in row:
@@ -139,19 +143,26 @@ def query_search_index(roots: list[str], directory: str, slot: str, query: str) 
             separator: int = row.find("|")
             if separator <= 0:
                 continue
-            name: str = row[0:separator]
-            literal_rank: int = request.literal_rank(name, rank == 2)
-            pattern_candidate: bool = rank == 2 and literal_rank == 3 and request.pattern is not None
-            if literal_rank != rank and not pattern_candidate:
+            score: int = request.literal_rank(row[0:separator], True)
+            if score <= 2 or request.pattern is not None:
+                # Pattern fallbacks share the substring bucket, preserving snapshot order.
+                ranked[min(2, score)].append(i if score <= 2 else -i)
+    else:
+        ranked[2] = [-i for i in range(1, len(lines))]
+    for rank in range(3):
+        for position in ranked[rank]:
+            candidate: str = lines[abs(position)]
+            delimiter: int = candidate.find("|")
+            if delimiter <= 0:
                 continue
             try:
-                fields: list[str] = row[separator + 1:].split("|")
+                fields: list[str] = candidate[delimiter + 1:].split("|")
                 index: int = int(fields[0])
                 if len(fields) != 2 or index < 0 or index >= len(roots) or not available[index]:
                     continue
                 encoded: str = fields[1]
                 path: str = decode_path(encoded)
-                if pattern_candidate and not request.matches_pattern(path):
+                if position < 0 and not request.matches_pattern(path):
                     continue
                 absolute: str = resolve(roots[index], path)
                 key: str = absolute.lower() if host.IS_WINDOWS else absolute

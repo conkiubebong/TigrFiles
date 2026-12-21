@@ -2,7 +2,11 @@ from tigrfs_windows import *
 from rand.rand_os_windows import os_random_bytes
 from win32.path import module_path
 from win32.process import get_env
-from tigrfs_windows import GetFileAttributesExW, _attributes, _w, _u64, _EPOCH_DIFF, _DIRECTORY, _REPARSE
+from win32.errors import last_error
+from win32.file import FindClose, FindFirstFileW, FindNextFileW
+from win32.text import from_block, wide_block
+from directory_catalog import CatalogItem, catalog_name
+from tigrfs_windows import GetFileAttributesExW, _attributes, _w, _u64, _EPOCH_DIFF, _DIRECTORY, _REPARSE, _ext, _err, _kind_of_find
 from clipboard_data import read_packet
 import mem
 
@@ -25,6 +29,51 @@ def listing_file(path: str) -> list[int]:
         return [size, modified // 10000000 - _EPOCH_DIFF if modified != 0 else 0, flags & 2]
     finally:
         mem.free(data)
+
+@extern("C", dll="kernel32.dll")
+def FindFirstFileExW(pattern: int, level: i32, data: int, operation: i32, filter: int, flags: u32) -> int:
+    pass
+
+def directory_catalog(path: str) -> list[CatalogItem]:
+    """Collect names and display metadata with one Win32 directory scan."""
+    pattern: str = path + "*" if path.endswith("\\") or path.endswith("/") else path + "\\*"
+    wide_pattern: int = wide_block(_ext(pattern))
+    data: int = mem.alloc(600)
+    handle: int = -1
+    try:
+        if wide_pattern == 0 or data == 0:
+            raise ValueError("Could not allocate a directory query")
+        # FindExInfoBasic omits short names. A large query buffer reduces round trips.
+        handle = FindFirstFileExW(wide_pattern, i32(1), data, i32(0), 0, u32(2))
+        if handle == -1 and last_error() in [1, 50, 87]:
+            handle = FindFirstFileW(wide_pattern, data)
+        if handle == -1:
+            code: int = last_error()
+            if code == 2 or code == 18:
+                return []
+            raise _err("readdir", path, code)
+        entries: list[CatalogItem] = []
+        while True:
+            name: str = from_block(data + 44, 260)
+            if name != "." and name != "..":
+                flags: int = mem.read_u32(data)
+                kind: int = _kind_of_find(flags, mem.read_u32(data + 36))
+                modified: int = _u64(data + 20)
+                timestamp: int = modified // 10000000 - _EPOCH_DIFF if modified != 0 else 0
+                size: int = mem.read_u32(data + 28) * 4294967296 + mem.read_u32(data + 32)
+                attributes: int = flags if (flags & _REPARSE) == 0 else -1
+                entries.append(CatalogItem(name, kind, attributes, size, timestamp))
+            if FindNextFileW(handle, data) == u32(0):
+                code2: int = last_error()
+                if code2 != 18:
+                    raise _err("readdir", path, code2)
+                break
+        return sorted(entries, key=catalog_name)
+    finally:
+        if handle != -1:
+            FindClose(handle)
+        mem.free(data)
+        mem.free(wide_pattern)
 
 def environment_value(key: str) -> str:
     """Read an environment value through the Unicode Win32 adapter."""

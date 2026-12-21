@@ -59,11 +59,13 @@ class WorkspaceTags:
     root: str
     tags: dict[str, FileTag]
     markers: dict[str, list[int]]
+    order: list[str]
 
     def __init__(self) -> None:
         self.path = ""
         self.header = ""
         self.root = ""
+        self.order = []
         self.tags = {}
         self.markers = {}
 
@@ -113,6 +115,7 @@ class WorkspaceTags:
             if error.kind == KIND_NOT_FOUND:
                 self.tags = {}
                 self.markers = {}
+                self.order = []
                 return True
             return False
         except Exception:
@@ -121,7 +124,8 @@ class WorkspaceTags:
     def index_markers(self) -> None:
         """Prepare colors for visible rows without going back to the filesystem."""
         self.markers = {}
-        for key in self.tags:
+        self.order = sorted([key for key in self.tags])
+        for key in self.order:
             tag: FileTag = self.tags[key]
             for path in tag.items:
                 if path not in self.markers:
@@ -189,6 +193,37 @@ class WorkspaceTags:
                     updated[old] = self.tags[old]
             updated[key] = tag
             self.save(updated)
+        finally:
+            unlock_text_edit(handle)
+
+    def assign_drop(self, name: str, source: str, paths: list[str]) -> None:
+        """Merge a drop under the lock using the tag's current metadata."""
+        key: str = name.lower()
+        origin: str = source.lower()
+        handle: int = self.lock()
+        try:
+            if key not in self.tags or (origin != "" and origin not in self.tags):
+                raise ValueError(tr("Thẻ không còn tồn tại."))
+            existing: FileTag = self.tags[key]
+            tag: FileTag = FileTag(existing.name, existing.color)
+            for path in existing.items:
+                tag.items[path] = existing.items[path]
+            changed: bool = False
+            for path in paths:
+                item_key: str = tag_key(path)
+                identity: str = tag_identity(self.root, path)
+                if origin != "" and item_key in self.tags[origin].items and identity != self.tags[origin].items[item_key].identity:
+                    raise ValueError(tr("Mục đã gắn thẻ không còn truy cập được.") + " " + path)
+                if item_key not in tag.items or identity != tag.items[item_key].identity:
+                    tag.items[item_key] = TagItem(path, identity)
+                    changed = True
+            if len(tag.items) > TAG_PATH_LIMIT:
+                raise ValueError(tr("Đã đạt giới hạn số mục của thẻ."))
+            if changed:
+                updated: dict[str, FileTag] = {}
+                for old in self.tags:
+                    updated[old] = tag if old == key else self.tags[old]
+                self.save(updated)
         finally:
             unlock_text_edit(handle)
 
