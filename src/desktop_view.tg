@@ -2929,6 +2929,7 @@ class DesktopView:
                         if visible_index >= 0:
                             loaded.append(entries[visible_index])
                     pane.check_loaded(loaded, entries[index].path)
+                self.preview_second = secondary
                 continue
             if kind != DUI_EV_KEY_DOWN or mods not in [0, DUI_MOD_SHIFT]:
                 continue
