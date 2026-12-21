@@ -9,6 +9,7 @@ const exec = promisify(execFile);
 const [binary, input, adapter, output] = process.argv.slice(2).map(path => resolve(path));
 assert(output, "Pass the binary, native input helper, MCP adapter and evidence directory");
 const windows = process.platform === "win32";
+const testFolderBar = process.env.TIGR_TEST_FOLDER_BAR === "1";
 const qa = await mkdtemp(join(output, "mcp-folder-size-"));
 const root = join(qa, "workspace"), state = join(qa, "state");
 const folderName = "Kho dữ liệu";
@@ -80,8 +81,8 @@ async function perform(app, action, x=0, y=0) {
   }
 }
 
-async function click(app, label) {
-  const item = await until(app, snapshot => snapshot.widgets.find(w => w.enabled && w.label === label));
+async function click(app, label, accepts = () => true) {
+  const item = await until(app, snapshot => snapshot.widgets.find(w => w.enabled && w.label === label && accepts(w)));
   await perform(app,"click",item.x + Math.floor(item.w/2),item.y + Math.floor(item.h/2));
 }
 
@@ -108,8 +109,62 @@ async function cacheRecord() {
   return {path,text,row,fields:row.split("|")};
 }
 
-const proof = {};
-try {
+async function setFolderBar(app, position) {
+  await click(app,"⌄",widget => widget.y < 58);
+  await click(app,"Settings");
+  await click(app,"File browsing");
+  await click(app,"Folder information bar");
+  await click(app,position);
+  await click(app,"Close settings");
+}
+
+async function verifyFolderBar() {
+  let app = await open();
+  await click(app,"Workspace root");
+  const bar = (snapshot,count) => snapshot.texts.find(run => run.text.startsWith(count + " loaded item"));
+  const row = snapshot => snapshot.widgets.find(w => w.enabled && w.label === folderName && w.x >= 184);
+  await until(app,row);
+  assert(!bar(await inspect(app),1));
+  await setFolderBar(app,"Top");
+  const top = await until(app,snapshot => {
+    const summary = bar(snapshot,1);
+    return summary?.text.includes("1 KB") && row(snapshot) && summary.y < row(snapshot).y ? summary : null;
+  });
+  const stateBefore = await inspect(app);
+  assert(stateBefore.texts.some(run => run.text === "Copy" && run.y < row(stateBefore).y) &&
+    !stateBefore.widgets.some(w => w.label === "Copy" && w.enabled && w.y < row(stateBefore).y),
+    "Copy is disabled without a file selection");
+  await click(app,folderName,w => w.x >= 184);
+  await click(app,"Copy",w => w.y < 250);
+  await until(app,snapshot => snapshot.texts.some(run => run.text.endsWith("Copied " + folderName)));
+  await setFolderBar(app,"Bottom");
+  const bottom = await until(app,snapshot => {
+    const summary = bar(snapshot,1);
+    return summary?.text.includes("1 KB") && row(snapshot) && summary.y > row(snapshot).y ? summary : null;
+  });
+  await close(app);
+  const files = (await readdir(workspaceState)).filter(name => name.endsWith(".state"));
+  const saved = await readFile(join(workspaceState,files[0]),"utf8");
+  assert.match(saved,/^file-view\|0\|1$/m);
+  assert.match(saved,/^folder-bar\|2$/m);
+  assert.match(saved,/^folder-size\|\|[^|]+\|1536\|/m);
+  app = await open();
+  await until(app,snapshot => bar(snapshot,1)?.y === bottom.y);
+  await click(app,"Split view");
+  const split = await until(app,snapshot => {
+    const summaries = snapshot.texts.filter(run => run.text.startsWith("1 loaded item") && run.y === bottom.y);
+    return summaries.length === 2 && summaries[0].x < summaries[1].x ? summaries.map(run => run.x) : null;
+  });
+  await click(app,"Split view");
+  await setFolderBar(app,"Off");
+  await until(app,snapshot => row(snapshot) && !bar(snapshot,1));
+  await close(app);
+  await writeFile(join(output,"folder-bar-mcp.json"),JSON.stringify({top:top.y,bottom:bottom.y,split,workspaceBytes:1536},null,2));
+  console.log("PASS MCP folder bar positions, native Copy, workspace root size cache and persisted visibility.");
+}
+
+async function verifyFolderSizes() {
+  const proof = {};
   let app = await open();
   await click(app,"Workspace root");
   await until(app,snapshot => valueOnRow(snapshot,"1 KB"));
@@ -162,6 +217,11 @@ try {
   proof.refreshed = refreshed.fields;
   await writeFile(join(output,"folder-size-mcp.json"),JSON.stringify(proof,null,2));
   console.log("PASS MCP folder sizes, Unicode session cache reuse, same-second invalidation, nested expiry and manual refresh.");
+}
+
+try {
+  if (testFolderBar) await verifyFolderBar();
+  else await verifyFolderSizes();
 } finally {
   for (const child of applications) if (child.exitCode === null) child.kill();
 }

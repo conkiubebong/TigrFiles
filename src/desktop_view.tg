@@ -48,7 +48,7 @@ from ext4_media import EXT4_MEDIA
 from ext4_panel import EXT4, Ext4Panel
 from desktop_text_editor import EDIT_TEXT, TextEditor, TextPreview
 from text_revision import editable_name
-from workspace_settings import LAUNCHER_KEYS, SETTINGS, TRANSFER_MODES, WorkspaceSettings, global_chord_from_event, global_chord_from_text, global_chord_label, global_key_name, launcher_chord, GLOBAL_MODIFIERS
+from workspace_settings import FOLDER_BAR_POSITIONS, LAUNCHER_KEYS, SETTINGS, TRANSFER_MODES, WorkspaceSettings, global_chord_from_event, global_chord_from_text, global_chord_label, global_key_name, launcher_chord, GLOBAL_MODIFIERS
 from update_settings import UpdateSettings
 import browser_host as host
 from browser_core import BrowserEntry, BrowserListing, decode_path, resolve
@@ -84,6 +84,7 @@ DETAIL_ZOOM_ORDER = [3, 1, 0, 2, 4]
 GRID_ZOOM_ORDER = [1, 0, 2, 3]
 COMPACT_ROW_HEIGHTS = [24, 22, 32, 20, 40]
 ITEM_CHECKBOX_SPACE = 23
+FOLDER_BAR_HEIGHT = 36
 
 def tab_strip_room(width: int) -> int:
     """Reserve space for the logo and commands outside the scrolling tab strip."""
@@ -575,6 +576,8 @@ class DesktopView:
                     self.settings.restore(fields)
                 elif fields[0] == "file-view":
                     self.settings.restore_file_view(fields)
+                elif fields[0] == "folder-bar":
+                    self.settings.restore_folder_bar(fields)
                 elif fields[0] == "folder-size":
                     self.folder_sizes.restore(fields)
                 elif fields[0] == "shell-pin" and len(fields) == 2:
@@ -693,7 +696,7 @@ class DesktopView:
         tabs: list[DesktopPane] = self.tabs if tab_index < 0 else [self.tabs[tab_index]]
         active: int = self.active if tab_index < 0 else 0
         flags: str = ("s" if self.sidebar_open else "") + ("p" if self.show_preview else "") + ("d" if self.night else "")
-        rows: list[str] = ["layout|" + str(active) + "|" + str(self.side_width) + "|" + str(self.preview_width) + "|" + flags, self.settings.record(), self.settings.global_record(), self.settings.file_view_record(), self.settings.transfer_record(), self.commands.record()]
+        rows: list[str] = ["layout|" + str(active) + "|" + str(self.side_width) + "|" + str(self.preview_width) + "|" + flags, self.settings.record(), self.settings.global_record(), self.settings.file_view_record(), "folder-bar|" + str(self.settings.folder_bar), self.settings.transfer_record(), self.commands.record()]
         for index in range(len(tabs)):
             tab: DesktopPane = tabs[index]
             line: str = "tab|" + str(tab.mode) + "|" + encode_path(tab.location)
@@ -1836,6 +1839,9 @@ class DesktopView:
             self.settings.grid_size = ui.combo(tr("Cỡ biểu tượng"), self.settings.grid_size, tr_options(GRID_SIZE_LABELS))
             self.settings.show_hidden = ui.checkbox(tr("Hiện mục ẩn"), self.settings.show_hidden)
             self.settings.folder_sizes = ui.checkbox(tr("Tính kích thước thư mục"), self.settings.folder_sizes)
+            ui.set_next_width(190)
+            self.settings.folder_bar = ui.combo(tr("Thanh thông tin thư mục"), self.settings.folder_bar, tr_options(FOLDER_BAR_POSITIONS))
+            ui.inspect_label(ui.last.id, tr("Thanh thông tin thư mục"))
             ui.separator()
             ui.label(tr("Khi mở tab mới"))
             ui.set_next_width(190)
@@ -2674,13 +2680,16 @@ class DesktopView:
         if action(ui, "file-actions-button", tr("Thao tác ›"), x + width - 96, 129 + dy, 82, 34, self.small, False, (pane.mode != 3 or len(pane.checked) > 0) and (not self.files.busy() or self.files.transfer_active())):
             ui.open_popup("file-actions")
         path_label: str = self.root if pane.location == "" else pane.location
+        bar: int = self.settings.folder_bar if pane.mode != 3 and width >= 190 and height - dy >= 331 else 0
+        content_height: int = height - FOLDER_BAR_HEIGHT if bar == 2 else height
+        content_dy: int = dy + FOLDER_BAR_HEIGHT if bar == 1 else dy
         order: FolderOrder = FolderOrder()
         if pane.location in self.orders:
             order = self.orders[pane.location]
         self.draw_modes(ui, pane, order, x + width - 102, width, height, dy)
         if pane.mode != 3:
             self.draw_order_menu(ui, pane, order, x, width, dy)
-            ticks: int = self.scroll_input(ui, x, 195 + dy, width, height - 229 - dy, SCROLL_ZOOM)
+            ticks: int = self.scroll_input(ui, x, 195 + content_dy, width, content_height - 229 - content_dy, SCROLL_ZOOM)
             if ticks != 0:
                 self.zoom_folder(pane, order, ticks)
             pane.apply_order(order)
@@ -2692,21 +2701,24 @@ class DesktopView:
         elif not pane.rows_loaded or pane.mode != 2:
             branch_job.poll("", self.root, "", "listing")
         label(ui, x + 20, 169 + dy, width - (155 if pane.mode != 3 and width >= 220 else 36), path_label, self.small, MUTED)
+        if bar != 0:
+            bar_y: int = 195 + dy if bar == 1 else content_height - 34
+            self.draw_folder_bar(ui, pane, x, bar_y, width, secondary)
         if pane.mode != 3:
-            self.files_drag.target(pane.location, 1, x + 4, 192 + dy, width - 8, height - 228 - dy)
+            self.files_drag.target(pane.location, 1, x + 4, 192 + content_dy, width - 8, content_height - 228 - content_dy)
         count: int = 0
         density: int = order.density if order.density >= 0 else self.settings.density
         grid_size: int = order.grid_size if order.grid_size >= 0 else self.settings.grid_size
         if pane.mode != 3 and not pane.rows_loaded:
-            label(ui, x + 21, 208 + dy, width - 42, tr("Đang đọc thư mục…"), self.font, MUTED)
+            label(ui, x + 21, 208 + content_dy, width - 42, tr("Đang đọc thư mục…"), self.font, MUTED)
         elif card_view(pane.mode):
-            count = self.draw_grid(ui, pane, x, width, height, secondary, grid_size, order.show_extensions, dy)
+            count = self.draw_grid(ui, pane, x, width, content_height, secondary, grid_size, order.show_extensions, content_dy)
         elif pane.mode == 2:
-            count = self.draw_columns(ui, pane, x, width, height, secondary, density, branch_job, order.show_extensions, dy)
+            count = self.draw_columns(ui, pane, x, width, content_height, secondary, density, branch_job, order.show_extensions, content_dy)
         elif pane.mode == 3:
             count = self.draw_home(ui, pane, x, width, height, secondary, dy)
         else:
-            count = self.draw_details(ui, pane, x, width, height, secondary, density, order, dy)
+            count = self.draw_details(ui, pane, x, width, content_height, secondary, density, order, content_dy)
         rect(ui, x, height - 34, width, 1, 0, LINE)
         status: str = tr("Đang đọc thư mục…") if pane.mode != 3 and not pane.rows_loaded else pane.error if pane.error != "" else str(count) + tr(" mục")
         if pane.mode == 2 and pane.restoring_columns:
@@ -2740,6 +2752,35 @@ class DesktopView:
         ui.pop_clip()
         self.draw_file_menu(ui, pane, secondary, has_second)
         ui.pop_id()
+
+    def draw_folder_bar(self, ui: Ui, pane: DesktopPane, x: int, y: int, width: int, secondary: bool) -> None:
+        """Show one pane's loaded entries, cached folder total and common commands."""
+        outlined(ui, x + 12, y + 2, width - 24, 30, 8, BG, SOFT_LINE)
+        summary: str = tr("Đang đọc thư mục…")
+        if pane.rows_loaded:
+            partial: bool = pane.rows_cursor != "" or pane.rows_truncated
+            summary = tr("Đã tải một mục") if pane.rows_count == 1 and not partial else str(pane.rows_count) + ("+" if partial else "") + tr(" mục đã tải")
+            if self.settings.folder_sizes and pane.listing_stamp != "":
+                separator: int = pane.listing_stamp.find(":")
+                if separator >= 0:
+                    summary += "  ·  " + self.cached_folder_size(pane.location, pane.listing_stamp[separator + 1:])
+            if pane.filter != "":
+                summary += "  ·  " + tr("Đang lọc")
+        right: int = x + width - 17
+        if width >= 540:
+            ids: list[str] = ["cut", "copy", "paste", "rename", "trash"]
+            captions: list[str] = ["Cắt", "Sao chép", "Dán", "Đổi tên", "Vào Thùng rác"]
+            selected: bool = len(pane.checked) > 0
+            idle: bool = not self.files.busy()
+            enabled: list[bool] = [selected, selected, (self.clipboard_native or len(self.clipboard_paths) > 0) and (idle or self.files.transfer_active()), idle and pane.selected_item() != "", selected and idle and not self.shell.running]
+            for index in range(len(ids) - 1, -1, -1):
+                caption: str = tr(captions[index])
+                button_width: int = dui_text_width(caption, self.small) + 14
+                right -= button_width + 4
+                if action(ui, "folder-bar-" + ids[index], caption, right, y + 5, button_width, 24, self.small, False, enabled[index]):
+                    self.preview_second = secondary
+                    self.selection_shortcut(ui, ids[index], pane)
+        label(ui, x + 22, y + 9, right - x - 28, summary, self.small, MUTED)
 
     def draw_order_menu(self, ui: Ui, pane: DesktopPane, order: FolderOrder, x: int, width: int, dy: int) -> None:
         """Choose saved ordering for the current folder."""
@@ -3294,9 +3335,13 @@ class DesktopView:
         """Format the size of a local folder that the visible view requested."""
         if not self.settings.folder_sizes:
             return ""
-        size: int = self.folder_sizes.lookup(row.path, row.entry.directory_stamp)
+        return self.cached_folder_size(row.path, row.entry.directory_stamp)
+
+    def cached_folder_size(self, path: str, stamp: str) -> str:
+        """Request a size in the background and format any cached measurement."""
+        size: int = self.folder_sizes.lookup(path, stamp)
         if size >= 0:
-            return ("~" if self.folder_sizes.stale(row.path) else "") + size_text(size)
+            return ("~" if self.folder_sizes.stale(path) else "") + size_text(size)
         return "…" if size == SIZE_PENDING else "—"
 
     def draw_modes(self, ui: Ui, pane: DesktopPane, order: FolderOrder, right: int, width: int, height: int, dy: int) -> None:

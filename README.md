@@ -106,7 +106,9 @@ Trong menu **Actions**, chọn **Windows Shell menu…** để mở các lệnh 
 
 Chọn **Manage Shell pins…** để ghim tối đa bốn lệnh vào **Actions** cho mỗi không gian làm việc. Windows hoặc tiện ích Shell phải cung cấp tên lệnh chuẩn để Tigr lưu và đối chiếu. Khi lệnh đã ghim không còn khả dụng cho mục đang chọn, Tigr báo lỗi và bạn vẫn có thể bỏ ghim.
 
-Khi liệt kê thư mục, Tigr Files lấy dung lượng tệp từ metadata hệ thống. Trên Windows, tệp thông thường được liệt kê mà không cần mở từng tệp. Bật **Calculate folder sizes** trong menu **Sort** để đo dung lượng các thư mục đang thấy. Tigr lưu kết quả gần đây theo không gian làm việc. Kết quả quá 30 giây có dấu `~` trong lúc đo lại ở nền. Nút làm mới yêu cầu đo lại ngay. Kết quả lưu hết hạn sau bảy ngày.
+Khi liệt kê thư mục, Tigr Files lấy dung lượng tệp từ metadata hệ thống. Trên Windows, tệp thông thường được liệt kê mà không cần mở từng tệp. Trong **Settings → File browsing**, đặt **Folder information bar** ở đầu hoặc cuối khung tệp. Thanh hiện số mục đã tải, trạng thái bộ lọc và tổng dung lượng thư mục khi có số đo. Khung đủ rộng có nút Cut, Copy, Paste, Rename và Trash. Mỗi khung trong bố cục hai khung có thông tin và lệnh riêng.
+
+Bật **Calculate folder sizes** trong menu **Sort** để đo dung lượng các thư mục đang thấy. Tigr lưu kết quả gần đây theo không gian làm việc. Kết quả quá 30 giây có dấu `~` trong lúc đo lại ở nền. Nút làm mới yêu cầu đo lại ngay. Kết quả lưu hết hạn sau bảy ngày.
 
 Để mở thẳng hộp tìm khi khởi động, dùng `tigr-files --launcher PATH` với đường dẫn đến thư mục gốc. Bật tổ hợp toàn hệ thống từ menu tab, hoặc khởi động bằng `tigr-files --global-shortcut PATH` để đăng ký tổ hợp đã lưu. Mặc định là **Ctrl+Space**. Cửa sổ Tigr đang chạy sẽ nhận phím khi bạn làm việc trong ứng dụng khác. Tùy chọn áp dụng đến khi tắt trong menu hoặc thoát. Trên Debian, đăng ký trực tiếp dùng X11. Trong phiên Wayland, có thể gán lệnh `tigr-files --launcher PATH` trong cài đặt phím tắt của desktop.
 
@@ -291,7 +293,7 @@ Trình phát dùng libmpv cho video có tiếng, nội dung ngoài giới hạn 
 
 ```powershell
 pwsh -File ./build.ps1
-Get-Content out/dist/SHA256SUMS-0.136.0
+Get-Content out/dist/SHA256SUMS-0.137.0
 ```
 
 Nếu checkout module nằm ở vị trí khác, truyền `-ModuleRoot` và `-HttpRepo`. Script kiểm SHA-256 của nguồn libwebp trước khi biên dịch bộ giải mã CPU đi kèm. Hai gói portable chứa bộ giải mã, tài sản giao diện, font DejaVu và thông báo giấy phép. Mỗi gói ghi phiên bản compiler, commit, target và thời điểm build trong `build.json`.

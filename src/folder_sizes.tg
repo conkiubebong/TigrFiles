@@ -10,6 +10,7 @@ SIZE_RECHECK_MS = 30000
 SIZE_KEEP_MS = 604800000
 SIZE_CACHE_LIMIT = 128
 SIZE_STATE_LIMIT = 24576
+NO_SIZE_REQUEST = chr(0)
 SIZE_PENDING = -2
 SIZE_UNAVAILABLE = -1
 
@@ -41,7 +42,7 @@ class FolderSizes:
     def __init__(self) -> None:
         self.job = FolderJob()
         self.cache = {}
-        self.candidate = ""
+        self.candidate = NO_SIZE_REQUEST
         self.observed = ""
         self.now = 0
 
@@ -53,7 +54,7 @@ class FolderSizes:
     def begin(self) -> None:
         """Collect fresh visible requests during this frame."""
         self.now = host.monotonic_millis()
-        self.candidate = ""
+        self.candidate = NO_SIZE_REQUEST
 
     def restore(self, fields: list[str]) -> None:
         """Load recent successful measurements for validation against visible rows."""
@@ -61,7 +62,7 @@ class FolderSizes:
             return
         path: str = decode_path(fields[1])
         stamp: str = fields[2]
-        if not safe_member(path) or len(stamp) > 88 or len(stamp.split(":")) != 4:
+        if (path != "" and not safe_member(path)) or len(stamp) > 88 or len(stamp.split(":")) != 4:
             return
         for char in stamp:
             if char not in "0123456789:-":
@@ -99,7 +100,7 @@ class FolderSizes:
                 result = item.bytes
                 if self.now < item.expires:
                     return result
-        if self.candidate == "":
+        if self.candidate == NO_SIZE_REQUEST:
             self.candidate = path
             self.observed = stamp
         return result
@@ -111,7 +112,7 @@ class FolderSizes:
     def finish(self, root: str) -> None:
         """Retain only a complete result for the currently requested folder."""
         key: str = ""
-        if self.candidate != "":
+        if self.candidate != NO_SIZE_REQUEST:
             key = self.candidate + chr(0) + self.observed
         if self.job.poll(key, root, self.candidate, "size"):
             if self.job.listing.changed:

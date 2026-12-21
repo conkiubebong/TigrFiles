@@ -8,6 +8,8 @@ SETTINGS = "Cài đặt"
 LAUNCHER_KEYS: list[str] = ["Ctrl+Space", "Ctrl+K", "Tắt"]
 TRANSFER_MODES: list[str] = ["Tiêu chuẩn", "Ưu tiên tốc độ"]
 
+FOLDER_BAR_POSITIONS: list[str] = ["Tắt", "Ở trên", "Ở dưới"]
+
 GLOBAL_SHORTCUT_DEFAULT = DUI_MOD_CTRL * 256 + 32
 GLOBAL_MODIFIERS: list[str] = ["Ctrl", "Ctrl+Shift", "Alt", "Alt+Shift", "Ctrl+Alt", "Ctrl+Alt+Shift"]
 
@@ -65,6 +67,7 @@ class WorkspaceSettings:
     global_chord: int
     show_hidden: bool
     folder_sizes: bool
+    folder_bar: int
     transfer_mode: int
 
     def __init__(self) -> None:
@@ -76,6 +79,7 @@ class WorkspaceSettings:
         self.global_chord = GLOBAL_SHORTCUT_DEFAULT
         self.show_hidden = False
         self.folder_sizes = True
+        self.folder_bar = 0
         self.transfer_mode = 0
 
     def restore_transfer_mode(self, fields: list[str]) -> None:
@@ -92,6 +96,11 @@ class WorkspaceSettings:
         if len(fields) == 3:
             self.show_hidden = fields[1] == "1"
             self.folder_sizes = fields[2] == "1"
+
+    def restore_folder_bar(self, fields: list[str]) -> None:
+        """Restore the bar without altering older file-view settings."""
+        if len(fields) == 2 and fields[1] in ["0", "1", "2"]:
+            self.folder_bar = int(fields[1])
 
     def file_view_record(self) -> str:
         """Store workspace-level visibility and size calculation choices."""

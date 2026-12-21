@@ -886,5 +886,12 @@
   "Hãy nhập đường dẫn tuyệt đối tới thư mục nguồn.": "Enter an absolute path to the source folder.",
   "Nhập thư mục vào ảnh": "Import folder into image",
   "Nhập thư mục cần ảnh ext4 có journal.": "Importing a folder requires a journaled ext4 image.",
+  "Thanh thông tin thư mục": "Folder information bar",
+  "Ở trên": "Top",
+  "Ở dưới": "Bottom",
+  " mục đã tải": " loaded items",
+  "Đã tải một mục": "1 loaded item",
+  "Đang lọc": "Filter active",
+  "Vào Thùng rác": "Trash",
   "Còn dữ liệu tạm trong ảnh ext4 tại ": "Temporary data remains in the ext4 image at "
 }

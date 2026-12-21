@@ -74,6 +74,19 @@ Clipboard Windows dùng [định dạng clipboard của Shell](https://learn.mic
 
 Bản xem trước PDF dùng [PDFium CPU, nhánh chromium/8206](https://github.com/bblanchon/pdfium-binaries/releases/tag/chromium%2F8206), đóng gói cùng thông báo giấy phép. PDF có mật khẩu hiện thông báo trong khung xem trước.
 
+## Phần bổ sung trong Filesmash 0.31
+
+Nguồn đối chiếu là [thông báo của tác giả Filesmash 0.31](https://voz.vn/t/filesmash-quan-ly-file-cho-windows-dang-cot-load-nhanh-hon-chuyen-ve-menu-chuot-phai-co-dien-voi-mot-nut-bat-tat.1248205/) và [mô tả các luồng giao diện](https://www.qijiku.com/filesmash-windows-search-launcher/).
+
+| Luồng | Tigr Files hiện có | Mốc còn lại |
+| --- | --- | --- |
+| Thanh thông tin thư mục | Hiện số mục đã tải, dung lượng từ cache và trạng thái bộ lọc. Có lệnh cắt, sao chép, dán, đổi tên và đưa vào Thùng rác theo từng khung. Đặt ở trên, ở dưới hoặc tắt trong Settings. | Dung lượng đã dùng của ổ, chia sẻ và thao tác thẻ |
+| Thẻ màu và trang thanh bên | Có vị trí ghim và danh sách gần đây. | Gắn nhiều thẻ cho tệp và thư mục, đổi tên và màu thẻ, hiển thị và mở danh sách theo thẻ trong tab và hai khung, giữ thẻ qua thao tác tệp, phục hồi vị trí, kéo thả và các trang thanh bên |
+| Tìm toàn máy | Chỉ mục tên chạy nền cho gốc và tối đa bốn vị trí bổ sung. | Thu thập và tìm trên các ổ trên toàn máy, giới hạn tài nguyên và kiểm với thư mục mạng |
+| Giao diện theo hệ thống | Chọn sáng hoặc tối và lưu mức hiển thị. | Chế độ theo hệ thống, giảm chuyển động, thông tin metadata nâng cao trong cột Miller |
+| Truy cập thư mục cần quyền quản trị | Cơ chế xác thực SMB và thao tác theo quyền hiện tại. Linux dùng cây ổ và công cụ ext4 riêng theo yêu cầu. | Phiên chỉ đọc có xác nhận nâng quyền trên Windows và từng thao tác ghi được xác nhận riêng |
+| Cô lập khi xem trước | Worker tách việc xem trước ra khỏi vòng vẽ. | Cô lập quyền khi phân tích PDF, ZIP và Markdown, kiểm tải giới hạn và hành vi khi worker hỏng |
+
 ## Luồng công khai cần nghiệm thu thêm
 
 | Luồng | Tigr Files hiện có | Bằng chứng còn thiếu |
