@@ -1,9 +1,10 @@
 from tigrfs_linux import *
-from tigrfs_linux import _cstr, _from_c, _u64
+from tigrfs_linux import __errno_location, _cstr, _errno, _err_code, _from_c, _kind_of_dtype, _u64
 from rand.rand_os_linux import os_random_bytes
 from tigr_http._bytes import decode_all, utf8_valid
 from tigr_net.linux.sys import _l_poll
 from directory_catalog import CatalogItem
+import mem
 
 def volume_usage(path: str) -> list[int]:
     """Read total blocks, physical usage and user-available blocks on Linux x64."""
@@ -40,6 +41,49 @@ def module_path() -> str:
 def directory_catalog(path: str) -> list[CatalogItem]:
     """Leave Linux listing metadata to its existing per-entry stat path."""
     return []
+
+class SearchDirectory:
+    """Read one name and type at a time from a glibc directory stream."""
+
+    path: str
+    handle: int
+
+    def __init__(self, path: str) -> None:
+        self.path = path
+        encoded: int = _cstr(path)
+        self.handle = opendir(encoded)
+        error: int = _errno()
+        free(encoded)
+        if self.handle == 0:
+            raise _err_code("readdir", path, error)
+
+    def next(self) -> DirEntry | None:
+        errno_address: int = __errno_location()
+        while self.handle != 0:
+            mem.write_i32(errno_address, 0)
+            entry: int = readdir(self.handle)
+            if entry == 0:
+                error: int = mem.read_i32(errno_address)
+                if error != 0:
+                    raise _err_code("readdir", self.path, error)
+                return None
+            name: str = _from_c(entry + 19, 256)
+            if name == "." or name == "..":
+                continue
+            file_type: int = mem.read_u8(entry + 18)
+            kind: int = _kind_of_dtype(file_type)
+            if file_type == 0:
+                try:
+                    kind = lstat(path_join(self.path, name)).kind
+                except FsError:
+                    kind = FILE_OTHER
+            return DirEntry(name, kind)
+        return None
+
+    def close(self) -> None:
+        if self.handle != 0:
+            closedir(self.handle)
+            self.handle = 0
 
 def environment_value(key: str) -> str:
     """Read a bounded environment value from the current process."""

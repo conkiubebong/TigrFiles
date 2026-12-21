@@ -84,14 +84,14 @@ if (process.env.TIGR_TEST_SHARDED_SEARCH === "1") {
   try {
     const padding = "b".repeat(105);
     const marker = "bulk-final-result.txt";
-    for (let partition = 0; partition < 8; partition++) {
+    for (let partition = 0; partition < 72; partition++) {
       const folder = join(bulk, "area-" + partition + "-" + "a".repeat(130), "level-" + "b".repeat(115));
       await mkdir(folder, {recursive:true});
-      for (let start = 0; start < 2400; start += 120) {
-        await Promise.all(Array.from({length:120}, (_, offset) => writeFile(join(folder,
+      for (let start = 0; start < 270; start += 90) {
+        await Promise.all(Array.from({length:90}, (_, offset) => writeFile(join(folder,
           `ranked-${String(start + offset).padStart(5, "0")}-${padding}.txt`), "")));
       }
-      if (partition === 7) await writeFile(join(folder, marker), "late drive entry");
+      if (partition === 71) await writeFile(join(folder, marker), "late drive entry");
     }
     await writeFile(join(small, "ranked"), "exact match on another drive");
     const scope = ["--machine-scope", bulk, small];
@@ -104,12 +104,35 @@ if (process.env.TIGR_TEST_SHARDED_SEARCH === "1") {
     assert.equal(skipped, "0");
     assert.equal(ranked.length, 250);
     assert.deepEqual(ranked[0].split("|").slice(3), [Buffer.from("ranked").toString("hex"), "2"]);
-    console.log("A machine index beyond 16 MiB finds late entries and ranks an exact hit across volumes first.");
+    console.log("A machine index beyond 16 MiB finds late entries across 72 sibling directories and ranks an exact hit across volumes first.");
   } finally {
     for (const path of [bulk, small]) {
       assert((await realpath(path)).startsWith(sandbox + sep));
       await rm(path, {recursive:true});
     }
+  }
+}
+
+if (process.env.TIGR_TEST_STREAM_DIRECTORY === "1") {
+  const flat = await mkdtemp(join(temporary, "flat-drive-"));
+  try {
+    for (let start = 0; start < 100000; start += 250) {
+      await Promise.all(Array.from({length:250}, (_, i) => writeFile(join(flat,
+        "stream-row-" + String(start + i).padStart(5,"0") + ".txt"), "")));
+    }
+    const scope = ["--machine-scope", flat];
+    await build("0", scope);
+    const last = "stream-row-99999.txt";
+    const endpoints = await query("0", "regex:^stream-row-(00000|99999)[.]txt$", scope);
+    assert.deepEqual(endpoints.sort(), [["stream-row-00000.txt", 1], [last, 1]]);
+    const snapshot = await readFile(join(index, "drive-names-0.idx"), "ascii");
+    const footer = Number(snapshot.slice(-9).trim());
+    const records = snapshot.slice(0, -9 - footer).split("\n");
+    assert.equal(records.filter(row => row.includes("|1|")).length, 100000);
+    console.log("A single directory of 100,000 files is indexed completely and both endpoints can be queried.");
+  } finally {
+    assert((await realpath(flat)).startsWith((await realpath(temporary)) + sep));
+    await rm(flat, {recursive:true});
   }
 }
 await writeFile(join(localRoot, "Ảnh.txt"), "chính");

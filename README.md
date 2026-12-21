@@ -100,6 +100,8 @@ Trong **Home**, bật **Local drives** để tìm trong không gian làm việc,
 
 Chỉ mục ổ cục bộ chạy trong nền, bỏ qua cây hệ thống, bộ nhớ đệm và các điểm gắn đã được lập chỉ mục riêng. Tigr ghi từng ổ thành các khối tối đa 1 MiB và đọc từng khối khi tìm. Mỗi gốc có ngân sách tối đa 600.000 mục và 32 MiB. Tổng ngân sách một lượt là 1,2 triệu mục và 256 MiB, chia cho các gốc đang dùng. Kết quả báo khi chạm giới hạn. Tigr dùng lại chỉ mục khi mở lại, làm mới theo chu kỳ năm phút khi tìm kiếm đang hoạt động và hỗ trợ **Refresh index** để quét ngay.
 
+Khi lập chỉ mục ổ cục bộ, Tigr đọc từng tên từ bộ liệt kê của hệ điều hành. Thư mục có nhiều nhánh con được duyệt theo từng nhánh với bộ đệm giới hạn. Mỗi lần quét đóng các bộ liệt kê còn mở khi đã đọc hết, gặp lỗi hoặc chạm ngân sách.
+
 Trong **Tìm nhanh**, chọn **Ghim** để đưa mục lên đầu và hiện mục khi chưa nhập từ khóa. Chọn **Ẩn kết quả** để loại một mục khỏi các truy vấn sau. Mở **Mục đã ẩn** để hiện lại. Có thể dùng **Ctrl+P** để ghim hoặc bỏ ghim và **Ctrl+H** để ẩn hoặc hiện lại. Trong cùng không gian làm việc, các kết quả khớp được ưu tiên theo thứ tự ghim rồi số lần mở qua Tìm nhanh.
 
 Chọn **Sao chép đường dẫn** hoặc nhấn **Ctrl+Shift+C** để đưa đường dẫn tệp hay thư mục vào clipboard dưới dạng văn bản. Trong danh sách tệp, thao tác hỗ trợ nhiều mục và đặt mỗi đường dẫn trên một dòng. Hộp **Thuộc tính** cũng có nút **Sao chép đường dẫn** và vùng cuộn để đọc đường dẫn dài. **Ctrl+C** trong danh sách vẫn dùng định dạng chuyển tệp của hệ điều hành.
@@ -311,7 +313,7 @@ Trình phát dùng libmpv cho video có tiếng, nội dung ngoài giới hạn 
 
 ```powershell
 pwsh -File ./build.ps1
-Get-Content out/dist/SHA256SUMS-0.150.0
+Get-Content out/dist/SHA256SUMS-0.151.0
 ```
 
 Nếu checkout module nằm ở vị trí khác, truyền `-ModuleRoot` và `-HttpRepo`. Script kiểm SHA-256 của nguồn libwebp trước khi biên dịch bộ giải mã CPU đi kèm. Hai gói portable chứa bộ giải mã, tài sản giao diện, font DejaVu và thông báo giấy phép. Mỗi gói ghi phiên bản compiler, commit, target và thời điểm build trong `build.json`.

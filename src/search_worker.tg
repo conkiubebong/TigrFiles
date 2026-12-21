@@ -6,6 +6,7 @@ from hexcodec import bytes_to_hex
 from search_query import NameQuery
 from search_watch import SearchWatch
 from tigr_http._bytes import decode_all, utf8
+from tigrfs.types import DirEntry
 from workspace_session import SessionStore, workspace_state_directory
 from zip_sys import sys_close, sys_create, sys_open_read, sys_read_at, sys_size, sys_write
 
@@ -22,6 +23,7 @@ MACHINE_INDEX_BYTES = 268435456
 MACHINE_CHUNK_BYTES = 1048576
 MACHINE_HEADER_BYTES = 131072
 MACHINE_FOOTER_BYTES = 9
+MACHINE_CHILD_BUFFER = 64
 SEARCH_MACHINE_ARG = "--machine-scope"
 
 def index_location(directory: str, slot: str, machine: bool = False) -> str:
@@ -70,7 +72,6 @@ class IndexRecords:
     rows: list[str]
     chunks: list[str]
     buffered: int
-    failed: bool
 
     def __init__(self, handle: int = -1) -> None:
         self.handle = handle
@@ -78,7 +79,6 @@ class IndexRecords:
         self.rows = []
         self.chunks = []
         self.buffered = 0
-        self.failed = False
 
     def append(self, row: str) -> None:
         width: int = len(row) + 1
@@ -91,13 +91,12 @@ class IndexRecords:
         if self.buffered == 0:
             return
         if not sys_write(self.handle, utf8("\n".join(self.rows) + "\n")):
-            self.failed = True
             raise ValueError("Could not write filename index block")
         self.chunks.append(str(self.root_index) + ":" + str(self.buffered))
         self.buffered = 0
         self.rows = []
 
-def index_folder(root: str, directory: str, state: str, index: int, budget: int, bytes: int, records: IndexRecords, watch: SearchWatch, boundaries: dict[str, bool], machine: bool) -> list[int]:
+def index_folder(root: str, directory: str, state: str, index: int, budget: int, bytes: int, records: IndexRecords, watch: SearchWatch) -> list[int]:
     """Walk one workspace with its own share of the scan budget."""
     stack: list[str] = [""]
     depths: list[int] = [0]
@@ -131,11 +130,6 @@ def index_folder(root: str, directory: str, state: str, index: int, budget: int,
                 full: str = host.path_join(absolute, item.name)
                 if full == directory or full == state:
                     continue
-                if machine:
-                    key: str = full.lower() if host.IS_WINDOWS else full
-                    name: str = item.name.lower()
-                    if key in boundaries or (item.kind == host.FILE_DIR and name in [".cache", "$recycle.bin", "system volume information", "appdata", "node_modules"]):
-                        continue
                 raw: list[int] = utf8(child)
                 if len(raw) > 4096:
                     limited = True
@@ -155,10 +149,145 @@ def index_folder(root: str, directory: str, state: str, index: int, budget: int,
                 stack.append(folders[i])
                 depths.append(depth + 1)
         except Exception:
-            if records.failed:
-                raise ValueError("Could not write filename index")
             unavailable += 1
     return [int(capped or limited), unavailable]
+
+def machine_relative(parent: str, entry: DirEntry, prefix: str, excluded: dict[str, bool]) -> str:
+    """Keep only usable paths inside this volume and omit unindexed system locations."""
+    if entry.kind not in [host.FILE_DIR, host.FILE_REGULAR] or entry.name == "" or ":" in entry.name or chr(92) in entry.name:
+        return ""
+    if host.IS_WINDOWS and (entry.name.endswith(".") or entry.name.endswith(" ")):
+        return ""
+    full: str = prefix + entry.name
+    key: str = full.lower() if host.IS_WINDOWS else full
+    if key in excluded:
+        return ""
+    if entry.kind == host.FILE_DIR and entry.name.lower() in [".cache", "$recycle.bin", "system volume information", "appdata", "node_modules"]:
+        return ""
+    return entry.name if parent == "" else parent + "/" + entry.name
+
+class MachineSearchDirectory:
+    """Read immediate children first and keep a bounded frontier for descent."""
+
+    path: str
+    prefix: str
+    reader: host.SearchDirectory
+    listing: bool
+    overflow: bool
+    children: list[str]
+    child_index: int
+
+    def __init__(self, root: str, path: str) -> None:
+        self.path = path
+        absolute: str = resolve(root, path)
+        self.prefix = absolute if absolute.endswith(host.SEP) else absolute + host.SEP
+        self.reader = host.SearchDirectory(absolute)
+        self.listing = True
+        self.overflow = False
+        self.children = []
+        self.child_index = 0
+
+    def remember_child(self, path: str) -> None:
+        if self.overflow:
+            return
+        if len(self.children) == MACHINE_CHILD_BUFFER:
+            self.overflow = True
+            self.children = []
+        else:
+            self.children.append(path)
+
+    def finish_entries(self, root: str) -> None:
+        self.reader.close()
+        self.listing = False
+        if self.overflow:
+            # A second directory-only pass keeps the pending children bounded.
+            absolute: str = resolve(root, self.path)
+            self.prefix = absolute if absolute.endswith(host.SEP) else absolute + host.SEP
+            self.reader = host.SearchDirectory(absolute)
+
+    def next_child(self, excluded: dict[str, bool]) -> str:
+        if not self.overflow:
+            if self.child_index == len(self.children):
+                return ""
+            child: str = self.children[self.child_index]
+            self.child_index += 1
+            return child
+        while True:
+            entry: DirEntry | None = self.reader.next()
+            if entry is None:
+                return ""
+            if entry.kind == host.FILE_DIR:
+                path: str = machine_relative(self.path, entry, self.prefix, excluded)
+                if path != "" and len(utf8(path)) <= 4096:
+                    return path
+
+def index_machine_root(root: str, index: int, budget: int, max_bytes: int, records: IndexRecords, excluded: dict[str, bool]) -> list[int]:
+    """Stop native enumeration as soon as the visit or storage budget is reached."""
+    visited: int = 0
+    written: int = 0
+    unavailable: int = 0
+    limited: bool = False
+    stack: list[MachineSearchDirectory] = []
+    try:
+        if host.real_path(root) != root or not host.is_dir(root):
+            return [0, 1]
+        stack.append(MachineSearchDirectory(root, ""))
+    except Exception:
+        return [0, 1]
+    try:
+        while len(stack) > 0:
+            current: MachineSearchDirectory = stack[-1]
+            if not current.listing:
+                child: str = ""
+                try:
+                    child = current.next_child(excluded)
+                except Exception:
+                    unavailable += 1
+                if child == "":
+                    current.reader.close()
+                    stack.pop()
+                else:
+                    try:
+                        stack.append(MachineSearchDirectory(root, child))
+                    except Exception:
+                        unavailable += 1
+                continue
+            entry: DirEntry | None = None
+            try:
+                entry = current.reader.next()
+                if entry is None:
+                    current.finish_entries(root)
+            except Exception:
+                current.reader.close()
+                stack.pop()
+                unavailable += 1
+                continue
+            if entry is None:
+                continue
+            if visited == budget:
+                return [1, unavailable]
+            visited += 1
+            path: str = machine_relative(current.path, entry, current.prefix, excluded)
+            if path == "":
+                continue
+            raw: list[int] = utf8(path)
+            if len(raw) > 4096:
+                limited = True
+                continue
+            row: str = bytes_to_hex(utf8(entry.name.lower())) + "|" + str(index) + "|" + bytes_to_hex(raw)
+            written += len(row) + 1
+            if written > max_bytes:
+                return [1, unavailable]
+            records.append(row)
+            if entry.kind == host.FILE_DIR:
+                if len(stack) <= SEARCH_DEPTH:
+                    current.remember_child(path)
+                else:
+                    limited = True
+        return [int(limited), unavailable]
+    finally:
+        for current in stack:
+            current.reader.close()
 
 def build_search_index(roots: list[str], directory: str, slot: str, watching: bool = False, persistence: str = "", machine: bool = False) -> None:
     """Publish the shared snapshot without letting one location consume the budget."""
@@ -180,11 +309,10 @@ def build_search_index(roots: list[str], directory: str, slot: str, watching: bo
     records: IndexRecords = IndexRecords()
     limited: bool = False
     unavailable: int = 0
-    boundaries: dict[str, bool] = {}
     watch: SearchWatch = SearchWatch(roots, ignored, watching)
     try:
         for index in range(len(roots)):
-            state: list[int] = index_folder(roots[index], directory, state_dir, index, SEARCH_VISITS // len(roots), (SEARCH_BYTES - len(scope) - 128) // len(roots), records, watch, boundaries, False)
+            state: list[int] = index_folder(roots[index], directory, state_dir, index, SEARCH_VISITS // len(roots), (SEARCH_BYTES - len(scope) - 128) // len(roots), records, watch)
             limited = limited or state[0] != 0
             unavailable += state[1]
         header: str = "TIGR-NAMES-2|" + ("limited" if limited else "complete") + "|" + str(unavailable) + "|" + scope + "\n"
@@ -272,13 +400,12 @@ def build_machine_index(roots: list[str], directory: str, slot: str, scope: str,
     if persistence == "reuse" and saved_machine_index(saved, scope, len(roots)):
         print("cached")
     boundaries: dict[str, bool] = {}
-    for path in host.machine_search_boundaries() + roots:
+    for path in host.machine_search_boundaries() + roots + [directory, state_dir]:
         if path != "":
             boundaries[path.lower() if host.IS_WINDOWS else path] = True
     destination: str = index_location(directory, slot, True)
     pending: str = destination + ".building"
     cache_link: str = destination + ".saving"
-    watch: SearchWatch = SearchWatch(roots, "", False)
     handle: int = -1
     try:
         host.write_atomic(pending, [], 384)
@@ -292,7 +419,7 @@ def build_machine_index(roots: list[str], directory: str, slot: str, scope: str,
         max_bytes: int = min(MACHINE_ROOT_BYTES, MACHINE_INDEX_BYTES // len(roots))
         for index in range(len(roots)):
             records.root_index = index
-            outcome: list[int] = index_folder(roots[index], directory, state_dir, index, visits, max_bytes, records, watch, boundaries, True)
+            outcome: list[int] = index_machine_root(roots[index], index, visits, max_bytes, records, boundaries)
             records.flush()
             limited = limited or outcome[0] != 0
             unavailable += outcome[1]
@@ -321,7 +448,6 @@ def build_machine_index(roots: list[str], directory: str, slot: str, scope: str,
     finally:
         if handle >= 0:
             sys_close(handle)
-        watch.close()
         for path in [pending, cache_link]:
             try:
                 if host.is_file(path):

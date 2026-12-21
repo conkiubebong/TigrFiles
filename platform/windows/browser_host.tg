@@ -50,24 +50,77 @@ def listing_file(path: str) -> list[int]:
 def FindFirstFileExW(pattern: int, level: i32, data: int, operation: i32, filter: int, flags: u32) -> int:
     pass
 
-def directory_catalog(path: str) -> list[CatalogItem]:
-    """Collect names and display metadata with one Win32 directory scan."""
+def open_directory_query(path: str, data: int) -> int:
+    """Open a native enumeration, using the same buffer options for listing and indexing."""
     pattern: str = path + "*" if path.endswith("\\") or path.endswith("/") else path + "\\*"
     wide_pattern: int = wide_block(_ext(pattern))
-    data: int = mem.alloc(600)
-    handle: int = -1
+    if wide_pattern == 0:
+        raise ValueError("Could not allocate a directory query")
     try:
-        if wide_pattern == 0 or data == 0:
-            raise ValueError("Could not allocate a directory query")
         # FindExInfoBasic omits short names. A large query buffer reduces round trips.
-        handle = FindFirstFileExW(wide_pattern, i32(1), data, i32(0), 0, u32(2))
+        handle: int = FindFirstFileExW(wide_pattern, i32(1), data, i32(0), 0, u32(2))
         if handle == -1 and last_error() in [1, 50, 87]:
             handle = FindFirstFileW(wide_pattern, data)
         if handle == -1:
             code: int = last_error()
-            if code == 2 or code == 18:
-                return []
-            raise _err("readdir", path, code)
+            if code != 2 and code != 18:
+                raise _err("readdir", path, code)
+        return handle
+    finally:
+        mem.free(wide_pattern)
+
+class SearchDirectory:
+    """Read one name and type at a time from a Windows directory handle."""
+
+    path: str
+    handle: int
+    data: int
+    first: bool
+
+    def __init__(self, path: str) -> None:
+        self.path = path
+        self.handle = -1
+        self.data = mem.alloc(600)
+        self.first = True
+        if self.data == 0:
+            raise ValueError("Could not allocate a directory query")
+        try:
+            self.handle = open_directory_query(path, self.data)
+        except Exception as error:
+            self.close()
+            raise error
+
+    def next(self) -> DirEntry | None:
+        while self.handle != -1:
+            if not self.first and FindNextFileW(self.handle, self.data) == u32(0):
+                code: int = last_error()
+                if code != 18:
+                    raise _err("readdir", self.path, code)
+                return None
+            self.first = False
+            name: str = from_block(self.data + 44, 260)
+            if name != "." and name != "..":
+                return DirEntry(name, _kind_of_find(mem.read_u32(self.data), mem.read_u32(self.data + 36)))
+        return None
+
+    def close(self) -> None:
+        if self.handle != -1:
+            FindClose(self.handle)
+            self.handle = -1
+        if self.data != 0:
+            mem.free(self.data)
+            self.data = 0
+
+def directory_catalog(path: str) -> list[CatalogItem]:
+    """Collect names and display metadata with one Win32 directory scan."""
+    data: int = mem.alloc(600)
+    handle: int = -1
+    try:
+        if data == 0:
+            raise ValueError("Could not allocate a directory query")
+        handle = open_directory_query(path, data)
+        if handle == -1:
+            return []
         entries: list[CatalogItem] = []
         while True:
             name: str = from_block(data + 44, 260)
@@ -89,7 +142,6 @@ def directory_catalog(path: str) -> list[CatalogItem]:
         if handle != -1:
             FindClose(handle)
         mem.free(data)
-        mem.free(wide_pattern)
 
 def environment_value(key: str) -> str:
     """Read an environment value through the Unicode Win32 adapter."""
