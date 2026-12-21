@@ -7,9 +7,24 @@ from win32.file import FindClose, FindFirstFileW, FindNextFileW
 from win32.text import from_block, wide_block
 from win32.clock import sleep_ms as wait_millis
 from directory_catalog import CatalogItem, catalog_name
-from tigrfs_windows import GetFileAttributesExW, _attributes, _w, _u64, _EPOCH_DIFF, _DIRECTORY, _REPARSE, _ext, _err, _kind_of_find
+from tigrfs_windows import GetDiskFreeSpaceExW, GetFileAttributesExW, _attributes, _w, _u64, _EPOCH_DIFF, _DIRECTORY, _REPARSE, _ext, _err, _kind_of_find
 from clipboard_data import read_packet
 import mem
+
+def volume_usage(path: str) -> list[int]:
+    """Report total, used and available bytes within the caller's volume quota."""
+    block: int = mem.alloc(24)
+    if block == 0:
+        return []
+    try:
+        directory: str = path if path.endswith(SEP) else path + SEP
+        if GetDiskFreeSpaceExW(_w(directory), block, block + 8, block + 16) == i32(0):
+            return []
+        total: int = _u64(block + 8)
+        available: int = _u64(block)
+        return [total, total - available, available] if total > 0 and 0 <= available <= total else []
+    finally:
+        mem.free(block)
 
 def hidden_entry(path: str, name: str) -> bool:
     """Recognize the Windows Hidden attribute and dot-prefixed names."""

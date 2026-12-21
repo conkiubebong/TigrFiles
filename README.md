@@ -134,6 +134,8 @@ Trong **View**, bật hoặc tắt **File name extensions** cho thư mục đang
 
 Chọn **Settings → Row density** cho mặc định chung, hoặc chọn **Extra compact** trong menu **Sort** của thư mục hiện tại. **Ctrl** + lăn chuột đổi mật độ và giữ vùng tệp đang xem. **Extra compact** dùng hàng 20 px ở Details và Columns, 18 px ở List. Bật **View → Alternating row backgrounds** để tô nền xen kẽ cho Details và List của thư mục đó.
 
+Mở **This PC** ở thanh bên trái để xem thanh dung lượng của từng ổ. Phần tô màu biểu thị dung lượng đã dùng và chuyển đỏ khi còn dưới 10% trống. Dòng dưới thanh cho biết dung lượng còn trống. Di chuột lên ổ để xem số đã dùng, còn trống và tổng dung lượng. Tigr chỉ hỏi dung lượng của các ổ đang hiện và làm mới ở tiến trình nền.
+
 Menu **Sort** cũng có **Hiện mục ẩn** và **Tính kích thước thư mục**. Details, Grid, Tiles và Content tính kích thước logic của thư mục hiển thị trong tiến trình nền, dùng lại kết quả trong 30 giây. Nút làm mới và các thao tác thay đổi tệp trong Tigr xóa cache. Phép tính bỏ qua liên kết và điểm gắn ổ bên trong thư mục, giới hạn 25.000 mục mỗi phép đo.
 
 Trong hộp thoại **Sao chép** hoặc **Di chuyển**, chọn **Tiêu chuẩn** để tính tổng dung lượng trước, hoặc **Ưu tiên tốc độ** để bắt đầu sao chép cây ngay và dùng đường sao chép của hệ điều hành khi phù hợp. Di chuyển qua ổ vẫn kiểm tra nguồn trước khi xóa. Vào **Settings → Transfers** để lưu chế độ mặc định theo từng không gian làm việc. Dán và kéo thả dùng mặc định này, còn lựa chọn trong hộp thoại chỉ áp dụng cho tác vụ đang mở. Khi có đủ mẫu tiến độ, hộp thoại hiển thị tốc độ truyền. Nếu biết tổng dung lượng, hộp thoại cũng ước tính thời gian còn lại của mục hiện tại.

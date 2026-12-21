@@ -1,9 +1,25 @@
 from tigrfs_linux import *
-from tigrfs_linux import _cstr, _from_c
+from tigrfs_linux import _cstr, _from_c, _u64
 from rand.rand_os_linux import os_random_bytes
 from tigr_http._bytes import decode_all, utf8_valid
 from tigr_net.linux.sys import _l_poll
 from directory_catalog import CatalogItem
+
+def volume_usage(path: str) -> list[int]:
+    """Read total blocks, physical usage and user-available blocks on Linux x64."""
+    encoded: int = _cstr(path)
+    block: int = calloc(128, 1)
+    try:
+        if block == 0 or statvfs(encoded, block) != i32(0):
+            return []
+        unit: int = _u64(block + 8)
+        total: int = _u64(block + 16) * unit
+        free_total: int = _u64(block + 24) * unit
+        available: int = _u64(block + 32) * unit
+        return [total, total - free_total, available] if total > 0 and 0 <= available <= free_total <= total else []
+    finally:
+        free(block)
+        free(encoded)
 
 def wait_millis(ms: int) -> None:
     """Sleep in an idle worker without importing a second POSIX clock binding."""

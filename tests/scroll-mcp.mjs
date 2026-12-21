@@ -22,6 +22,7 @@ const testSelectLoaded = process.env.TIGR_TEST_SELECT_LOADED === "1";
 const testTypeahead = process.env.TIGR_TEST_TYPEAHEAD === "1";
 const testPrecision = process.env.TIGR_TEST_PRECISE_SCROLL === "1";
 const testDensity = process.env.TIGR_TEST_DENSITY === "1";
+const testVolumes = process.env.TIGR_TEST_VOLUME_USAGE === "1";
 const wheelEvent = process.env.TIGR_X11_WHEEL_EVENT;
 const folders = Array.from({length:7}, (_, index) => "level-" + (index + 1));
 const rowName = index => "row-" + String(index).padStart(String(rowCount - 1).length,"0") + ".txt";
@@ -418,6 +419,31 @@ async function verifyDensity(app) {
   return {standardRows:rows(standard).length, compactRows:rows(compact).length, restoredRows:rows(frame).length, details:20, list:18, columns:20, stripePersistence:true};
 }
 
+async function verifyVolumes(app) {
+  await hit(app, "This PC", w => w.x < 150);
+  const isVolume = w => w.enabled && w.x < 150 && w.state?.volume_total > 0;
+  const snapshot = await until(app, w => w.some(isVolume));
+  const visible = snapshot.filter(isVolume);
+  assert(snapshot.some(w => w.painted && w.x < 150 && w.label.includes("free")), "The available bytes must be painted on the left");
+  const results = [];
+  for (const row of visible) {
+    const state = row.state;
+    const path = state.volume_path;
+    const {stdout} = await exec(binary, ["--volume-usage", path], {windowsHide:true, timeout:7000});
+    const [kind, total, used, available] = stdout.trim().split("|");
+    assert.equal(kind, "volume");
+    assert.equal(Number(total), state.volume_total);
+    assert(Math.abs(Number(available) - state.volume_available) < 512 * 1024 * 1024);
+    assert(Math.abs(Number(used) - state.volume_used) < 512 * 1024 * 1024);
+    assert(state.volume_used + state.volume_available <= state.volume_total);
+    assert.equal(state.volume_used_percent, Math.floor(100 * state.volume_used / state.volume_total));
+    results.push({path, total:state.volume_total, used:state.volume_used, available:state.volume_available});
+  }
+  await hit(app, "Refresh drives", w => w.x < 180);
+  await until(app, w => w.some(isVolume));
+  return results;
+}
+
 const proof = {rowCount};
 async function verifyScroll(app) {
   await waitOffset(app,fileList,s => s.offset_pixels === 0);
@@ -513,6 +539,11 @@ try {
     await close(app);
     await writeFile(join(output,"catalog-100k-mcp.json"),JSON.stringify(result,null,2));
     console.log("PASS native Details loaded all 100000 entries and navigated to the last row.");
+  } else if (testVolumes) {
+    const result = await verifyVolumes(app);
+    await close(app);
+    await writeFile(join(output,"volumes-mcp.json"), JSON.stringify(result, null, 2));
+    console.log("PASS native This PC volume bars, capacity values and refresh.");
   } else if (testDensity) {
     const result = await verifyDensity(app);
     await writeFile(join(output,"density-mcp.json"), JSON.stringify(result, null, 2));

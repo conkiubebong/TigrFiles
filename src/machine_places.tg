@@ -12,6 +12,7 @@ from portable_worker import PortableJob, PortableRow
 from proc_command import ProcCommand
 from scroll_motion import ScrollMotion
 from tigr_http._bytes import utf8
+from volume_usage import VolumeUsage
 
 PERSONAL_PLACES = ["Màn hình nền", "Tài liệu", "Tải xuống", "Nhạc", "Ảnh", "Video", "Đối tượng 3D"]
 DEFAULT_XDG = ["Desktop", "Documents", "Downloads", "Music", "Pictures", "Videos"]
@@ -158,6 +159,8 @@ class MachineTreeRow:
     relative: str
     key: str
     level: int
+    y: int
+    height: int
 
     def __init__(self, place: MachinePlace, root: str, relative: str, key: str, level: int) -> None:
         self.place = place
@@ -165,6 +168,12 @@ class MachineTreeRow:
         self.relative = relative
         self.key = key
         self.level = level
+        self.y = 0
+        self.height = 43 if self.is_volume() else 27
+
+    def is_volume(self) -> bool:
+        """A mounted drive or share can show usage at the top of its branch."""
+        return self.relative == "" and self.place.kind in ["drive", "network"]
 
 class MachineBranch:
     """Cache one directory's pages and the stamp that produced them."""
@@ -191,6 +200,7 @@ class MachineTree:
 
     branches: dict[str, MachineBranch]
     rows: list[MachineTreeRow]
+    height: int
     job: FolderJob
     dirty: bool
     hidden: bool
@@ -201,6 +211,7 @@ class MachineTree:
     def __init__(self) -> None:
         self.branches = {}
         self.rows = []
+        self.height = 0
         self.job = FolderJob()
         self.dirty = True
         self.hidden = False
@@ -302,7 +313,24 @@ class MachineTree:
         self.rows.append(MachineTreeRow(MachinePlace("", "Linux", "linux-header"), "", "", "linux", 0))
         if self.linux_open:
             self.rows.append(MachineTreeRow(MachinePlace("", "Ảnh và thiết bị ext4…", "ext4"), "", "", "ext4", 1))
+        self.height = 0
+        for row in self.rows:
+            row.y = self.height
+            self.height += row.height
         self.dirty = False
+
+    def first_visible(self, offset: int) -> int:
+        """Seek to the first intersecting row using the cached mixed-height layout."""
+        left: int = 0
+        right: int = len(self.rows)
+        while left < right:
+            middle: int = (left + right) // 2
+            row: MachineTreeRow = self.rows[middle]
+            if row.y + row.height <= offset:
+                left = middle + 1
+            else:
+                right = middle
+        return left
 
     def poll(self, locations: list[MachinePlace], shares: list[MachinePlace], devices: list[PortableRow], opened: bool, show_hidden: bool) -> None:
         """Refresh the visible outline and advance a single nonblocking read."""
@@ -343,6 +371,7 @@ class MachinePlaces:
     shares: list[MachinePlace]
     tree: MachineTree
     inventory: MachineInventory
+    volumes: VolumeUsage
     due: int
     full_refresh: bool
     device_scan: PortableJob
@@ -357,6 +386,7 @@ class MachinePlaces:
         self.shares = []
         self.tree = MachineTree()
         self.inventory = MachineInventory()
+        self.volumes = VolumeUsage()
         self.due = 0
         self.full_refresh = True
         self.device_scan = PortableJob()
@@ -365,6 +395,7 @@ class MachinePlaces:
 
     def request(self, known: bool, delay: int = 0) -> None:
         """Coalesce device bursts while keeping a pending manual refresh."""
+        self.volumes.invalidate()
         if self.due < 0 or not self.full_refresh:
             self.due = host.monotonic_millis() + delay
         elif known:
@@ -374,6 +405,7 @@ class MachinePlaces:
 
     def tick(self, visible: bool) -> None:
         now: int = host.monotonic_millis()
+        self.volumes.begin(now)
         if self.inventory.poll(now):
             self.accept()
         if self.device_scan.poll() and self.device_scan.outcome == "rows":

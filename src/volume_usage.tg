@@ -1,0 +1,122 @@
+"""Measure visible volumes away from the native drawing loop."""
+
+import browser_host as host
+from browser_process import ProcChild, proc_spawn
+from proc_command import ProcCommand
+
+VOLUME_TIMEOUT_MS = 2500
+VOLUME_REFRESH_MS = 30000
+VOLUME_RETRY_MS = 60000
+VOLUME_CACHE_LIMIT = 128
+
+def read_volume_usage(path: str) -> None:
+    """Return three bounded integers without enumerating the volume's files."""
+    try:
+        data: list[int] = host.volume_usage(path)
+        if len(data) == 3:
+            print("volume|" + str(data[0]) + "|" + str(data[1]) + "|" + str(data[2]))
+    except Exception:
+        pass
+
+class VolumeReading:
+    data: list[int]
+    expires: int
+
+    def __init__(self, data: list[int], expires: int) -> None:
+        self.data = data
+        self.expires = expires
+
+class VolumeUsage:
+    """Reuse recent measurements and quarantine slow or disconnected volumes."""
+
+    cache: dict[str, VolumeReading]
+    child: ProcChild
+    running: bool
+    cancelled: bool
+    expired: bool
+    candidate: str
+    current: str
+    deadline: int
+    now: int
+
+    def __init__(self) -> None:
+        self.cache = {}
+        self.child = ProcChild()
+        self.running = False
+        self.cancelled = False
+        self.expired = False
+        self.candidate = ""
+        self.current = ""
+        self.deadline = 0
+        self.now = 0
+
+    def save(self, path: str, data: list[int]) -> None:
+        if path not in self.cache and len(self.cache) >= VOLUME_CACHE_LIMIT:
+            for oldest in self.cache:
+                del self.cache[oldest]
+                break
+        self.cache[path] = VolumeReading(data, self.now + (VOLUME_REFRESH_MS if len(data) == 3 else VOLUME_RETRY_MS))
+
+    def begin(self, now: int) -> None:
+        self.now = now
+        self.candidate = ""
+        if not self.running:
+            return
+        if self.child.pump(0):
+            if not self.expired and not self.cancelled and now >= self.deadline:
+                self.expired = True
+                self.child.kill()
+            return
+        self.running = False
+        if self.cancelled:
+            return
+        data: list[int] = []
+        reply = self.child.result()
+        if not self.expired and reply.success() and not reply.stdout_truncated:
+            fields: list[str] = reply.out_text().strip().split("|")
+            if len(fields) == 4 and fields[0] == "volume":
+                try:
+                    total: int = int(fields[1])
+                    used: int = int(fields[2])
+                    free: int = int(fields[3])
+                    if total > 0 and 0 <= used <= total and 0 <= free <= total - used:
+                        data = [total, used, free]
+                except Exception:
+                    pass
+        self.save(self.current, data)
+
+    def visible(self, path: str) -> list[int]:
+        """Return the last reading and enqueue this row if it needs a refresh."""
+        if path in self.cache and self.cache[path].expires > self.now:
+            return self.cache[path].data
+        if self.candidate == "" and (not self.running or path != self.current):
+            self.candidate = path
+        return self.cache[path].data if path in self.cache else []
+
+    def finish(self) -> None:
+        if self.running or self.candidate == "":
+            return
+        command: ProcCommand = ProcCommand(host.module_path())
+        command.args = ["--volume-usage", self.candidate]
+        command.max_output = 128
+        try:
+            self.child = proc_spawn(command)
+            self.current = self.candidate
+            self.deadline = self.now + VOLUME_TIMEOUT_MS
+            self.cancelled = False
+            self.expired = False
+            self.running = True
+        except Exception:
+            self.save(self.candidate, [])
+
+    def invalidate(self) -> None:
+        self.cache = {}
+        if self.running and not self.cancelled:
+            self.cancelled = True
+            self.child.kill()
+
+    def close(self) -> None:
+        self.invalidate()
+        if self.running:
+            self.child.wait()
+            self.running = False
