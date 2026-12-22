@@ -15,13 +15,12 @@ concurrency:
 
 jobs:
   build:
-    # Requires a self-hosted Debian 13 x64 runner with the toolchain from
-    # README.md already installed: DaoMai 0.2.29, PowerShell 7, Git, CMake,
-    # Make, gcc, libc6-dev, gcc-mingw-w64-x86-64, libx11-dev, pkgconf,
-    # libgio-2.0-dev, and a rustup-managed 1.95.0 toolchain (build.ps1 calls
-    # `cargo +1.95.0`). Replace this label with whatever label identifies
-    # that runner in this repository's Settings -> Actions -> Runners.
-    runs-on: [self-hosted, linux, x64, daomai]
+    # Requires the self-hosted Debian 13 x64 runner "daomai-selfhost-01" with
+    # the toolchain from README.md already installed: DaoMai 0.2.29,
+    # PowerShell 7, Git, CMake, Make, gcc, libc6-dev, gcc-mingw-w64-x86-64,
+    # libx11-dev, pkgconf, libgio-2.0-dev, and a rustup-managed 1.95.0
+    # toolchain (build.ps1 calls `cargo +1.95.0`).
+    runs-on: [self-hosted, daomai-selfhost-01]
     steps:
       - name: Check required tools
         shell: pwsh
