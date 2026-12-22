@@ -13,15 +13,47 @@ concurrency:
   group: release
   cancel-in-progress: false
 
+# DaoMai compiler release used to seed the build. Only v0.2.29 has ever been
+# published as a real GitHub release on conkiubebong/Tigr; bump this once a
+# newer version is actually released there, and dependencies.json's
+# "toolchain" field to match.
+env:
+  DAOMAI_RELEASE: v0.2.29
+
 jobs:
   build:
-    # Requires the self-hosted Debian 13 x64 runner "daomai-selfhost-01" with
-    # the toolchain from README.md already installed: DaoMai 0.2.29,
-    # PowerShell 7, Git, CMake, Make, gcc, libc6-dev, gcc-mingw-w64-x86-64,
-    # libx11-dev, pkgconf, libgio-2.0-dev, and a rustup-managed 1.95.0
-    # toolchain (build.ps1 calls `cargo +1.95.0`).
-    runs-on: [self-hosted, daomai-selfhost-01]
+    # GitHub-hosted Linux runner, not a self-hosted one: build.ps1 only needs
+    # Debian/Ubuntu x64 with the packages installed below, and the compiler
+    # is fetched fresh from its own GitHub release each run.
+    runs-on: ubuntu-latest
     steps:
+      - name: Install build dependencies
+        run: |
+          set -eu
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            gcc g++ make cmake pkg-config \
+            gcc-mingw-w64-x86-64 libglib2.0-dev libx11-dev
+
+      - name: Install Rust 1.95.0
+        run: |
+          set -eu
+          rustup toolchain install 1.95.0
+          rustup target add --toolchain 1.95.0 x86_64-unknown-linux-gnu x86_64-pc-windows-gnu
+
+      - name: Install DaoMai compiler
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          $dest = (New-Item -ItemType Directory -Path "$env:RUNNER_TEMP/daomai" -Force).FullName
+          gh release download $env:DAOMAI_RELEASE --repo conkiubebong/Tigr --pattern "tigr-*-linux-x64.tar.gz" --dir $dest --clobber
+          tar -C $dest -xzf (Get-Item "$dest/*-linux-x64.tar.gz").FullName
+          $bin = Split-Path -Parent (Get-ChildItem -Path $dest -Recurse -Filter daomai | Select-Object -First 1).FullName
+          chmod +x (Join-Path $bin "daomai")
+          Add-Content -LiteralPath $env:GITHUB_PATH -Value $bin
+        env:
+          GH_TOKEN: ${{ github.token }}
+
       - name: Check required tools
         shell: pwsh
         run: |
