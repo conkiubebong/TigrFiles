@@ -21,6 +21,49 @@ function Set-WindowsDesktopSubsystem([string]$Path) {
     $bytes[$header + 92] = 2
     [IO.File]::WriteAllBytes($Path, $bytes)
 }
+
+# Copies the notices a statically linked Rust helper must carry: the license files of every
+# crate it links, taken from the crate sources Cargo resolved from Cargo.lock, and the notices
+# of the Rust standard library shipped with the toolchain.
+function Copy-RustNotices([string]$Manifest, [string]$Toolchain, [string]$Target, [string]$Features, [string]$Destination) {
+    $meta = (cargo $Toolchain metadata --manifest-path $Manifest --format-version 1 --locked --features $Features --filter-platform $Target) -join "`n" |
+        ConvertFrom-Json -AsHashtable
+    $packages = @{}
+    foreach ($package in $meta.packages) { $packages[$package.id] = $package }
+    $nodes = @{}
+    foreach ($node in $meta.resolve.nodes) { $nodes[$node.id] = $node }
+    $seen = @{}
+    $queue = [System.Collections.Generic.Queue[string]]::new()
+    $queue.Enqueue($meta.resolve.root)
+    while ($queue.Count -gt 0) {
+        $id = $queue.Dequeue()
+        if ($seen.ContainsKey($id)) { continue }
+        $seen[$id] = $true
+        foreach ($dep in $nodes[$id].deps) {
+            # Normal dependencies only: build and dev dependencies are not linked in.
+            if (@($dep.dep_kinds | Where-Object { $null -eq $_.kind }).Count -gt 0) { $queue.Enqueue($dep.pkg) }
+        }
+    }
+    $seen.Remove($meta.resolve.root)
+    $index = foreach ($package in ($seen.Keys | ForEach-Object { $packages[$_] } | Sort-Object { $_.name }, { $_.version })) {
+        $label = "$($package.name)-$($package.version)"
+        $files = @(Get-ChildItem -LiteralPath (Split-Path -Parent $package.manifest_path) -File |
+            Where-Object { $_.Name -match '^(LICEN[CS]E|COPYING|COPYRIGHT|NOTICE|UNLICENSE)' })
+        if ($files.Count -gt 0) {
+            $folder = (New-Item -ItemType Directory -Force (Join-Path $Destination $label)).FullName
+            $files | Copy-Item -Destination $folder -Force
+            "$label  $($package.license)"
+        } else {
+            Write-Warning "No license file in the published crate $label ($($package.license))"
+            "$label  $($package.license)  (the published crate has no license file; see $($package.repository))"
+        }
+    }
+    $index | Set-Content -LiteralPath (Join-Path $Destination "CRATES.txt") -Encoding utf8
+    $doc = Join-Path (rustc $Toolchain --print sysroot) "share/doc/rust"
+    $std = (New-Item -ItemType Directory -Force (Join-Path $Destination "rust-std")).FullName
+    Copy-Item -LiteralPath (Join-Path $doc "COPYRIGHT-library.html") -Destination $std -Force
+    Copy-Item -LiteralPath (Join-Path $doc "licenses") -Destination $std -Recurse -Force
+}
 Push-Location -LiteralPath $PSScriptRoot
 try {
     if (-not $IsLinux -or [System.Runtime.InteropServices.RuntimeInformation]::OSArchitecture -ne 'X64') {
@@ -171,6 +214,12 @@ try {
         $notices = (New-Item -ItemType Directory -Path (Join-Path $stage "licenses") -Force).FullName
         $ext4Notices = (New-Item -ItemType Directory -Force (Join-Path $stage "licenses/rust-fs-ext4")).FullName
         Copy-Item -LiteralPath (Join-Path $ext4Source "LICENSE") -Destination $ext4Notices -Force
+        Copy-RustNotices (Join-Path $ext4Source "Cargo.toml") $rust $rustTarget "cli" $ext4Notices
+        if ($windows) {
+            # The Windows helper and bridge DLLs link the MinGW-w64 runtime.
+            $mingwNotices = (New-Item -ItemType Directory -Force (Join-Path $notices "mingw-w64")).FullName
+            Copy-Item -LiteralPath native/licenses/COPYING.MinGW-w64-runtime.txt -Destination $mingwNotices -Force
+        }
         $pdfNotices = (New-Item -ItemType Directory -Path (Join-Path $notices "pdfium") -Force).FullName
         Copy-Item -LiteralPath (Join-Path $pdfSource "LICENSE"), (Join-Path $pdfSource "VERSION") -Destination $pdfNotices -Force
         Copy-Item -Path "$pdfSource/licenses/*" -Destination $pdfNotices -Force
