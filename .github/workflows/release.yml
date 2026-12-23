@@ -28,10 +28,12 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Install build dependencies
+        env:
+          DEBIAN_FRONTEND: noninteractive
         run: |
           set -eu
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends \
+          sudo -E apt-get update
+          sudo -E apt-get install -y --no-install-recommends \
             gcc g++ make cmake pkg-config \
             gcc-mingw-w64-x86-64 libglib2.0-dev libx11-dev
 
