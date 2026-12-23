@@ -55,7 +55,7 @@
   },
   "dependencies": {
     "tigr_json": "5cc62a128227d8bc6fca0cb1809bebc600a625c8",
-    "tigr_http": "1be9fb18da7ecf49b7a4e738fd7d8a4ddcd3d725",
+    "tigr_http": "65a48cbf50a5d0cc49d68beb4ab4903b4a339ccc",
     "tigr_net": "5ee19f8c7780fe63fc2577a080db5ca00bc33db1",
     "tigr_fs": "4fe13b97b4248538b175d1652bf837440b01d143",
     "tigr_win32": "90d8acd0e407d677836f4d801232ac971f5b5856",
