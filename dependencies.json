@@ -45,8 +45,8 @@
   },
   "moduleAssets": {
     "tigr_daomaiui": {
-      "url": "https://github.com/conkiubebong/tigr_daomaiui/releases/download/v0.3.29/tigr_daomaiui-v0.3.29.zip",
-      "sha256": "26da82cd52610ba76b10a9d3a1e2586c93dd290b08afce54c4f8793e683dcd35"
+      "url": "https://github.com/conkiubebong/tigr_daomaiui/releases/download/v0.3.37/tigr_daomaiui-v0.3.37.zip",
+      "sha256": "c7dc0496441e92da58473367516c00ffbf316091d8d559a58a40a2a457400ee2"
     },
     "tigr_regex": {
       "url": "https://github.com/conkiubebong/tigr_regex/releases/download/v0.2.1/tigr_regex-v0.2.1.zip",
@@ -58,18 +58,18 @@
     "tigr_http": "65a48cbf50a5d0cc49d68beb4ab4903b4a339ccc",
     "tigr_net": "5ee19f8c7780fe63fc2577a080db5ca00bc33db1",
     "tigr_fs": "4fe13b97b4248538b175d1652bf837440b01d143",
-    "tigr_win32": "90d8acd0e407d677836f4d801232ac971f5b5856",
+    "tigr_win32": "9941cb97a35644ee400b220445c6bb16e4cfcad9",
     "tigr_zip": "360e5e935567499e025d54c94cf0ae10afd9f7ca",
     "tigr_deflate": "6aff459c39a95114b27a8200eafb774e1a4601fc",
     "tigr_checksums": "d15eb7c91c2bf5602e4fef9296c68fcc702425ae",
     "tigr_sha256": "f0ab046c70a540b77e29cd75944da205f1681d94",
     "tigr_bytesutil": "cbfa0da85ff382ae563d6d1a60ffe368808ab6f9",
     "tigr_random": "1734623b08f27b9efaa0feb20b9215ac8e9e0837",
-    "tigr_daomaiui": "f0eeb56671946e73db154ed41f41bf9b81bff4e8",
+    "tigr_daomaiui": "e8f99a3c16412aaf5086ea934b1fbf813335aeb5",
     "tigr_image": "7d91b54e9229a9a9de19709dcb1c34e66851faac",
     "tigr_dmiv": "0cafba7f675511a834fd5304193fa94ee3f29331",
     "tigr_jpeg": "42af72f659b718c523c4d3ff9307f30290ecc2a6",
-    "tigr_process": "c7924d6563a816ab5932442f1f3bae903c23b373",
+    "tigr_process": "011b76d61c4d584a3750e28f0d3ee6da034fd367",
     "tigr_posix": "3614baf8986c5c41a1bda068218ff614b883a724",
     "tigr_regex": "f40ff49b01573dcfabc8ba30962b93055663be22"
   }
