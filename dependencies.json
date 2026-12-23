@@ -45,8 +45,8 @@
   },
   "moduleAssets": {
     "tigr_daomaiui": {
-      "url": "https://github.com/conkiubebong/tigr_daomaiui/releases/download/v0.3.29/tigr_daomaiui-v0.3.29.zip",
-      "sha256": "26da82cd52610ba76b10a9d3a1e2586c93dd290b08afce54c4f8793e683dcd35"
+      "url": "https://github.com/conkiubebong/tigr_daomaiui/releases/download/v0.3.37/tigr_daomaiui-v0.3.37.zip",
+      "sha256": "c7dc0496441e92da58473367516c00ffbf316091d8d559a58a40a2a457400ee2"
     },
     "tigr_regex": {
       "url": "https://github.com/conkiubebong/tigr_regex/releases/download/v0.2.1/tigr_regex-v0.2.1.zip",
