@@ -29,12 +29,18 @@ jobs:
     # Debian/Ubuntu x64 with the packages installed below, and the compiler
     # is fetched fresh from its own GitHub release each run.
     runs-on: ubuntu-latest
+    # apt-get has occasionally hung indefinitely on this runner image when a
+    # mirror stalls (no built-in connect timeout); fail the whole job instead
+    # of burning CI minutes forever, so a retry is cheap.
+    timeout-minutes: 20
     steps:
       - name: Install build dependencies
         env:
           DEBIAN_FRONTEND: noninteractive
         run: |
           set -eu
+          echo 'Acquire::Retries "3"; Acquire::http::Timeout "15"; Acquire::https::Timeout "15"; Acquire::ForceIPv4 "true";' \
+            | sudo tee /etc/apt/apt.conf.d/99-ci-network >/dev/null
           sudo -E apt-get update
           sudo -E apt-get install -y --no-install-recommends \
             gcc g++ make cmake pkg-config \
