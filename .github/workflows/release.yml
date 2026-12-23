@@ -7,6 +7,9 @@ on:
       - "**.md"
   workflow_dispatch: {}
 
+permissions:
+  contents: write
+
 # Only one release build at a time: build.ps1 writes into ./out on the runner's
 # own checkout, and a second concurrent run would race on that directory.
 concurrency:
